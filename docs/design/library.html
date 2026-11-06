@@ -1,0 +1,480 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Compendium · Library (mock)</title>
+<!--
+  Static art-direction mock for the Library view. Not app code.
+  Covers are generated placeholders, not real cover art. Fonts are the Mac's own (SF Pro).
+  Keys: arrows move, Return opens, + / − change progress, ⌘K searches.
+-->
+<style>
+:root{
+  --win:#1C1E1F;            /* window: dark graphite, not black */
+  --side:#232628;           /* sidebar, a step lighter */
+  --line:rgba(255,255,255,.075);
+  --fill:rgba(255,255,255,.055);
+  --fill-2:rgba(255,255,255,.1);
+  --text:#ECEAE5; --text-2:#9B9E9D; --text-3:#6A6E6E;
+  --accent:#D2693E;         /* one warm accent: selection, ♥, "why?" */
+  --font:-apple-system,BlinkMacSystemFont,'SF Pro Text','Helvetica Neue',sans-serif;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--win);color:var(--text);font:13px/1.35 var(--font);overflow:hidden;
+  -webkit-font-smoothing:antialiased;user-select:none;font-variant-numeric:tabular-nums}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:default}
+
+.app{display:grid;grid-template-columns:224px minmax(0,1fr);grid-template-rows:minmax(0,1fr);height:100vh}
+
+/* ── sidebar ── */
+.side{display:flex;flex-direction:column;padding:16px 10px 12px;background:var(--side);border-right:1px solid rgba(0,0,0,.45);
+  box-shadow:inset -1px 0 0 rgba(255,255,255,.03)}
+.lights{display:flex;gap:8px;height:12px;margin:2px 0 0 10px}
+.lights i{width:12px;height:12px;border-radius:50%;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.25)}
+.lights i:nth-child(1){background:#FF5F57}.lights i:nth-child(2){background:#FEBC2E}.lights i:nth-child(3){background:#28C840}
+.brand{display:flex;align-items:center;gap:8px;margin:26px 10px 14px;font-size:13px;font-weight:600;letter-spacing:.01em}
+.brand svg{width:16px;height:16px}
+.nav{display:flex;flex-direction:column;gap:1px}
+.item{display:flex;align-items:center;gap:9px;height:28px;padding:0 10px;border-radius:6px;color:var(--text);font-size:13px}
+.item svg{width:16px;height:16px;flex:none;color:var(--text-2)}
+.item .n{margin-left:auto;font-size:11.5px;color:var(--text-3)}
+.item:hover{background:var(--fill)}
+.item.on{background:var(--fill-2)}
+.item.on svg{color:var(--accent)}
+.nav.bottom{margin-top:auto}
+
+/* ── main column ── */
+.main{display:grid;grid-template-rows:52px 44px minmax(0,1fr) 30px;min-width:0;min-height:0}
+.toolbar{display:flex;align-items:center;gap:10px;padding:0 16px 0 24px}
+.title{display:flex;flex-direction:column;justify-content:center;line-height:1.15}
+.title b{font-size:15px;font-weight:600}
+.title span{font-size:11px;color:var(--text-2)}
+.tools{margin-left:auto;display:flex;align-items:center;gap:8px}
+.seg{display:flex;padding:2px;border-radius:7px;background:var(--fill)}
+.seg button{width:30px;height:22px;border-radius:5px;display:grid;place-items:center;color:var(--text-2)}
+.seg button.on{background:rgba(255,255,255,.14);color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.35)}
+.seg svg{width:15px;height:15px}
+.search{display:flex;align-items:center;gap:6px;width:230px;height:28px;padding:0 6px 0 8px;border-radius:7px;background:var(--fill);color:var(--text-2)}
+.search svg{width:13px;height:13px;flex:none}
+.search input{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--text);font:13px var(--font)}
+.search input::placeholder{color:var(--text-3)}
+.search:focus-within{box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 45%,transparent)}
+.key{font-size:10.5px;color:var(--text-3);padding:1px 5px;border-radius:4px;background:rgba(255,255,255,.06)}
+.icon-btn{width:30px;height:28px;border-radius:7px;display:grid;place-items:center;color:var(--text-2)}
+.icon-btn:hover{background:var(--fill);color:var(--text)}
+.icon-btn svg{width:16px;height:16px}
+
+.scope{display:flex;align-items:center;gap:2px;padding:0 20px 0 18px;border-bottom:1px solid var(--line)}
+.tab{height:26px;padding:0 10px;border-radius:6px;font-size:12.5px;color:var(--text-2);white-space:nowrap}
+.tab span{margin-left:5px;color:var(--text-3)}
+.tab:hover{background:var(--fill)}
+.tab.on{background:var(--fill-2);color:var(--text)}
+.tab.on span{color:var(--text-2)}
+.popup{position:relative;margin-left:auto}
+.popup>button{display:flex;align-items:center;gap:6px;height:26px;padding:0 8px 0 10px;border-radius:6px;font-size:12.5px;color:var(--text)}
+.popup>button:hover{background:var(--fill)}
+.popup>button svg{width:9px;height:9px;color:var(--text-2)}
+.menu{position:absolute;right:0;top:30px;z-index:10;min-width:190px;padding:5px;border-radius:9px;display:none;
+  background:rgba(44,47,49,.92);-webkit-backdrop-filter:blur(20px) saturate(1.5);backdrop-filter:blur(20px) saturate(1.5);
+  box-shadow:0 0 0 .5px rgba(0,0,0,.6),inset 0 0 0 .5px rgba(255,255,255,.1),0 12px 32px rgba(0,0,0,.5)}
+.menu.open{display:block}
+.menu button{display:flex;width:100%;height:24px;align-items:center;padding:0 10px 0 24px;border-radius:5px;font-size:13px;position:relative}
+.menu button span{margin-left:auto;color:var(--text-3);font-size:11.5px}
+.menu button.on::before{content:"✓";position:absolute;left:8px;font-size:11px}
+.menu button:hover{background:var(--accent);color:#fff}
+.menu button:hover span{color:rgba(255,255,255,.8)}
+.menu hr{border:0;border-top:1px solid var(--line);margin:4px 6px}
+
+/* ── grid ── */
+.content{overflow-y:auto;padding:22px 28px 40px 28px;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.18) transparent}
+.section{margin-bottom:34px}
+.section h2{display:flex;align-items:baseline;gap:8px;margin:0 0 14px;font-size:15px;font-weight:600}
+.section h2 span{font-size:12px;font-weight:400;color:var(--text-3)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,150px);justify-content:space-between;column-gap:22px;row-gap:26px}
+.card{width:150px;outline:none}
+.art{height:225px;display:flex;align-items:flex-end}
+.cover{position:relative;width:150px;height:225px;border-radius:6px;
+  box-shadow:0 1px 2px rgba(0,0,0,.4),0 8px 18px -8px rgba(0,0,0,.7);
+  transition:transform .28s cubic-bezier(.2,.8,.2,1),box-shadow .28s}
+.cover.sq{height:150px}
+.cover .cv{border-radius:6px}
+.cover::before{content:"";position:absolute;inset:0;border-radius:6px;pointer-events:none;z-index:2;box-shadow:inset 0 0 0 .5px rgba(255,255,255,.14)}
+.cover.prov::after{content:"";position:absolute;inset:-3px;border-radius:8px;border:1px dashed rgba(236,234,229,.3);pointer-events:none}
+.card:hover .cover{transform:translateY(-3px);box-shadow:0 2px 4px rgba(0,0,0,.4),0 14px 26px -10px rgba(0,0,0,.8)}
+.card.sel .cover{transform:translateY(-4px);
+  box-shadow:0 0 0 4px var(--win),0 0 0 6.5px var(--accent),
+             0 22px 40px -14px color-mix(in srgb,var(--c) 85%,transparent),0 6px 14px rgba(0,0,0,.45)}
+.pill{position:absolute;z-index:3;padding:2px 6px;border-radius:5px;font-size:10.5px;font-weight:600;color:#fff;
+  background:rgba(20,20,20,.5);-webkit-backdrop-filter:blur(12px) saturate(1.6);backdrop-filter:blur(12px) saturate(1.6)}
+.pill.prog{left:6px;bottom:6px}
+.badges{position:absolute;z-index:3;left:6px;top:6px;display:flex;gap:4px}
+.badges .pill{position:static}
+.pill.why{color:#FFC4A8}
+.t{margin-top:10px;font-size:13px;font-weight:500;line-height:1.25;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.s{display:flex;align-items:center;margin-top:2px;font-size:11.5px;color:var(--text-2)}
+.s .love{margin-left:auto;color:var(--accent);font-size:11px}
+.empty{padding:80px 0;text-align:center;color:var(--text-2)}
+.empty b{display:block;color:var(--text);font-size:15px;font-weight:600;margin-bottom:4px}
+
+/* ── status bar ── */
+.status{display:flex;align-items:center;gap:16px;padding:0 16px 0 24px;border-top:1px solid var(--line);
+  font-size:11.5px;color:var(--text-2);white-space:nowrap}
+.status .sel{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.status .sel b{font-weight:500;color:var(--text)}
+.status .sel .love{color:var(--accent)}
+.status .sel .label{color:var(--text-3)}
+.status .note{color:var(--text)}
+.status .right{margin-left:auto;display:flex;align-items:center;gap:14px}
+.status .hints{display:flex;gap:10px;color:var(--text-3)}
+
+/* ── placeholder covers ── */
+.cv{position:absolute;inset:0;overflow:hidden}
+.cv>i{position:absolute;display:block;font-style:normal}
+.cv .ct{position:absolute;left:10px;right:10px;top:10px;margin:0;font-family:'Avenir Next Condensed','Helvetica Neue',sans-serif;font-weight:700}
+.ct.heavy{font-weight:800;line-height:.88;text-transform:uppercase;letter-spacing:-.01em}
+.ct.spaced{top:20px;padding-left:.42em;text-align:center;font:500 11px/1.5 var(--font);letter-spacing:.42em;text-transform:uppercase}
+.ct.serif{top:18px;text-align:center;font-family:Didot,'Bodoni 72',Georgia,serif;font-weight:400;font-size:19px;line-height:1.15;letter-spacing:.16em;text-transform:uppercase}
+.ct.jpv{left:auto;right:10px;top:12px;writing-mode:vertical-rl;font:700 30px/1.05 'Hiragino Sans',var(--font);letter-spacing:.06em}
+.ct.jpv.sm{font-size:11px;font-weight:600;letter-spacing:.32em}
+.ct.mini{top:auto;bottom:10px;font:600 8px/1 var(--font);letter-spacing:.2em;text-transform:uppercase}
+.ct.tech{top:auto;bottom:30px;right:26px;font-size:18px;line-height:1;letter-spacing:.02em;text-transform:uppercase}
+.ct.alb{top:auto;bottom:8px;left:8px;font:600 7.5px/1.35 var(--font);letter-spacing:.12em;text-transform:uppercase}
+.ct.alb span{opacity:.7}
+
+@media (prefers-reduced-motion: reduce){ *{transition:none!important;animation:none!important} }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <div class="brand">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="6" y="2" width="12" height="5" rx="1" fill="#ECEAE5"/>
+        <rect x="3.5" y="9" width="17" height="5" rx="1" fill="#ECEAE5" opacity=".7"/>
+        <rect x="1" y="16" width="22" height="6" rx="1" fill="#ECEAE5" opacity=".45"/>
+      </svg>Compendium
+    </div>
+    <nav class="nav">
+      <div class="item on"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="2.5" width="3" height="11" rx=".6"/><rect x="6.5" y="2.5" width="3" height="11" rx=".6"/><path d="m11 3.4 2.6-.7 2 10.6-2.6.6z" stroke-linejoin="round"/></svg>Library<span class="n" id="navCount"></span></div>
+      <div class="item"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M8 2 14 5 8 8 2 5z"/><path d="m2 8 6 3 6-3M2 11l6 3 6-3"/></svg>Tiers</div>
+      <div class="item"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6"/><path d="m10.6 5.4-1.5 3.7-3.7 1.5 1.5-3.7z" stroke-linejoin="round"/></svg>Browse</div>
+      <div class="item"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M3 13V9M6.3 13V5M9.6 13V7.5M13 13V3"/></svg>Stats</div>
+    </nav>
+    <nav class="nav bottom">
+      <div class="item"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v7.5M5 7l3 3 3-3"/><path d="M2.5 10.5v2a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-2"/></svg>Import</div>
+      <div class="item"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1" stroke-linecap="round"/></svg>Settings</div>
+    </nav>
+  </aside>
+
+  <main class="main">
+    <header class="toolbar">
+      <div class="title"><b>Library</b><span id="subtitle"></span></div>
+      <div class="tools">
+        <div class="seg">
+          <button class="on" title="Grid"><svg viewBox="0 0 16 16" fill="currentColor"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg></button>
+          <button id="listBtn" title="List"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/></svg></button>
+        </div>
+        <label class="search">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.8"/><path d="m10.6 10.6 3.4 3.4" stroke-linecap="round"/></svg>
+          <input id="search" placeholder="Search" autocomplete="off" spellcheck="false"><span class="key">⌘K</span>
+        </label>
+        <button class="icon-btn" id="addBtn" title="Add"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg></button>
+      </div>
+    </header>
+
+    <div class="scope">
+      <div id="tabs" style="display:flex;gap:2px"></div>
+      <div class="popup">
+        <button id="mediaBtn"><span id="mediaLabel">All Media</span><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m2 3.5 3 3 3-3"/></svg></button>
+        <div class="menu" id="menu"></div>
+      </div>
+    </div>
+
+    <section class="content" id="content"></section>
+
+    <footer class="status">
+      <div class="sel" id="selInfo"></div>
+      <div class="right">
+        <span>MusicBrainz is rate-limiting · 4 lookups queued</span>
+        <span class="hints"><span>←↑↓→ Move</span><span>↩ Open</span><span>+ Progress</span></span>
+      </div>
+    </footer>
+  </main>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const hexA = (h, a) => { const n = parseInt(h.slice(1), 16); return `rgba(${n>>16&255},${n>>8&255},${n&255},${a})`; };
+
+const KIND_NAME = {manga:'Manga',manhwa:'Manhwa',manhua:'Manhua',anime:'Anime',light_novel:'Light Novel',web_novel:'Web Novel',book:'Book',comic:'Comic',show:'Show',movie:'Movie',game:'Game',album:'Album'};
+const GROUPS = [
+  {id:'ma',name:'Manga & Anime',kinds:['anime','manga','manhwa','manhua']},
+  {id:'lw',name:'Light & Web Novels',kinds:['light_novel','web_novel']},
+  {id:'bk',name:'Books',kinds:['book','comic']},
+  {id:'sh',name:'Shows',kinds:['show']},
+  {id:'mv',name:'Movies',kinds:['movie']},
+  {id:'gm',name:'Games',kinds:['game']},
+  {id:'mu',name:'Music',kinds:['album']},
+];
+const STATUS = [['in_progress','In Progress'],['caught_up','Caught Up'],['on_hold','On Hold'],['revisit','Revisit'],['hiatus','Hiatus'],['dropped','Dropped'],['backlog','Backlog'],['completed','Completed']];
+const STATUS_NAME = Object.fromEntries(STATUS);
+const SECTION_ORDER = ['in_progress','caught_up','on_hold','revisit','hiatus','completed','backlog','dropped'];
+const TIER = {10:'changed something in me',9:'great work, not just a great time',8:'excellent at what it’s trying to be',7:'fun, not much to chew on',6:'fine',5:'passable',4:'only some redeemable moments',3:'slop',2:'disgrace to media'};
+
+const W = [
+ {t:'BLAME!',by:'Tsutomu Nihei',y:1997,k:'manga',s:'in_progress',pr:{u:'CH',p:42,tot:65},r:10,love:1,x:1,rr:1,why:1,c:'#9a978f',cv:{tpl:'tower',a:'#dedbd2',b:'#8f8c84',ink:'#121211',fs:40}},
+ {t:'Berserk',o:'ベルセルク',by:'Kentaro Miura',y:1989,k:'manga',s:'in_progress',pr:{u:'CH',p:249},r:10,prov:1,why:1,c:'#8a2318',cv:{tpl:'sun',a:'#86241a',b:'#2b0c08',sun:'#140605',glow:'rgba(225,70,35,.6)',ink:'#ecdcc6',fs:36}},
+ {t:'Vinland Saga',o:'ヴィンランド・サガ',by:'Makoto Yukimura',y:2005,k:'manga',s:'in_progress',pr:{u:'VOL',p:8,tot:14},r:9,prov:1,love:1,c:'#8fa3ae',cv:{tpl:'field',a:'#d6dee2',b:'#7d909b',g:'rgba(238,242,244,.85)',ink:'#24313a',fig:'#1b2329',hz:66}},
+ {t:'The Beginning After the End',by:'TurtleMe',y:2017,k:'web_novel',s:'in_progress',pr:{u:'VOL',p:8.5},r:8,prov:1,c:'#2b4a6e',cv:{tpl:'tech',a:'#22395a',b:'#0b1320',ink:'#e8c66a'}},
+ {t:'Frieren: Beyond Journey’s End',o:'葬送のフリーレン',by:'Madhouse',y:2023,k:'anime',s:'in_progress',pr:{u:'EP',se:2,p:4},r:9,prov:1,love:1,c:'#8fb3a6',cv:{tpl:'field',a:'#e6eee8',b:'#93b7aa',g:'rgba(48,80,70,.55)',ink:'#2a4640',hz:70},ct:'Frieren'},
+ {t:'Elden Ring',by:'FromSoftware',y:2022,k:'game',s:'in_progress',r:9,prov:1,c:'#8a6a2c',cv:{tpl:'noise',a:'#3a2e14',b:'#0c0a06',acc:'#c9a24a',ink:'#ecd9a8',fs:30}},
+ {t:'Iron Gold',by:'Pierce Brown',y:2018,k:'book',s:'in_progress',c:'#b08a2a',cv:{tpl:'type',a:'#d0aa40',b:'#6a4c12',ink:'#140f05'}},
+ {t:'Knights of Sidonia',o:'シドニアの騎士',by:'Tsutomu Nihei',y:2009,k:'manga',s:'in_progress',pr:{u:'VOL',p:3,tot:15},r:8,prov:1,c:'#3c4a4f',cv:{tpl:'tower',a:'#3a464d',b:'#0f1315',ink:'#e8e4da',fs:30},ct:'Sidonia'},
+ {t:'Sakamoto Days',o:'サカモトデイズ',by:'Yuto Suzuki',y:2020,k:'manga',s:'caught_up',pr:{u:'CH',p:185},r:7,prov:1,c:'#e6c02e',cv:{tpl:'type',a:'#f2d54c',b:'#ddb01e',ink:'#161616',acc:'#d0361e'}},
+ {t:'Severance',by:'Dan Erickson',y:2022,k:'show',s:'caught_up',pr:{u:'EP',se:2,p:10,tot:10},r:10,prov:1,love:1,why:1,c:'#2a6260',cv:{tpl:'tech',a:'#1f4e4c',b:'#0a1a1a',ink:'#e6eee8'}},
+ {t:'Vagabond',o:'バガボンド',by:'Takehiko Inoue',y:1998,k:'manga',s:'hiatus',pr:{u:'CH',p:328},r:10,love:1,why:1,c:'#cfc9bb',cv:{tpl:'ink',a:'#eeeae0',b:'#d2ccbe',ink:'#151514'}},
+ {t:'Chainsaw Man Part 2',o:'チェンソーマン 第二部',by:'Tatsuki Fujimoto',y:2022,k:'manga',s:'revisit',pr:{u:'CH',p:1},r:8,prov:1,c:'#d0561f',cv:{tpl:'type',a:'#e8702e',b:'#a63810',ink:'#140a05'},ct:'Chainsaw Man'},
+ {t:'Akira',o:'AKIRA',by:'Katsuhiro Otomo',y:1988,k:'anime',s:'completed',r:10,love:1,why:1,c:'#c8261d',cv:{tpl:'type',a:'#f2eee5',b:'#e2dbcd',ink:'#c42a1f',acc:'#1a1a1a'}},
+ {t:'Ghost in the Shell',o:'攻殻機動隊',by:'Mamoru Oshii',y:1995,k:'anime',s:'completed',r:9,c:'#2b5a5f',cv:{tpl:'tech',a:'#1d3d41',b:'#071315',ink:'#cfe7e2'}},
+ {t:'Blade Runner 2049',by:'Denis Villeneuve',y:2017,k:'movie',s:'completed',r:9,c:'#d46a2a',cv:{tpl:'field',a:'#f0974a',b:'#b2461c',g:'rgba(80,26,8,.55)',ink:'#fff0dc',hz:72}},
+ {t:'Arrival',by:'Denis Villeneuve',y:2016,k:'movie',s:'completed',r:9,love:1,c:'#8a8e8a',cv:{tpl:'field',a:'#d3d4cf',b:'#767b77',g:'rgba(34,38,36,.6)',ink:'#1d1f1e',moon:'#2a2d2b',md:30,mx:60,my:70,hz:74}},
+ {t:'Stalker',o:'Сталкер',by:'Andrei Tarkovsky',y:1979,k:'movie',s:'completed',r:10,c:'#4e5a3f',cv:{tpl:'field',a:'#66734f',b:'#252c1e',g:'rgba(12,15,10,.65)',ink:'#dcd4b8',hz:62}},
+ {t:'Disco Elysium',by:'ZA/UM',y:2019,k:'game',s:'completed',r:10,love:1,x:2,why:1,c:'#6f7a5a',cv:{tpl:'noise',a:'#3e6c6a',b:'#c8873b',acc:'#8a3b2a',ink:'#f3e8d2',fs:28}},
+ {t:'NieR:Automata',o:'ニーア オートマタ',by:'PlatinumGames',y:2017,k:'game',s:'completed',r:10,love:1,why:1,c:'#8c8a83',cv:{tpl:'tower',a:'#c4c1b7',b:'#64625c',ink:'#1b1b1a',fs:23}},
+ {t:'Outer Wilds',by:'Mobius Digital',y:2019,k:'game',s:'completed',r:10,love:1,c:'#3a4a7a',cv:{tpl:'noise',a:'#1d2b4c',b:'#0b0f1e',acc:'#e2793c',ink:'#f6e6ca',fs:30}},
+ {t:'Dune',by:'Frank Herbert',y:1965,k:'book',s:'completed',r:10,x:2,why:1,c:'#c98a4e',cv:{tpl:'field',serif:1,a:'#e8b77c',b:'#a35e2b',g:'rgba(120,58,22,.6)',moon:'#f6e3c4',ink:'#3a1f0e',hz:70}},
+ {t:'Red Rising',by:'Pierce Brown',y:2014,k:'book',s:'completed',r:9,c:'#8a1a14',cv:{tpl:'sun',a:'#161313',b:'#0a0606',sun:'#b3221a',glow:'rgba(200,40,30,.35)',ink:'#d8d2c6',fs:34}},
+ {t:'Morning Star',by:'Pierce Brown',y:2016,k:'book',s:'completed',r:10,love:1,why:1,c:'#b8902e',cv:{tpl:'sun',a:'#1d160a',b:'#060503',sun:'#e3b44a',glow:'rgba(230,180,70,.4)',ink:'#efe2c0',fs:30}},
+ {t:'Planetes',o:'プラネテス',by:'Makoto Yukimura',y:1999,k:'manga',s:'completed',r:9,c:'#1d2f5a',cv:{tpl:'field',a:'#0e1a36',b:'#03060f',g:'rgba(70,120,190,.5)',moon:'#dfe8f5',md:8,ink:'#dfe8f5',fig:'#dfe8f5',hz:76}},
+ {t:'Kid A',by:'Radiohead',y:2000,k:'album',s:'completed',r:10,love:1,why:1,c:'#9fb3c4',cv:{tpl:'album',m:'peaks',a:'#eaf0f3',b:'#a7bacb',ink:'#28323c',t:'#eaf0f3'}},
+ {t:'Mezzanine',by:'Massive Attack',y:1998,k:'album',s:'completed',r:9,c:'#3a3a3a',cv:{tpl:'album',m:'ring',a:'#181818',b:'#060606',ink:'#bdb7a8'}},
+ {t:'Selected Ambient Works 85–92',by:'Aphex Twin',y:1992,k:'album',s:'completed',r:8,c:'#3a5a4a',cv:{tpl:'album',m:'dot',a:'#22312a',b:'#0c130f',ink:'#d9ddd0'}},
+ {t:'Yeezus',by:'Kanye West',y:2013,k:'album',s:'completed',r:9,c:'#b8bab8',cv:{tpl:'album',m:'block',a:'#d9dbd9',b:'#aeb1b0',ink:'#cf2f2a',t:'#2a2c2b'}},
+ {t:'Blood Meridian',by:'Cormac McCarthy',y:1985,k:'book',s:'backlog',c:'#9a3a1a',cv:{tpl:'field',serif:1,a:'#c65c2c',b:'#3c1509',g:'rgba(20,8,4,.65)',ink:'#f2dcbc',hz:68}},
+ {t:'Biomega',o:'バイオメガ',by:'Tsutomu Nihei',y:2004,k:'manga',s:'backlog',c:'#8a8e8b',cv:{tpl:'tower',a:'#cbcdc8',b:'#6e726f',ink:'#121212',fs:32}},
+ {t:'Solo Leveling',o:'나 혼자만 레벨업',by:'Chugong',y:2018,k:'manhwa',s:'backlog',c:'#2a3a7a',cv:{tpl:'tech',a:'#1c2240',b:'#05060f',ink:'#93b3ff'}},
+ {t:'Annihilation',by:'Jeff VanderMeer',y:2014,k:'book',s:'backlog',c:'#4a7a44',cv:{tpl:'noise',a:'#40703b',b:'#18261a',acc:'#d3c25a',ink:'#ece6cc',fs:24}},
+];
+
+const starStr = r => '★'.repeat(r >> 1) + (r & 1 ? '½' : '');
+const chipText = pr => pr.u === 'EP' ? `S${pr.se} E${pr.p}` : pr.u === 'VOL' ? `Vol. ${pr.p}` : `Ch. ${pr.p}`;
+const progLong = pr => pr.tot ? `${chipText(pr)} of ${pr.tot}` : chipText(pr);
+
+function coverHTML(w, wi){
+  const v = w.cv, R = mulberry32(wi * 977 + 13);
+  const T = esc(w.ct || w.t);
+  const words = (w.ct || w.t).toUpperCase().split(/\s+/).map(esc);
+  // shrink heavy titles until the longest word fits the 130px cover width
+  const fit = (fs, k = .6) => Math.min(fs, Math.floor(130 / (Math.max(...(w.ct || w.t).split(/\s+/).map(x => x.length)) * k)));
+  let h = `<div class="cv" style="background:linear-gradient(${v.ang || 180}deg,${v.a},${v.b})">`;
+  switch (v.tpl){
+    case 'tower': {
+      for (let n = 0; n < 4; n++){ const x = R()*150|0; h += `<i style="left:${x}px;top:0;width:1px;height:${70+R()*130|0}px;background:rgba(18,19,18,.32)"></i>`; }
+      for (let n = 0; n < 7; n++){
+        const x = R()*126|0, wd = 8 + (R()*30|0), top = 62 + (R()*118|0);
+        h += `<i style="left:${x}px;top:${top}px;width:${wd}px;bottom:20px;background:rgba(18,19,18,${(.1+n*.06).toFixed(2)})"></i>`;
+      }
+      for (let n = 0; n < 3; n++){ h += `<i style="left:0;right:0;top:${96+(R()*90|0)}px;height:2px;background:rgba(18,19,18,.24)"></i>`; }
+      h += `<i style="left:0;right:0;bottom:0;height:20px;background:rgba(15,16,15,.5)"></i>`;
+      h += `<i style="left:${66+(R()*18|0)}px;bottom:20px;width:2px;height:7px;background:#0d0d0c"></i>`;
+      h += `<b class="ct heavy" style="color:${v.ink};font-size:${fit(v.fs||38)}px">${T}</b>`;
+      break; }
+    case 'sun': {
+      h += `<i style="left:40px;top:62px;width:70px;height:70px;border-radius:50%;background:${v.sun};box-shadow:0 0 34px 8px ${v.glow}"></i>`;
+      h += `<i style="left:-30px;right:-30px;bottom:-62px;height:132px;border-radius:50%;background:rgba(0,0,0,.55)"></i>`;
+      h += `<b class="ct heavy" style="color:${v.ink};font-size:${fit(v.fs||32)}px">${T}</b>`;
+      break; }
+    case 'field': {
+      const hz = v.hz || 64;
+      if (v.moon) h += `<i style="right:${v.mx||28}px;top:${v.my||48}px;width:${v.md||18}px;height:${v.md||18}px;border-radius:50%;background:${v.moon};opacity:.85"></i>`;
+      const p = () => (R()*16|0) + '%';
+      h += `<i style="left:0;right:0;bottom:0;height:${100-hz+6}%;background:${v.g};clip-path:polygon(0 ${p()},18% ${p()},40% ${p()},63% ${p()},82% ${p()},100% ${p()},100% 100%,0 100%)"></i>`;
+      h += `<i style="left:0;right:0;bottom:0;height:${100-hz-8}%;background:${v.g}"></i>`;
+      h += `<i style="left:${58+(R()*34|0)}px;top:calc(${hz}% - 3px);width:2px;height:7px;background:${v.fig||'rgba(0,0,0,.75)'}"></i>`;
+      h += `<b class="ct ${v.serif ? 'serif' : 'spaced'}" style="color:${v.ink}">${T}</b>`;
+      break; }
+    case 'type': {
+      const L = Math.max(...(w.ct || w.t).split(/\s+/).map(x => x.length));
+      const fs = Math.min(60, Math.floor(130 / (L * .6)));
+      h += `<i style="left:0;right:0;top:15%;height:5px;background:${v.acc || v.ink}"></i>`;
+      h += `<i style="left:10px;top:calc(15% + 13px);font:600 7px/1 var(--font);letter-spacing:.22em;color:${v.acc || v.ink}">${esc(w.by.toUpperCase())}</i>`;
+      h += `<b class="ct heavy" style="top:auto;bottom:${w.pr ? 32 : 10}px;color:${v.ink};font-size:${fs}px">${words.join('<br>')}</b>`;
+      break; }
+    case 'ink': {
+      for (let n = 0; n < 5; n++){
+        const x = -30 + R()*70|0, y = 60 + R()*130|0, wd = 40 + R()*60|0, ht = 8 + R()*36|0, rot = -35 + R()*70|0;
+        h += `<i style="left:${x}px;top:${y}px;width:${wd}px;height:${ht}px;border-radius:50% 40% 60% 30%;background:${v.ink};opacity:${(.55+R()*.4).toFixed(2)};filter:blur(${(R()*1.6).toFixed(1)}px);transform:rotate(${rot}deg)"></i>`;
+      }
+      for (let n = 0; n < 14; n++){ const s = (1 + R()*3.5).toFixed(1); h += `<i style="left:${R()*110|0}px;top:${R()*225|0}px;width:${s}px;height:${s}px;border-radius:50%;background:${v.ink};opacity:.8"></i>`; }
+      h += `<b class="ct jpv" style="color:${v.ink}">${esc(w.o || w.t)}</b>`;
+      h += `<b class="ct mini" style="color:${v.ink}">${T}</b>`;
+      break; }
+    case 'noise': {
+      const cs = [v.a, v.b, v.acc, v.ink, v.acc];
+      for (let n = 0; n < 7; n++){
+        const c = cs[n % cs.length], x = -40 + R()*150|0, y = -30 + R()*200|0, s = 60 + R()*110|0;
+        h += `<i style="left:${x}px;top:${y}px;width:${s}px;height:${s}px;border-radius:50%;background:radial-gradient(closest-side,${hexA(c,.85)},${hexA(c,0)})"></i>`;
+      }
+      h += `<b class="ct heavy" style="top:auto;bottom:10px;color:${v.ink};font-size:${fit(v.fs||24)}px">${words.join('<br>')}</b>`;
+      break; }
+    case 'tech': {
+      h += `<i style="inset:0;background:repeating-linear-gradient(90deg,${hexA(v.ink,.07)} 0 1px,transparent 1px 12px),repeating-linear-gradient(0deg,${hexA(v.ink,.07)} 0 1px,transparent 1px 12px)"></i>`;
+      const cx = 22 + R()*36|0, cy = 44 + R()*44|0;
+      h += `<i style="left:${cx}px;top:${cy}px;width:86px;height:86px;border-radius:50%;border:1px solid ${hexA(v.ink,.45)}"></i>`;
+      h += `<i style="left:${cx+43}px;top:${cy-16}px;width:1px;height:118px;background:${hexA(v.ink,.3)}"></i>`;
+      h += `<i style="left:${cx-16}px;top:${cy+43}px;width:118px;height:1px;background:${hexA(v.ink,.3)}"></i>`;
+      h += `<i style="left:${cx+39}px;top:${cy+39}px;width:9px;height:9px;background:${v.ink}"></i>`;
+      if (w.o) h += `<b class="ct jpv sm" style="color:${hexA(v.ink,.85)}">${esc(w.o)}</b>`;
+      h += `<b class="ct tech" style="color:${v.ink}">${T}</b>`;
+      break; }
+    case 'album': {
+      if (v.m === 'peaks') h += `<i style="left:0;right:0;bottom:0;height:62%;background:${v.ink};opacity:.88;clip-path:polygon(0 100%,0 58%,12% 30%,22% 52%,37% 6%,50% 48%,63% 20%,77% 56%,90% 34%,100% 50%,100% 100%)"></i>`;
+      if (v.m === 'ring')  h += `<i style="left:30px;top:22px;width:90px;height:90px;border-radius:50%;border:2px solid ${v.ink};opacity:.8"></i>`;
+      if (v.m === 'dot')   h += `<i style="left:52px;top:44px;width:46px;height:46px;border-radius:50%;background:${v.ink};box-shadow:0 0 30px ${hexA(v.ink,.35)}"></i>`;
+      if (v.m === 'block') h += `<i style="left:86px;top:50px;width:44px;height:44px;background:${v.ink}"></i>`;
+      h += `<b class="ct alb" style="color:${v.t || v.ink}">${T}<br><span>${esc(w.by)}</span></b>`;
+      break; }
+  }
+  return h + '</div>';
+}
+
+/* ── state + render ── */
+const content = $('#content');
+const state = {tab:'all', group:null, q:'', sel:0};
+let order = [], cards = [];
+
+function filtered(){
+  const g = state.group && GROUPS.find(x => x.id === state.group);
+  const q = state.q.trim().toLowerCase();
+  return W.map((_, i) => i).filter(i => {
+    const w = W[i];
+    if (g && !g.kinds.includes(w.k)) return false;
+    if (q && !`${w.t} ${w.o || ''} ${w.by}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+}
+
+function cardHTML(w, wi, k){
+  const sq = w.k === 'album';
+  let badges = '';
+  if (w.rr) badges += '<span class="pill">Reread</span>';
+  if (w.x > 1) badges += `<span class="pill">×${w.x}</span>`;
+  if (w.r === 10 && !w.why) badges += '<span class="pill why">Why?</span>';
+  return `<div class="card" data-k="${k}" style="--c:${w.c}">
+    <div class="art"><div class="cover${sq ? ' sq' : ''}${w.prov ? ' prov' : ''}">${coverHTML(w, wi)}
+      ${badges ? `<div class="badges">${badges}</div>` : ''}${w.pr ? `<span class="pill prog">${chipText(w.pr)}</span>` : ''}</div></div>
+    <div class="t">${esc(w.t)}</div>
+    <div class="s"><span>${KIND_NAME[w.k]} · ${w.y}</span>${w.love ? '<span class="love">♥</span>' : ''}</div>
+  </div>`;
+}
+
+function renderControls(base){
+  const counts = Object.fromEntries(STATUS.map(([id]) => [id, base.filter(i => W[i].s === id).length]));
+  const tabs = [['all', 'All', base.length], ...STATUS.filter(([id]) => counts[id]).map(([id, n]) => [id, n, counts[id]])];
+  $('#tabs').innerHTML = tabs.map(([id, name, n]) => `<button class="tab${state.tab === id ? ' on' : ''}" data-tab="${id}">${name}<span>${n}</span></button>`).join('');
+  $('#menu').innerHTML = `<button data-g="" class="${state.group ? '' : 'on'}">All Media<span>${W.length}</span></button><hr>` +
+    GROUPS.map(g => `<button data-g="${g.id}" class="${state.group === g.id ? 'on' : ''}">${g.name}<span>${W.filter(w => g.kinds.includes(w.k)).length}</span></button>`).join('');
+  $('#mediaLabel').textContent = state.group ? GROUPS.find(g => g.id === state.group).name : 'All Media';
+  $('#navCount').textContent = W.length;
+  $('#subtitle').textContent = `${base.length} ${base.length === 1 ? 'work' : 'works'}`;
+}
+
+function render(anim){
+  const keep = order[state.sel];
+  const base = filtered();
+  if (state.tab !== 'all' && !base.some(i => W[i].s === state.tab)) state.tab = 'all';
+  renderControls(base);
+  const sections = state.tab === 'all' ? SECTION_ORDER : [state.tab];
+  order = [];
+  let html = '';
+  for (const st of sections){
+    const items = base.filter(i => W[i].s === st);
+    if (!items.length) continue;
+    html += `<div class="section"><h2>${STATUS_NAME[st]}<span>${items.length}</span></h2><div class="grid">` +
+      items.map(i => { const k = order.length; order.push(i); return cardHTML(W[i], i, k); }).join('') + '</div></div>';
+  }
+  content.innerHTML = html || `<div class="empty"><b>No results</b>Nothing in your library matches “${esc(state.q)}”.</div>`;
+  cards = [...content.querySelectorAll('.card')];
+  if (anim && !RM) cards.forEach((c, k) => c.animate(
+    [{opacity:0, transform:'translateY(10px)'}, {opacity:1, transform:'none'}],
+    {duration:360, delay:Math.min(k, 18) * 22, easing:'cubic-bezier(.2,.8,.2,1)', fill:'backwards'}));
+  if (order.length){ const idx = order.indexOf(keep); select(idx >= 0 ? idx : 0, false); }
+  else $('#selInfo').textContent = '';
+}
+
+/* ── selection + status bar ── */
+function select(k, scroll = true){
+  cards[state.sel]?.classList.remove('sel');
+  state.sel = k;
+  const el = cards[k];
+  el.classList.add('sel');
+  if (scroll) el.scrollIntoView({block:'nearest', behavior: RM ? 'auto' : 'smooth'});
+  showInfo();
+}
+function showInfo(){
+  const w = W[order[state.sel]];
+  const parts = [`<b>${esc(w.t)}</b>`, esc(w.by), w.pr ? `${STATUS_NAME[w.s]}, ${progLong(w.pr)}` : STATUS_NAME[w.s]];
+  parts.push(w.r ? `${w.prov ? '~' : ''}${starStr(w.r)} <span class="label">${TIER[w.r]}</span>` : 'Unrated');
+  if (w.love) parts.push('<span class="love">♥</span>');
+  $('#selInfo').innerHTML = parts.join('&nbsp; · &nbsp;');
+}
+let noteT;
+function notice(msg){
+  $('#selInfo').innerHTML = `<span class="note">${esc(msg)}</span>`;
+  clearTimeout(noteT); noteT = setTimeout(showInfo, 1800);
+}
+function bump(d){
+  const w = W[order[state.sel]];
+  if (!w.pr){ notice('This work has no progress to track'); return; }
+  let p = +(w.pr.p + d).toFixed(1);
+  p = Math.max(0, w.pr.tot ? Math.min(p, w.pr.tot) : p);
+  w.pr.p = p;
+  cards[state.sel].querySelector('.prog').textContent = chipText(w.pr);
+  showInfo();
+}
+// arrow keys move by geometry, so up/down works across section breaks
+function neighbour(dir){
+  const cur = cards[state.sel].getBoundingClientRect(), cx = cur.left + cur.width / 2;
+  if (dir === 'left' || dir === 'right') return Math.max(0, Math.min(cards.length - 1, state.sel + (dir === 'right' ? 1 : -1)));
+  const down = dir === 'down';
+  const rows = cards.map((c, k) => ({k, r: c.getBoundingClientRect()})).filter(({r}) => down ? r.top > cur.top + 20 : r.top < cur.top - 20);
+  if (!rows.length) return state.sel;
+  const edge = down ? Math.min(...rows.map(x => x.r.top)) : Math.max(...rows.map(x => x.r.top));
+  const row = rows.filter(x => Math.abs(x.r.top - edge) < 20);
+  return row.reduce((a, b) => Math.abs(b.r.left + b.r.width / 2 - cx) < Math.abs(a.r.left + a.r.width / 2 - cx) ? b : a).k;
+}
+
+/* ── input ── */
+addEventListener('keydown', e => {
+  const search = $('#search');
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k'){ e.preventDefault(); search.focus(); search.select(); return; }
+  if (document.activeElement === search){ if (e.key === 'Escape' || e.key === 'Enter') search.blur(); return; }
+  if (e.key === 'Escape'){ $('#menu').classList.remove('open'); return; }
+  if (!order.length) return;
+  const w = W[order[state.sel]], step = w.pr?.u === 'VOL' && w.pr.p % 1 ? .5 : 1;
+  if (e.code === 'Equal' || e.code === 'NumpadAdd' || e.key === '+' || e.key === '='){ e.preventDefault(); bump(step); return; }
+  if (e.code === 'Minus' || e.code === 'NumpadSubtract' || e.key === '-' || e.key === '_'){ e.preventDefault(); bump(-step); return; }
+  const dir = {ArrowLeft:'left', ArrowRight:'right', ArrowUp:'up', ArrowDown:'down'}[e.key];
+  if (dir){ e.preventDefault(); select(neighbour(dir)); return; }
+  if (e.key === 'Enter') notice(`Opens ${w.t} (work detail isn’t part of this mock)`);
+});
+content.addEventListener('click', e => { const c = e.target.closest('.card'); if (c) select(+c.dataset.k, false); });
+$('#tabs').addEventListener('click', e => { const t = e.target.closest('[data-tab]'); if (!t) return; state.tab = t.dataset.tab; state.sel = 0; order = []; content.scrollTop = 0; render(true); });
+$('#mediaBtn').addEventListener('click', e => { e.stopPropagation(); $('#menu').classList.toggle('open'); });
+$('#menu').addEventListener('click', e => { const b = e.target.closest('[data-g]'); if (!b) return; state.group = b.dataset.g || null; state.sel = 0; order = []; content.scrollTop = 0; $('#menu').classList.remove('open'); render(true); });
+addEventListener('click', () => $('#menu').classList.remove('open'));
+$('#search').addEventListener('input', e => { state.q = e.target.value; render(false); });
+$('#listBtn').addEventListener('click', () => notice('List view isn’t part of this mock'));
+$('#addBtn').addEventListener('click', () => notice('⌘K → Add (the palette isn’t part of this mock)'));
+
+render(true);
+</script>
+</body>
+</html>
