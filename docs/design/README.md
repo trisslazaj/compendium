@@ -1,0 +1,147 @@
+# Design reference
+
+This folder is the visual reference for building Compendium's UI (decision 7, needed by M1). It contains a clickable mock of the whole app plus the notes below. The mock is **not app code**. It's plain HTML, CSS and JS with fake data and generated placeholder covers. Port the look and the motion, not the code.
+
+Where this reference and [SPEC.md](../SPEC.md) disagree on behaviour, the spec wins, except for the proposed changes listed in [Changes the mock proposes to the spec](#changes-the-mock-proposes-to-the-spec).
+
+## Opening the mock
+
+From the repo root:
+
+```bash
+python3 docs/design/serve.py docs/design
+```
+
+Then open <http://localhost:4517/app/>. In Claude Code's desktop app, the `design-mocks` entry in `.claude/launch.json` starts the same server.
+
+`serve.py` sends `Cache-Control: no-store`, so edits show on a normal reload. Changes you make inside the mock live in memory only and reset on reload.
+
+| File | What it holds |
+|---|---|
+| `app/index.html` | The shell: sidebar, toolbar, scope bar, content, status bar, plus the menu, Quick Look and palette overlays |
+| `app/app.css` | Every token and component style, both themes, and the view-transition rules |
+| `app/app.js` | Routing, one `render…()` function per screen, selection, keys, motion, Quick Look and the ⌘K palette |
+| `app/data.js` | Mock library (32 works with entries and history), the Browse catalogue, series, "more from" and adaptations |
+| `app/covers.js` | Placeholder cover art and `coverBox()`, the one cover component used at every size |
+| `icon-brief.md` | Brief and paste-ready prompt for generating the app icon |
+
+## Direction
+
+Clean and Mac-native. It should look like it belongs next to Music, Books and Photos. The covers carry all the colour; the chrome is quiet graphite with one warm accent. It feels like a personal media log, not a dashboard:
+
+- cover shelves
+- a diary of what you read, watched and played
+- stats written as sentences, with covers by month
+- notes that read like a journal
+
+Rejected along the way, so don't drift back:
+
+- **Themed ornament:** a BLAME!-style megastructure look with pipes, concrete textures, stains, blinking lamps and HUD readouts. It was far too busy.
+- **Dashboard furniture:** KPI tiles, boxed summary cards, and settings-form panels on content pages. Boxed groups belong only in Settings.
+- **Pure black backgrounds, or a bright mid slate grey.**
+
+## Tokens
+
+These map one to one onto the `@theme` block in `src/ui/theme.css`. Dark is the default; light is a Settings choice (spec).
+
+| Token | Dark | Light | Use |
+|---|---|---|---|
+| `win` | `#1C1E1F` | `#F5F4F1` | window and content background |
+| `side` | `#232628` | `#EBE9E5` | sidebar |
+| `text` | `#ECEAE5` | `#1E1F20` | primary text |
+| `text-2` | `#9B9E9D` | `#6A6D6C` | secondary text |
+| `text-3` | `#6A6E6E` | `#9C9E9D` | tertiary text, hints |
+| `accent` | `#D2693E` | `#C45A2F` | selection, ♥, stars, progress, primary buttons |
+| `line` | white 7.5% | black 9% | hairlines |
+| `fill` / `fill-2` | white 5.5% / 10% | black 5% / 8.5% | hover and selected fills, chips, controls |
+| `menu` | `#2C2F31` at 92% + blur 20–30 px | `#F8F7F4` at 92% + blur | menus, Quick Look, palette |
+| `cover-edge` | white 14% | black 10% | 0.5 px inner edge on covers |
+| `shadow` | black 70% | black 30% | cover drop shadows |
+
+- **Type:** the system font, SF Pro, at 13 px with tabular numbers. Page and section headings, the work title, tier labels and the Stats lede use the system serif, New York (`ui-serif`). WKWebView resolves `ui-serif` to New York. Chromium previews fall back to Iowan Old Style.
+- **Sizes:** work title 36 px; section headings 21 px; Stats year 44 px. Body 13 px; secondary 11.5–12.5 px.
+- **Covers:**
+  - Library grid: 150 px at 2:3; albums 1:1, bottom-aligned on the same baseline.
+  - Other sizes: Tiers 100, Stats 84, strips 96, detail 260 (albums 300), Quick Look 220, list thumbnails 26, diary 22.
+  - Corner radius: 4% of the width, never under 3 px.
+- **Motion:** one easing everywhere, `cubic-bezier(.2,.8,.2,1)`. Durations run 150–420 ms. All motion is turned off under Reduce Motion.
+
+## Shell
+
+- **Sidebar:** full height, traffic lights over it, and the mark plus "Compendium".
+  - Items: Home, Library, Tiers, Browse, Stats; Import and Settings pinned to the bottom.
+  - Selection is a rounded fill with an accent icon.
+- **Toolbar:**
+  - Back and forward (⌘[ ⌘]), then the view title with an optional subtitle.
+  - View-specific tools, such as the grid/list switch.
+  - The `/` filter field, and a + button that opens the palette.
+- **Scope bar:** only where a view has filters. Text tabs with counts on the left; popup menus (Sort, media group, genre, year) on the right. It's hidden when empty.
+- **Status bar:**
+  - Left: the selected work (title · creator · status and progress · ~★ with its tier label · ♥). Short confirmations replace it for about 2 s, with an inline button when there's a follow-up, such as "Mark Completed".
+  - Right: the rate-limit line and key hints. The hints hide below about 1180 px.
+
+## Components
+
+- **Cover** (`coverBox`):
+  - Soft drop shadow and a 0.5 px inner edge.
+  - Hover lifts it 3 px. Selection lifts it 4 px and adds a 2.5 px accent ring with a window-coloured gap, plus a glow tinted with the work's `cover_color`.
+  - Provisional ratings get a dashed outline 3 px outside the cover.
+  - Frosted pills: the progress chip ("Ch. 42", "S2 E4", "Vol. 8.5", with ✓ at the total) bottom-left; Reread, ×2 and Why? top-left; "✓ In Library" top-right on Browse hits.
+  - In-progress and caught-up cards show a round + on hover (+1 progress).
+- **Cards:** the cover, then a title of at most 2 lines, then "Kind · Year". On Home the second line is context instead: progress, the finish date with stars, or "Added …".
+- **Shelf:** one horizontally scrolling row of cards (Home).
+- **Diary row:** day label column, tiny cover, title, then what happened ("Read Ch. 42 · Loved · Rated ~★★★★½"). Same-day events merge into one line. Verbs follow the kind: Read, Watched, Played, Listened.
+- **List view:** a Finder-style table with alternating rows, sortable headers with a chevron, and a solid accent selection with white text.
+- **Entry row** (work page): status popup, progress stepper with a progress bar, half-star rating with the tier label in italic serif, and the ♥ button. All of it sits between two hairlines. Under it are the dates in small text, chip toggles for Provisional and Owned, and Start Reread and ⋯ when they apply.
+- **Journal fields:** borderless text. "What did it change?" is italic serif behind a 2 px accent rule; Notes are plain.
+- **Menus:** native-style, with a check on the current item, an accent highlight on hover, and red for destructive items.
+- **Quick Look (Space):** a frosted panel with a big cover and key facts. ← → flip through works, ↩ opens, and Space or Esc closes.
+- **Command palette (⌘K):** Spotlight-style, near the top of the window.
+  - An empty query shows Continue. Typing shows "In Your Library" instantly, then "Add" after 250 ms with "Searching sources…" in the meantime.
+  - ✓ marks works already owned. The last row is always "Add manually".
+  - ↓ enters results mode: the selected row turns solid accent and b, s, c and ↩ act on it. Any other key goes back to typing.
+  - Tab cycles the scope; prefixes like `m:` and `mg:` narrow it to one kind. The palette stays open after b or s, so you can add several things in a row.
+
+## Screens
+
+| Screen | Route | What it is |
+|---|---|---|
+| Home | `#/home` | "Continue" shelf with progress, a "Waiting on new releases" line, the "Lately" diary (8 lines), then Recently Finished and Up Next shelves |
+| Library | `#/library` | Status tabs with counts. Grid in status sections, or list view. Sort and media popups |
+| Work | `#/work/:id` | Big cover on the left (sticky) and the work's colour tinting the top of the page. Right side: title, creator, alt title, genres, synopsis, source link, entry row, journal fields, then the series strip, "More from", adaptations and history |
+| Catalogue work | `#/c/:slug` | Same page for a Browse or palette hit, with Add to Backlog / Start Now / Mark Completed in place of the entry row |
+| Tiers | `#/tiers` | One section per tier, headed "★★★★★ *changed something in me*", one row per medium group, a "♥ Only" toggle, and Unrated at the end |
+| Browse | `#/browse` | Medium group tabs, Sort / Genre / Year popups, 30 results, then "Show 30 More" |
+| Stats | `#/stats` | Year tabs and a big serif year, a written lede ("You finished 5 things in 2026: 3 books and 2 games…"), then covers finished each month, newest first, with a one-line all-time summary |
+| Settings | `#/settings` | System Settings-style groups: appearance, tier labels, data folder |
+
+## Motion
+
+All page changes go through same-document View Transitions (`document.startViewTransition`). WKWebView supports these from Safari 18, and macOS 26 ships Safari 26.
+
+- **Covers morph between views.** Every cover carries `view-transition-name: cv-<key>`, so the same work animates from grid, Home, Tiers or Browse into its detail page and back, and into Quick Look. Names must be unique per page. The mock drops the grid cover's name while Quick Look is open.
+- **Reflow:** changing a filter or a status moves cards to their new places (each card's cover and caption are named).
+- **Navigation:** the old page fades out in 160 ms; the new one fades in and rises 8 px over 300 ms. The sidebar and status bar don't animate.
+- **Overlays:** Quick Look and the palette scale in from 96–98%, and menus appear in 120 ms.
+- **Progress:** the number rolls like an odometer (260 ms) and bars ease to the new width.
+- **Small moments:** ♥ pops (scale 1.45 → 0.9 → 1, 420 ms), stars fill one after another (45 ms apart), and the + button bumps when pressed.
+
+## Keys implemented in the mock
+
+⌘1–⌘7 for the sidebar views · ⌘K palette · `/` filter · ⌘[ ⌘] back and forward · Esc (leave a field, then close an overlay, then go back) · arrows or h j k l to move · ↩ open (double-click too; single click selects) · Space Quick Look · = or + progress +1 · `.` +0.5 · − progress −1 · Shift+L ♥ in grids, `l` in the detail page · `p` provisional · b / s / c set status, or add from Browse and the palette · `r` rate (← → half-stars, 0 clears) · `e` note · ⌘⇧L toggle appearance (mock only).
+
+## Changes the mock proposes to the spec
+
+These aren't in SPEC.md yet. Fold them in, or drop them, when M1 starts:
+
+1. **A Home view** at the top of the sidebar: the Continue shelf, the Lately diary, and the Recently Finished and Up Next shelves. The view shortcuts become ⌘1–⌘7 (Home first) instead of ⌘1–⌘6.
+2. **Space for Quick Look**, a preview that opens only when you ask, so it doesn't break the no-modals rule.
+3. **No stars on Library grid cards.** Ratings show in the status bar, the list view, Tiers, Home's Recently Finished shelf and Quick Look. The spec lists "small stars and ♥" on cards.
+4. **"All" is the first status tab**, not the last, and statuses with zero entries are hidden.
+5. **Medium chips become an "All Media" popup** in the scope bar.
+6. **Stats is a year in covers with a written summary,** instead of "one scrolling page of eight panels". The mock covers the Activity panel's idea. The other seven panels still need designing in the same plain-language-plus-covers style: no charts or tiles unless they earn it.
+7. **Mouse:** single click selects and double-click opens (as in Photos and Finder). Shelves, strips, diary rows and links open on a single click.
+
+## Not designed yet
+
+Import and its review queue, first launch with an empty library and no keys, loading and error states, the offline badge, API keys in Settings, About and attribution (TMDB, Last.fm), and real covers. The real covers will change the feel more than anything else here.
