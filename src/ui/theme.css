@@ -1,27 +1,61 @@
 @import "tailwindcss";
 
 /*
-  Design tokens. DRAFT: taken from docs/design/library-wall.html (spec decision 7, still open).
-  Concrete and soot instead of pure black, bone instead of white, one rust accent;
-  the covers will carry the rest of the colour. Everything visual should use these names.
+  Design tokens from docs/design/README.md ("Tokens"). Clean, Mac-native: quiet graphite chrome,
+  one warm accent; the covers carry all the colour. Dark is the default; light is a Settings choice.
+  Use these names everywhere: bg-win, bg-side, text-text, text-text-2, text-text-3, text-accent,
+  border-line, bg-fill, bg-fill-2, bg-menu.
 */
 @theme {
-	--color-niche: #121615;
-	--color-soot: #181c1b;
-	--color-concrete: #212625;
-	--color-slab: #2b302e;
-	--color-seam: #3a403d;
-	--color-steel-lo: #1e2321;
-	--color-steel: #353b38;
-	--color-steel-hi: #4b534f;
-	--color-ash-dim: #5e6460;
-	--color-ash: #8a908b;
-	--color-bone: #dad5c8;
-	--color-rust: #c45e33;
-	--color-rust-hot: #ff8a55;
+	--color-win: #1c1e1f;
+	--color-side: #232628;
+	--color-text: #eceae5;
+	--color-text-2: #9b9e9d;
+	--color-text-3: #6a6e6e;
+	--color-accent: #d2693e;
+	--color-line: rgb(255 255 255 / 0.075);
+	--color-fill: rgb(255 255 255 / 0.055);
+	--color-fill-2: rgb(255 255 255 / 0.1);
+	--color-menu: rgb(44 47 49 / 0.92);
+	--color-cover-edge: rgb(255 255 255 / 0.14);
+	--color-shadow: rgb(0 0 0 / 0.7);
+	--color-danger: #ff6b5e;
 
-	--font-sans: "IBM Plex Sans Condensed", "Avenir Next Condensed", "Helvetica Neue", sans-serif;
-	--font-mono: "IBM Plex Mono", "SF Mono", Menlo, monospace;
+	/* Old M1 names, aliased to the new palette until every screen is restyled. Don't use in new code. */
+	--color-niche: #232628;
+	--color-soot: #1c1e1f;
+	--color-concrete: #232628;
+	--color-slab: #2c2f31;
+	--color-seam: rgb(255 255 255 / 0.075);
+	--color-steel-lo: rgb(255 255 255 / 0.055);
+	--color-steel: #3a3d3f;
+	--color-steel-hi: rgb(255 255 255 / 0.18);
+	--color-ash-dim: #6a6e6e;
+	--color-ash: #9b9e9d;
+	--color-bone: #eceae5;
+	--color-rust: #d2693e;
+	--color-rust-hot: #e07a4f;
+
+	--font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+	--font-serif: ui-serif, "New York", "Iowan Old Style", Georgia, serif;
+	--font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+
+	--ease-mac: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+html.light {
+	--color-win: #f5f4f1;
+	--color-side: #ebe9e5;
+	--color-text: #1e1f20;
+	--color-text-2: #6a6d6c;
+	--color-text-3: #9c9e9d;
+	--color-accent: #c45a2f;
+	--color-line: rgb(0 0 0 / 0.09);
+	--color-fill: rgb(0 0 0 / 0.05);
+	--color-fill-2: rgb(0 0 0 / 0.085);
+	--color-menu: rgb(248 247 244 / 0.92);
+	--color-cover-edge: rgb(0 0 0 / 0.1);
+	--color-shadow: rgb(0 0 0 / 0.3);
 }
 
 html,
@@ -32,20 +66,104 @@ body,
 
 body {
 	margin: 0;
-	background: var(--color-soot);
-	color: var(--color-bone);
+	background: var(--color-win);
+	color: var(--color-text);
 	font-family: var(--font-sans);
+	font-size: 13px;
+	font-variant-numeric: tabular-nums;
 	-webkit-font-smoothing: antialiased;
 	user-select: none;
 	cursor: default;
 }
 
 input,
-textarea {
+textarea,
+[contenteditable] {
 	user-select: text;
 }
 
 :focus-visible {
-	outline: 2px solid var(--color-rust-hot);
+	outline: 2px solid var(--color-accent);
 	outline-offset: 2px;
+}
+
+/* --- shared component classes (keep screens consistent) ---------------------------- */
+
+@layer components {
+	.serif {
+		font-family: var(--font-serif);
+	}
+	.btn {
+		@apply inline-flex items-center gap-1.5 rounded-md bg-fill px-2.5 py-1 text-[13px] text-text transition-colors duration-150 hover:bg-fill-2 disabled:opacity-40;
+	}
+	.btn-primary {
+		@apply inline-flex items-center gap-1.5 rounded-md bg-accent px-3 py-1 text-[13px] font-medium text-white transition-[filter] duration-150 hover:brightness-110 disabled:opacity-40;
+	}
+	.btn-ghost {
+		@apply inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[13px] text-text-2 transition-colors duration-150 hover:bg-fill hover:text-text;
+	}
+	.field {
+		@apply rounded-md border border-line bg-fill px-2.5 py-1.5 text-[13px] text-text outline-none placeholder:text-text-3 focus:border-accent/60;
+	}
+	.popup {
+		@apply rounded-md bg-fill py-1 pl-2.5 pr-7 text-[13px] text-text outline-none hover:bg-fill-2;
+	}
+	.pill {
+		@apply rounded-full bg-black/45 px-2 py-0.5 text-[10.5px] font-medium text-white backdrop-blur-md;
+	}
+	.chip {
+		@apply rounded-full bg-fill px-2.5 py-0.5 text-[12px] text-text-2;
+	}
+	.seg {
+		@apply inline-flex rounded-md bg-fill p-0.5;
+	}
+	.seg > button {
+		@apply rounded px-2.5 py-0.5 text-[12.5px] text-text-2 transition-colors duration-150;
+	}
+	.seg > button[aria-pressed="true"] {
+		@apply bg-fill-2 text-text shadow-sm;
+	}
+	.frosted {
+		background: var(--color-menu);
+		backdrop-filter: blur(26px) saturate(1.4);
+		-webkit-backdrop-filter: blur(26px) saturate(1.4);
+	}
+	.hairline {
+		@apply border-line;
+	}
+}
+
+/* --- motion ----------------------------------------------------------------------- */
+
+::view-transition-old(root) {
+	animation: 160ms var(--ease-mac) both fade-out;
+}
+::view-transition-new(root) {
+	animation: 300ms var(--ease-mac) both rise-in;
+}
+::view-transition-group(*) {
+	animation-duration: 340ms;
+	animation-timing-function: var(--ease-mac);
+}
+@keyframes fade-out {
+	to {
+		opacity: 0;
+	}
+}
+@keyframes rise-in {
+	from {
+		opacity: 0;
+		transform: translateY(8px);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after,
+	::view-transition-group(*),
+	::view-transition-old(*),
+	::view-transition-new(*) {
+		animation-duration: 0.01ms !important;
+		transition-duration: 0.01ms !important;
+	}
 }

@@ -4,6 +4,7 @@ import Electrobun, { ApplicationMenu, BrowserView, BrowserWindow, Updater, Utils
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { createCore } from "../core/app";
+import { createBackupService } from "../core/backup";
 import { openDatabase, type Db } from "../core/db/database";
 import { migrate, snapshotDatabase } from "../core/db/migrate";
 import { keychainStore } from "../core/secrets";
@@ -44,6 +45,8 @@ try {
 }
 
 // 2. Core -----------------------------------------------------------------------
+const backups = createBackupService({ db: db!, dataDir, appVersion: version });
+let sendQueue: (s: { source: string; name: string; queued: number; throttled: boolean }) => void = () => {};
 const keychainService = channel === "stable" ? IDENTIFIER : `${IDENTIFIER}.${channel}`;
 const core: CoreApi = createCore({
 	db: db!,
@@ -54,6 +57,16 @@ const core: CoreApi = createCore({
 				canChooseFiles: false,
 				canChooseDirectory: true,
 				allowsMultipleSelection: false,
+			});
+			return picked.find((p) => p.trim() !== "") ?? null;
+		},
+		async pickImportFile(origin) {
+			const picked = await Utils.openFileDialog({
+				canChooseFiles: true,
+				// Safari unzips downloads, so a Letterboxd export may arrive as a folder.
+				canChooseDirectory: origin === "letterboxd",
+				allowsMultipleSelection: false,
+				allowedFileTypes: origin === "letterboxd" ? "zip,csv" : "txt,md,markdown,csv",
 			});
 			return picked.find((p) => p.trim() !== "") ?? null;
 		},
@@ -74,6 +87,8 @@ const core: CoreApi = createCore({
 		},
 	},
 	app: { name: APP_NAME, version, channel, dataDir, dbPath, snapshot },
+	backups,
+	onQueue: (s) => sendQueue(s),
 });
 
 // 3. RPC: every CoreApi method becomes a request the UI can make ------------------
@@ -98,6 +113,8 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 	maxRequestTime: 5 * 60_000, // file dialogs wait on you
 	handlers: { requests, messages: {} },
 });
+
+sendQueue = (s) => rpc.send.queue(s);
 
 // 4. Menu bar: ⌘K and ⌘1–6 live here, the standard Mac way ------------------------
 const view = (label: string, action: MenuAction, key: string) => ({ label, action, accelerator: key });
@@ -135,12 +152,16 @@ ApplicationMenu.setApplicationMenu([
 		submenu: [
 			view("Command Palette", "palette", "k"),
 			{ type: "separator" },
-			view("Library", "library", "1"),
-			view("Tiers", "tiers", "2"),
-			view("Browse", "browse", "3"),
-			view("Stats", "stats", "4"),
-			view("Import", "import", "5"),
-			view("Settings", "settings", "6"),
+			view("Home", "home", "1"),
+			view("Library", "library", "2"),
+			view("Tiers", "tiers", "3"),
+			view("Browse", "browse", "4"),
+			view("Stats", "stats", "5"),
+			view("Import", "import", "6"),
+			view("Settings", "settings", "7"),
+			{ type: "separator" },
+			view("Back", "back", "["),
+			view("Forward", "forward", "]"),
 		],
 	},
 	{
@@ -166,19 +187,24 @@ const mainWindow = new BrowserWindow({
 	frame: { width: 1280, height: 860, x: 120, y: 80 },
 });
 
-// 6. Quit: fold the write-ahead log back into the database file, then close it.
-//    (Backups on quit arrive in M3.)
-let closed = false;
-Electrobun.events.on("before-quit", () => {
-	if (closed) return;
-	closed = true;
-	try {
-		db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
-		db.close();
-		if (logCalls) console.log("[quit] database checkpointed and closed");
-	} catch (e) {
-		console.error("[quit] couldn't close the database cleanly:", e);
-	}
+// 6. Backups: the first launch of each day, and on quit (the quit waits for the backup).
+void backups.maybeDailyBackup();
+let quitting = false;
+Electrobun.events.on("before-quit", (event: unknown) => {
+	if (quitting) return;
+	quitting = true;
+	(event as { response?: { allow: boolean } }).response = { allow: false };
+	void (async () => {
+		await backups.backupOnQuit();
+		try {
+			db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+			db.close();
+			if (logCalls) console.log("[quit] backed up, database checkpointed and closed");
+		} catch (e) {
+			console.error("[quit] couldn't close the database cleanly:", e);
+		}
+		Utils.quit();
+	})();
 });
 
 console.log(`${APP_NAME} ${version} (${channel}) — data: ${dataDir}`);

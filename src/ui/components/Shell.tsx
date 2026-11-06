@@ -21,6 +21,8 @@ export function Shell() {
 	useEffect(() => {
 		const handle = (action: MenuAction) => {
 			if (action === "palette") return setPaletteOpen((open) => !open);
+			if (action === "back") return window.history.back();
+			if (action === "forward") return window.history.forward();
 			if (action === "add") {
 				setPaletteOpen(false);
 				return setAddOpen(true);

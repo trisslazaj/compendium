@@ -29,6 +29,9 @@ const core: CoreApi = createCore({
 		async pickImageFile() {
 			return null;
 		},
+		async pickImportFile() {
+			return null;
+		},
 		reveal(path) {
 			console.log(`[preview] would reveal ${path}`);
 		},

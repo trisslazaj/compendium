@@ -573,7 +573,7 @@ describe("core API (what the UI calls)", () => {
 	function core() {
 		const db = openDatabase(":memory:");
 		migrate(db);
-		const shell: Shell = { pickFolder: async () => null, pickImageFile: async () => null, reveal() {}, openExternal() {} };
+		const shell: Shell = { pickFolder: async () => null, pickImageFile: async () => null, pickImportFile: async () => null, reveal() {}, openExternal() {} };
 		return createCore({
 			db,
 			secrets: memoryStore(),

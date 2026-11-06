@@ -12,11 +12,19 @@ import { InvalidSecretError, isSecretAccount, type SecretStore } from "./secrets
 import { getSetting, setSetting } from "./settings";
 import { SOURCES } from "./sources/catalog";
 import { getWorkRow, insertManualWork, toWorkView, updateWorkFields } from "./works";
+import { createBackupService, type BackupService } from "./backup";
+import { getHome } from "./home";
+import { createImportService } from "./import/service";
+import { createSourceService, type SourceServiceDeps } from "./sources/service";
+import { getStats } from "./stats";
+import type { ImportOrigin } from "../shared/rpc";
 
 /** OS actions the core asks the shell for, so the core stays independent of Electrobun. */
 export interface Shell {
 	pickFolder(): Promise<string | null>;
 	pickImageFile(): Promise<string | null>;
+	/** A text/markdown file for COMPENDIUM, a ZIP or folder for Letterboxd, a text file for Backloggd. */
+	pickImportFile(origin: ImportOrigin): Promise<string | null>;
 	reveal(path: string): void;
 	openExternal(url: string): void;
 }
@@ -29,6 +37,10 @@ export interface CoreDeps {
 	clock?: Clock;
 	/** Injected in tests, so cover downloads never touch the network. */
 	fetch?: FetchFn;
+	/** Rate-limit status for the status bar. */
+	onQueue?: SourceServiceDeps["onQueue"];
+	/** The main process passes its own, so it can also run the daily and on-quit backups. */
+	backups?: BackupService;
 }
 
 /** Turns expected failures into readable messages for the UI; anything else is a real bug and is rethrown. */
@@ -46,6 +58,9 @@ export function createCore(deps: CoreDeps): CoreApi {
 	const { db, secrets, shell } = deps;
 	const ctx = { db, clock: deps.clock, origin: "app" as const };
 	const coverCtx = { db, dataDir: deps.app.dataDir, clock: deps.clock, fetch: deps.fetch };
+	const sources = createSourceService({ db, dataDir: deps.app.dataDir, secrets, clock: deps.clock, fetch: deps.fetch, onQueue: deps.onQueue });
+	const imports = createImportService({ db, sources, clock: deps.clock });
+	const backups = deps.backups ?? createBackupService({ db, dataDir: deps.app.dataDir, appVersion: deps.app.version, clock: deps.clock });
 
 	return {
 		async getAppInfo(): Promise<AppInfo> {
@@ -216,5 +231,36 @@ export function createCore(deps: CoreDeps): CoreApi {
 		async pickImageFile() {
 			return { path: await shell.pickImageFile() };
 		},
+
+		// --- home, sources, import, backup, stats ------------------------------------------
+		// Services are wired method by method, so nothing internal is ever exposed over RPC.
+
+		getHome: async () => getHome(db),
+
+		searchPlan: (p) => sources.searchPlan(p),
+		searchLibrary: (p) => sources.searchLibrary(p),
+		searchSource: (p) => sources.searchSource(p),
+		cancel: (p) => sources.cancel(p),
+		cacheImage: (p) => sources.cacheImage(p),
+		previewHit: (p) => sources.previewHit(p),
+		addFromHit: (p) => sources.addFromHit(p),
+		rematchWork: (p) => sources.rematchWork(p),
+		browseOptions: (p) => sources.browseOptions(p),
+		browse: (p) => sources.browse(p),
+		testSource: (p) => sources.testSource(p),
+
+		pickImportFile: async (p) => ({ path: await shell.pickImportFile(p.origin) }),
+		startImport: (p) => imports.startImport(p),
+		getImportSession: (p) => imports.getImportSession(p),
+		listImportSessions: (p) => imports.listImportSessions(p),
+		resolveImportItem: (p) => imports.resolveImportItem(p),
+		commitImport: (p) => imports.commitImport(p),
+
+		exportCompendium: (p) => backups.exportCompendium(p),
+		backupNow: (p) => backups.backupNow(p),
+		listBackups: (p) => backups.listBackups(p),
+		restoreBackup: (p) => backups.restoreBackup(p),
+
+		getStats: async (p) => getStats(db, p),
 	};
 }

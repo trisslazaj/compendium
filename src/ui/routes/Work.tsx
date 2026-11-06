@@ -356,7 +356,7 @@ function EntryPanel({ work, entry, tiers }: { work: WorkView; entry: EntryView; 
 						await api.deleteEntry({ entryId: entry.id });
 						refresh();
 						toast(`Removed ${work.title}.`);
-						navigate({ to: "/" });
+						navigate({ to: "/library" });
 					}}
 				/>
 			)}

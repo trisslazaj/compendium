@@ -18,6 +18,9 @@ function makeCore(shellOverrides: Partial<Shell> = {}) {
 		async pickImageFile() {
 			return null;
 		},
+		async pickImportFile() {
+			return null;
+		},
 		reveal: (p) => calls.push(`reveal:${p}`),
 		openExternal: (u) => calls.push(`open:${u}`),
 		...shellOverrides,

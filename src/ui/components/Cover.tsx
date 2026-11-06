@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "../rpc";
 import type { Kind } from "../../shared/rpc";
 import { KIND_LABEL, titleHue } from "../lib/format";
 
@@ -47,4 +49,18 @@ export function Cover({ title, kind, src, width, dashed, className = "" }: Props
 			</div>
 		</div>
 	);
+}
+
+/**
+ * A cover for a source hit (palette, Browse, import review): asks the core to download the remote
+ * image into the cache, then shows the local copy. The window never loads remote images directly.
+ */
+export function HitCover({ title, kind, url, width, className }: { title: string; kind: Kind; url: string | null; width: number; className?: string }) {
+	const img = useQuery({
+		queryKey: ["img", url],
+		queryFn: () => api.cacheImage({ url: url! }),
+		enabled: Boolean(url),
+		staleTime: Infinity,
+	});
+	return <Cover title={title} kind={kind} src={img.data?.src ?? null} width={width} className={className} />;
 }
