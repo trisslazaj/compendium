@@ -2,7 +2,7 @@
 
 One library for every medium: manga, manhwa, light and web novels, anime, shows, movies, books, games and albums, with covers, half-star tiers and ♥ as its own axis. A native macOS app; your data stays on your Mac.
 
-**Status:** milestone M1 (library, detail pages and tiers, without online sources yet). The full plan is in [docs/SPEC.md](docs/SPEC.md).
+**Status:** v1 first state: library, tiers, home, browse, stats, ⌘K search and add with real covers from Kitsu, TVmaze, MangaUpdates, Open Library and MusicBrainz (TMDB, IGDB, Hardcover and Last.fm unlock with your keys), COMPENDIUM/Letterboxd/Backloggd import with review, COMPENDIUM.md export and daily JSON backups. The full plan is in [docs/SPEC.md](docs/SPEC.md).
 
 ## Setup
 

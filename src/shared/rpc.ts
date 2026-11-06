@@ -332,6 +332,8 @@ export interface ImportItemView {
 	/** What will be committed: a chosen hit, a hand-made work, or nothing. */
 	choice: { hit: HitRef } | { manual: true } | { skip: true } | null;
 	alreadyInLibrary: { workId: string } | null;
+	/** Already written to the library by an earlier commit of this session. */
+	committed: boolean;
 }
 
 export interface BackupInfo {

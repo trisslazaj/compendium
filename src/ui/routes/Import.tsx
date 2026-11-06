@@ -188,7 +188,8 @@ function SessionPanel({ id, onClose }: { id: string; onClose: () => void }) {
 	const library = items.filter((i) => i.alreadyInLibrary && i.state !== "skipped" && i.state !== "needs_review");
 	const matched = items.filter((i) => (i.state === "auto_matched" || i.state === "resolved") && !i.alreadyInLibrary);
 	const skipped = items.filter((i) => i.state === "skipped");
-	const ready = matched.length + library.length;
+	// Items an earlier commit already wrote don't count again (a partial commit leaves the session open).
+	const ready = [...matched, ...library].filter((i) => !i.committed).length;
 	const choose = (item: ImportItemView, choice: Choice) => resolve.mutate({ itemId: item.id, choice });
 
 	useReviewKeys(review, choose);

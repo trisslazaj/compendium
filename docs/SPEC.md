@@ -1,6 +1,6 @@
 # Compendium — Spec
 
-Revision 5 · Nov 6, 2026 · trisslazaj · M0 built
+Revision 6 · Nov 6, 2026 · trisslazaj · v1 first state built
 
 Revision 2 folds in a research pass over the Nov 5 draft. Tauri plugin source was read, keyless APIs were called live, image encoding was tested in a real WebKit view on the target Mac, and the whole spec was reviewed for gaps. **Items marked [Open] are undecided.** See [Open decisions](#open-decisions). [Changes from the Nov 5 draft](#changes-from-the-nov-5-draft) lists what moved and why. Revision 3 records the decisions made after that review: the app identifier, one group for light and web novels, one entry per work, a lossless COMPENDIUM export, and the native-layer language constraint. Revision 4 replaces Tauri with Electrobun, so the whole app is TypeScript, after a hands-on test; see [Platform layer](#platform-layer). Revision 5 keeps the toolchain inside the repo folder, makes the repo private until v1, and adds moving to a new Mac (see [Moving to a new Mac](#moving-to-a-new-mac)). Revision 6 settles the visual direction (decision 7): clean and Mac-native, with a clickable reference in `docs/design/`.
 
@@ -1511,7 +1511,7 @@ Eight milestones, each one usable on its own. The app replaces Apple Notes at M3
 | # | Decision | Status | Needed before |
 |---|---|---|---|
 | 1 | **Platform:** Electrobun, so all code is TypeScript (spike passed). Fallback: Tauri with only generated Rust | Decided | — |
-| 2 | **Anime/manga source** replacing AniList. Candidates: MAL API, Kitsu, MangaDex, TMDB | Replace (decided); research pending | M2 |
+| 2 | **Anime/manga source:** Kitsu (keyless JSON:API) for anime, manga, manhwa, manhua and light novels; MangaUpdates as fallback and for web novels. TVmaze (keyless, CC BY-SA, credited on the work page) covers shows until a TMDB key is added | Decided | — |
 | 3 | COMPENDIUM export keeps as much as possible: visible markers plus a hidden metadata comment per line. Still to confirm from the real note: how ♥ appears in it today | Decided | M3 |
 | 4 | Light and web novels share one group, "Light & Web Novels" (renamable in settings) | Decided | — |
 | 5 | One entry and one rating per work; rereads tracked with `times_completed`; parts a source lists as one work (Chainsaw Man Part 1/2) stay one work | Decided | — |

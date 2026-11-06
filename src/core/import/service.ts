@@ -162,6 +162,7 @@ export function createImportService(deps: ImportServiceDeps): ImportService {
 			candidates: candidates.map((c) => ({ ...c, inLibrary: c.inLibrary ?? null })),
 			choice: t.choice,
 			alreadyInLibrary,
+			committed: Boolean(res.committed),
 		};
 	}
 

@@ -12,18 +12,21 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 // Covers and the image cache go in a throwaway temp folder, never the repo or the real library.
-const DATA_DIR = mkdtempSync(join(tmpdir(), "compendium-preview-"));
+// PREVIEW_DATA_DIR=<dev data folder> opens an existing DEV library instead (never the stable one).
+const EXISTING = process.env.PREVIEW_DATA_DIR?.replace(/\/$/, "");
+if (EXISTING && !EXISTING.endsWith("/dev")) throw new Error("PREVIEW_DATA_DIR must be a dev data folder (…/dev).");
+const DATA_DIR = EXISTING ?? mkdtempSync(join(tmpdir(), "compendium-preview-"));
 
 const PORT = 5174;
 const ALLOWED_ORIGINS = new Set(["http://localhost:5173", "http://127.0.0.1:5173"]);
 
-const db = openDatabase(":memory:");
+const db = openDatabase(EXISTING ? join(EXISTING, "compendium.db") : ":memory:");
 migrate(db);
 // Seed from your private note if it's there (git-ignored), otherwise the synthetic sample.
 const privateNote = new URL("../../fixtures/private/compendium.txt", import.meta.url);
 const note = Bun.file(privateNote);
 const seedText = (await note.exists()) ? await note.text() : await Bun.file(new URL("../../fixtures/sample-compendium.txt", import.meta.url)).text();
-seedFromCompendium(db, seedText);
+if (!EXISTING) seedFromCompendium(db, seedText);
 
 const core: CoreApi = createCore({
 	db,
