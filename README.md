@@ -2,7 +2,7 @@
 
 One library for every medium: manga, manhwa, light and web novels, anime, shows, movies, books, games and albums, with covers, half-star tiers and ♥ as its own axis. A native macOS app; your data stays on your Mac.
 
-**Status:** milestone M0 (scaffold). The full plan is in [docs/SPEC.md](docs/SPEC.md).
+**Status:** milestone M1 (library, detail pages and tiers, without online sources yet). The full plan is in [docs/SPEC.md](docs/SPEC.md).
 
 ## Setup
 
@@ -21,6 +21,7 @@ scripts/setup.sh        # installs the toolchain into .toolchain/; touches nothi
 | `./hutch run typecheck` | TypeScript check |
 | `./hutch run build` | Release app in `build/stable-macos-arm64/Compendium.app` |
 | `./hutch run preview` | Dev only: the UI in a normal browser at http://localhost:5173, backed by an in-memory database |
+| `./hutch run seed` | Dev only: fill the dev library from `fixtures/private/compendium.txt` (your note, never committed) or the synthetic sample. `--reset` replaces it |
 
 `./hutch` runs the repo-local copy of [Hutch](https://docs.electrobun.dev/electrobun/guides/hutch/), the toolchain for [Electrobun](https://electrobun.dev). `scripts/setup.sh` also installs [gitleaks](https://github.com/gitleaks/gitleaks) and turns on a pre-commit hook that blocks any commit containing something that looks like an API key.
 

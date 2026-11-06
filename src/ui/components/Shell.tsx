@@ -1,18 +1,30 @@
 import { useEffect, useState } from "react";
-import { Link, Outlet, useNavigate } from "@tanstack/react-router";
+import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api, inApp, onMenu } from "../rpc";
 import { NAV } from "../router";
+import { useUi } from "../state";
 import { Palette } from "./Palette";
+import { StatusBar } from "./StatusBar";
+import { WorkForm } from "./WorkForm";
 import type { MenuAction } from "../../shared/rpc";
 
 export function Shell() {
 	const navigate = useNavigate();
+	const { addOpen, setAddOpen, toasts, setFocused } = useUi();
 	const [paletteOpen, setPaletteOpen] = useState(false);
+	const path = useRouterState({ select: (s) => s.location.pathname });
+	const showStatusBar = path === "/" || path === "/tiers";
+
+	useEffect(() => setFocused(null), [path, setFocused]);
 
 	useEffect(() => {
 		const handle = (action: MenuAction) => {
 			if (action === "palette") return setPaletteOpen((open) => !open);
+			if (action === "add") {
+				setPaletteOpen(false);
+				return setAddOpen(true);
+			}
 			const item = NAV.find((n) => n.action === action);
 			if (item) {
 				setPaletteOpen(false);
@@ -21,12 +33,13 @@ export function Shell() {
 		};
 		const off = onMenu(handle);
 
-		// In the app, ⌘K and ⌘1–6 come from the menu bar. The browser preview has no menu bar,
+		// In the app, ⌘K, ⌘N and ⌘1–6 come from the menu bar. The browser preview has no menu bar,
 		// so it listens for the same keys directly.
 		if (inApp) return off;
 		const onKey = (e: KeyboardEvent) => {
 			if (!e.metaKey) return;
 			if (e.key === "k") handle("palette");
+			else if (e.key === "n") handle("add");
 			else {
 				const item = NAV.find((n) => n.key === e.key);
 				if (item) handle(item.action);
@@ -39,20 +52,20 @@ export function Shell() {
 			off();
 			window.removeEventListener("keydown", onKey);
 		};
-	}, [navigate]);
+	}, [navigate, setAddOpen]);
 
 	return (
 		<div className="flex h-full">
-			<nav className="w-52 shrink-0 border-r border-seam bg-niche flex flex-col">
-				<div className="px-5 pt-6 pb-8 text-xs tracking-[0.35em] uppercase text-ash">Compendium</div>
+			<nav className="flex w-52 shrink-0 flex-col border-r border-seam bg-niche">
+				<div className="px-5 pb-8 pt-6 text-xs uppercase tracking-[0.35em] text-ash">Compendium</div>
 				<ul className="flex flex-col">
 					{NAV.map((item) => (
 						<li key={item.to}>
 							<Link
 								to={item.to}
-								className="flex items-center justify-between px-5 py-2 text-ash hover:text-bone hover:bg-steel-lo"
+								className="flex items-center justify-between px-5 py-2 text-ash hover:bg-steel-lo hover:text-bone"
 								activeProps={{ className: "!text-bone bg-concrete border-l-2 border-rust" }}
-								activeOptions={{ exact: true }}
+								activeOptions={{ exact: item.to === "/" }}
 							>
 								<span>{item.label}</span>
 								<kbd className="font-mono text-[11px] text-ash-dim">⌘{item.key}</kbd>
@@ -63,17 +76,31 @@ export function Shell() {
 				<button
 					type="button"
 					onClick={() => setPaletteOpen(true)}
-					className="mt-auto mx-4 mb-3 flex items-center justify-between border border-seam px-3 py-2 text-left text-sm text-ash hover:text-bone"
+					className="mx-4 mb-3 mt-auto flex items-center justify-between border border-seam px-3 py-2 text-left text-sm text-ash hover:text-bone"
 				>
 					<span>Search or add</span>
 					<kbd className="font-mono text-[11px] text-ash-dim">⌘K</kbd>
 				</button>
 				<BuildTag />
 			</nav>
-			<main className="flex-1 overflow-y-auto">
-				<Outlet />
-			</main>
+			<div className="flex min-w-0 flex-1 flex-col">
+				<main className="min-h-0 flex-1 overflow-y-auto">
+					<Outlet />
+				</main>
+				{showStatusBar && <StatusBar />}
+			</div>
 			{paletteOpen && <Palette onClose={() => setPaletteOpen(false)} />}
+			{addOpen && <WorkForm onClose={() => setAddOpen(false)} />}
+			<div className="pointer-events-none fixed bottom-12 right-6 z-[60] flex flex-col items-end gap-2">
+				{toasts.map((t) => (
+					<div
+						key={t.id}
+						className={`pointer-events-auto max-w-md border px-4 py-2 text-sm shadow-xl ${t.tone === "error" ? "border-rust bg-concrete text-rust-hot" : "border-seam bg-concrete text-bone"}`}
+					>
+						{t.text}
+					</div>
+				))}
+			</div>
 		</div>
 	);
 }

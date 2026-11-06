@@ -4,6 +4,7 @@
 import { createCore } from "../core/app";
 import { openDatabase } from "../core/db/database";
 import { migrate } from "../core/db/migrate";
+import { seedFromCompendium } from "../core/import/seed";
 import { memoryStore } from "../core/secrets";
 import type { CoreApi } from "../shared/rpc";
 
@@ -12,6 +13,11 @@ const ALLOWED_ORIGINS = new Set(["http://localhost:5173", "http://127.0.0.1:5173
 
 const db = openDatabase(":memory:");
 migrate(db);
+// Seed from your private note if it's there (git-ignored), otherwise the synthetic sample.
+const privateNote = new URL("../../fixtures/private/compendium.txt", import.meta.url);
+const note = Bun.file(privateNote);
+const seedText = (await note.exists()) ? await note.text() : await Bun.file(new URL("../../fixtures/sample-compendium.txt", import.meta.url)).text();
+seedFromCompendium(db, seedText);
 
 const core: CoreApi = createCore({
 	db,
@@ -19,6 +25,9 @@ const core: CoreApi = createCore({
 	shell: {
 		async pickFolder() {
 			return "/Users/preview/Library/Mobile Documents/com~apple~CloudDocs/Compendium Backups";
+		},
+		async pickImageFile() {
+			return null;
 		},
 		reveal(path) {
 			console.log(`[preview] would reveal ${path}`);

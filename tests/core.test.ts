@@ -15,6 +15,9 @@ function makeCore(shellOverrides: Partial<Shell> = {}) {
 		async pickFolder() {
 			return "/Users/me/Backups";
 		},
+		async pickImageFile() {
+			return null;
+		},
 		reveal: (p) => calls.push(`reveal:${p}`),
 		openExternal: (u) => calls.push(`open:${u}`),
 		...shellOverrides,
@@ -110,7 +113,7 @@ describe("settings and shell actions", () => {
 	test("app info", async () => {
 		const { core } = makeCore();
 		const info = await core.getAppInfo({});
-		expect(info.schemaVersion).toBe(2);
+		expect(info.schemaVersion).toBe(3);
 		expect(info.sqliteVersion).toMatch(/^3\.\d+\.\d+$/);
 		expect(info.channel).toBe("test");
 	});

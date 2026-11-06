@@ -1,15 +1,22 @@
-import { z } from "zod";
+import { z, ZodError } from "zod";
 import type { AppInfo, CoreApi, SourceStatus } from "../shared/rpc";
-import type { Db } from "./db/database";
+import { CoverError, removeCover, setCover } from "./covers";
+import { inspectSqlite, transaction, type Db } from "./db/database";
 import { currentSchemaVersion } from "./db/migrate";
-import { inspectSqlite } from "./db/database";
+import type { Clock } from "./db/time";
+import * as entries from "./entries";
+import { Status } from "./kinds";
+import { listLibrary, tiers } from "./library";
+import type { FetchFn } from "./net/http";
 import { InvalidSecretError, isSecretAccount, type SecretStore } from "./secrets";
 import { getSetting, setSetting } from "./settings";
 import { SOURCES } from "./sources/catalog";
+import { getWorkRow, insertManualWork, toWorkView, updateWorkFields } from "./works";
 
 /** OS actions the core asks the shell for, so the core stays independent of Electrobun. */
 export interface Shell {
 	pickFolder(): Promise<string | null>;
+	pickImageFile(): Promise<string | null>;
 	reveal(path: string): void;
 	openExternal(url: string): void;
 }
@@ -19,6 +26,16 @@ export interface CoreDeps {
 	secrets: SecretStore;
 	shell: Shell;
 	app: { name: string; version: string; channel: string; dataDir: string; dbPath: string; snapshot: string | null };
+	clock?: Clock;
+	/** Injected in tests, so cover downloads never touch the network. */
+	fetch?: FetchFn;
+}
+
+/** Turns expected failures into readable messages for the UI; anything else is a real bug and is rethrown. */
+function userError(e: unknown): string {
+	if (e instanceof entries.EntryError || e instanceof CoverError) return e.message;
+	if (e instanceof ZodError) return e.issues.map((i) => i.message).join("; ");
+	throw e;
 }
 
 const AccountParam = z.object({ account: z.string() });
@@ -27,6 +44,8 @@ const RevealParams = z.object({ target: z.enum(["dataFolder", "backupFolder"]) }
 
 export function createCore(deps: CoreDeps): CoreApi {
 	const { db, secrets, shell } = deps;
+	const ctx = { db, clock: deps.clock, origin: "app" as const };
+	const coverCtx = { db, dataDir: deps.app.dataDir, clock: deps.clock, fetch: deps.fetch };
 
 	return {
 		async getAppInfo(): Promise<AppInfo> {
@@ -101,6 +120,101 @@ export function createCore(deps: CoreDeps): CoreApi {
 			if (!url) return { ok: false, error: "That source has no key page." };
 			shell.openExternal(url);
 			return { ok: true };
+		},
+
+		// --- library ---------------------------------------------------------------------
+
+		async getLibraryMeta() {
+			return { groups: getSetting(db, "medium_groups"), tiers: getSetting(db, "tiers") };
+		},
+
+		async listLibrary(p) {
+			return listLibrary(db, p);
+		},
+
+		async getWork(p) {
+			const { workId } = z.object({ workId: z.string() }).parse(p);
+			const row = getWorkRow(db, workId);
+			if (!row) return null;
+			const entry = entries.getEntryForWork(db, workId);
+			return {
+				work: toWorkView(row),
+				entry: entry ? entries.toEntryView(entry, row.kind) : null,
+				history: entry ? entries.listHistory(db, entry.id) : [],
+			};
+		},
+
+		async addManual(p) {
+			const { status } = z.object({ status: Status }).parse({ status: p.status });
+			let workId: string;
+			try {
+				workId = transaction(db, () => {
+					const id = insertManualWork(db, p.work, deps.clock);
+					entries.insertEntry(ctx, id, { status });
+					return id;
+				});
+			} catch (e) {
+				return { ok: false, error: userError(e) };
+			}
+			if (!p.cover) return { ok: true, workId };
+			try {
+				await setCover(coverCtx, workId, p.cover);
+				return { ok: true, workId };
+			} catch (e) {
+				// The work is added either way; the cover can be retried from its page.
+				return { ok: true, workId, coverError: userError(e) };
+			}
+		},
+
+		async updateWork(p) {
+			try {
+				if (Object.keys(p.patch ?? {}).length) transaction(db, () => updateWorkFields(db, p.workId, p.patch, deps.clock));
+				if (p.cover && "remove" in p.cover) removeCover(coverCtx, p.workId);
+				else if (p.cover) await setCover(coverCtx, p.workId, p.cover);
+				return { ok: true };
+			} catch (e) {
+				return { ok: false, error: userError(e) };
+			}
+		},
+
+		async updateEntry(p) {
+			try {
+				const r = entries.updateEntry(ctx, p.entryId, p.patch);
+				return { ok: true, entry: r.entry, confirmRating: r.confirmRating || undefined };
+			} catch (e) {
+				return { ok: false, error: userError(e) };
+			}
+		},
+
+		async bumpProgress(p) {
+			try {
+				const delta = z.union([z.literal(1), z.literal(0.5)]).parse(p.delta);
+				const r = entries.bumpProgress(ctx, p.entryId, delta);
+				return { ok: true, entry: r.entry, reachedEnd: r.reachedEnd };
+			} catch (e) {
+				return { ok: false, error: userError(e) };
+			}
+		},
+
+		async startReread(p) {
+			try {
+				return { ok: true, entry: entries.startReread(ctx, p.entryId) };
+			} catch (e) {
+				return { ok: false, error: userError(e) };
+			}
+		},
+
+		async deleteEntry(p) {
+			entries.deleteEntry(db, z.object({ entryId: z.string() }).parse(p).entryId);
+			return { ok: true };
+		},
+
+		async tiers(p) {
+			return tiers(db, z.object({ lovedOnly: z.boolean() }).parse(p).lovedOnly);
+		},
+
+		async pickImageFile() {
+			return { path: await shell.pickImageFile() };
 		},
 	};
 }

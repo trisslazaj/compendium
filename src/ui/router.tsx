@@ -1,7 +1,10 @@
 import { createHashHistory, createRootRoute, createRoute, createRouter } from "@tanstack/react-router";
 import { Shell } from "./components/Shell";
+import { LibraryPage } from "./routes/Library";
 import { Placeholder } from "./routes/Placeholder";
 import { SettingsPage } from "./routes/Settings";
+import { TiersPage } from "./routes/Tiers";
+import { WorkPage } from "./routes/Work";
 
 const rootRoute = createRootRoute({ component: Shell });
 
@@ -13,8 +16,9 @@ const placeholder = (path: string, title: string, milestone: string, blurb: stri
 	});
 
 const routeTree = rootRoute.addChildren([
-	placeholder("/", "Library", "M1", "Your covers, by status and medium."),
-	placeholder("/tiers", "Tiers", "M1", "Every rating, half-star by half-star, one row per medium."),
+	createRoute({ getParentRoute: () => rootRoute, path: "/", component: LibraryPage }),
+	createRoute({ getParentRoute: () => rootRoute, path: "/tiers", component: TiersPage }),
+	createRoute({ getParentRoute: () => rootRoute, path: "/work/$workId", component: WorkPage }),
 	placeholder("/browse", "Browse", "M6", "Titles you haven't touched yet."),
 	placeholder("/stats", "Stats", "M5", "What the text note could never tell you."),
 	placeholder("/import", "Import", "M3", "Bring in the COMPENDIUM note, Letterboxd and Backloggd."),

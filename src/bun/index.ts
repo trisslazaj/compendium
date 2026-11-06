@@ -57,6 +57,15 @@ const core: CoreApi = createCore({
 			});
 			return picked.find((p) => p.trim() !== "") ?? null;
 		},
+		async pickImageFile() {
+			const picked = await Utils.openFileDialog({
+				canChooseFiles: true,
+				canChooseDirectory: false,
+				allowsMultipleSelection: false,
+				allowedFileTypes: "jpg,jpeg,png,webp,gif,heic,avif,tif,tiff",
+			});
+			return picked.find((p) => p.trim() !== "") ?? null;
+		},
 		reveal(path) {
 			Utils.showItemInFolder(path);
 		},
@@ -104,6 +113,10 @@ ApplicationMenu.setApplicationMenu([
 			{ type: "separator" },
 			{ role: "quit" },
 		],
+	},
+	{
+		label: "File",
+		submenu: [view("Add Manually…", "add", "n")],
 	},
 	{
 		label: "Edit",

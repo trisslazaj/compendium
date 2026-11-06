@@ -2,7 +2,7 @@
 
 Revision 5 · Nov 6, 2026 · trisslazaj · M0 built
 
-Revision 2 folds in a research pass over the Nov 5 draft. Tauri plugin source was read, keyless APIs were called live, image encoding was tested in a real WebKit view on the target Mac, and the whole spec was reviewed for gaps. **Items marked [Open] are undecided.** See [Open decisions](#open-decisions). [Changes from the Nov 5 draft](#changes-from-the-nov-5-draft) lists what moved and why. Revision 3 records the decisions made after that review: the app identifier, one group for light and web novels, one entry per work, a lossless COMPENDIUM export, and the native-layer language constraint. Revision 4 replaces Tauri with Electrobun, so the whole app is TypeScript, after a hands-on test; see [Platform layer](#platform-layer). Revision 5 keeps the toolchain inside the repo folder, makes the repo private until v1, and adds moving to a new Mac (see [Moving to a new Mac](#moving-to-a-new-mac)).
+Revision 2 folds in a research pass over the Nov 5 draft. Tauri plugin source was read, keyless APIs were called live, image encoding was tested in a real WebKit view on the target Mac, and the whole spec was reviewed for gaps. **Items marked [Open] are undecided.** See [Open decisions](#open-decisions). [Changes from the Nov 5 draft](#changes-from-the-nov-5-draft) lists what moved and why. Revision 3 records the decisions made after that review: the app identifier, one group for light and web novels, one entry per work, a lossless COMPENDIUM export, and the native-layer language constraint. Revision 4 replaces Tauri with Electrobun, so the whole app is TypeScript, after a hands-on test; see [Platform layer](#platform-layer). Revision 5 keeps the toolchain inside the repo folder, makes the repo private until v1, and adds moving to a new Mac (see [Moving to a new Mac](#moving-to-a-new-mac)). Revision 6 settles the visual direction (decision 7): clean and Mac-native, with a clickable reference in `docs/design/`.
 
 ## Overview
 
@@ -83,7 +83,7 @@ The window reads these files through Electrobun's `appdata://` scheme (for examp
 
 It is never shipped.
 
-**Look [Open: decision 7].** The draft direction is brutalist and flat: concrete greys, hard edges, one accent colour, and the covers carry all the colour. A work's `cover_color` is a subtle tint on its detail page. Dark by default, light available. This direction is not final; see [Design brief](#design-brief).
+**Look (decision 7, decided).** Clean and Mac-native, like Music, Books and Photos: dark graphite (never pure black), one warm accent, and the covers carry all the colour. A work's `cover_color` tints the top of its detail page and its selection glow. Dark by default, light available. The tokens, components, motion and a clickable mock are in [docs/design/README.md](design/README.md); see also [Design brief](#design-brief).
 
 **Target.** v1 builds for macOS on Apple Silicon only. Electrobun also builds for Windows and Linux, but those are not designed for now.
 
@@ -91,7 +91,7 @@ The only traffic that leaves your Mac is source lookups over HTTP, each through 
 
 ## Design brief
 
-This section is for anyone proposing UI or visual design. Everything outside it is behaviour, and the design must support that behaviour. How it looks is open.
+This section is for anyone proposing UI or visual design. Everything outside it is behaviour, and the design must support that behaviour. How it looks is set by the reference in [docs/design/README.md](design/README.md), which also lists the changes the mock proposes to this spec (a Home view, Quick Look, Stats as a year in covers, and a few smaller ones). They are not adopted until this spec says so.
 
 **Character.** A personal library that reads as a wall of covers. It is keyboard-first: every action has a key, and the mouse is optional. It's for one person, so there is no onboarding funnel, no social chrome and no engagement patterns. Browse is a search tool, not a feed: it has no infinite scroll.
 
@@ -329,6 +329,25 @@ END;
 ```
 
 Migration `002_defaults.sql` seeds these settings with `INSERT OR IGNORE`: `tiers`, `medium_groups`, `aliases`, `palette_prefixes` and `theme`.
+
+Migration `003_work_details.sql` (M1) adds what the detail page shows beyond the core fields:
+
+```sql
+ALTER TABLE works ADD COLUMN release_date TEXT;                 -- YYYY, YYYY-MM or YYYY-MM-DD
+ALTER TABLE works ADD COLUMN details TEXT NOT NULL DEFAULT '{}'; -- JSON, kind-specific extras (below)
+```
+
+`details` is validated with zod. Every field is optional:
+
+- `cast`: `[{name, character?}]` for movies, shows and anime (voice cast)
+- `runtime_minutes`: movies
+- `network`: shows
+- `platforms`: games
+- `tracks`: `[{n, title, seconds?}]` for albums
+- `pages`: books
+- `magazine`: manga serialisation
+
+"Who made it" stays in `creators` with a role.
 
 **Status meanings.** These map one-to-one to your COMPENDIUM sections.
 
@@ -674,7 +693,7 @@ Anything in your library is stored on disk and works offline. Only search and br
 - **Cover colour:** when the source gives no `cover_color`, one is computed from a 16×16 BMP that `sips` makes from the cover. TypeScript reads its pixels and makes a bucketed, saturation-weighted pick.
 - **No hotlinking:**
   - Library views read only local files, through `appdata://`.
-  - Thumbnail URLs carry `?v={updated_at}` so a regenerated thumbnail shows up. Confirm at M1 that the scheme ignores query strings; if not, the version goes in the filename.
+  - Thumbnail URLs carry `?v={updated_at}` so a regenerated thumbnail shows up. Confirmed at M1: `appdata://` serves the file with the query string attached.
 - **Search and browse covers:**
   - Downloaded by the main process through the HTTP layer into `cache/img/`, then shown through `appdata://`.
   - The cache is tracked in `img_cache`: LRU, 500 MB cap, evicted on startup and every hour.
@@ -734,12 +753,14 @@ The app has six views in a left sidebar (Library, Tiers, Browse, Stats, Import, 
 
 - **Status tabs** across the top, in COMPENDIUM order: In progress, Caught up, On hold, Revisit, Hiatus, Dropped, Backlog, Completed, All. Each tab shows its count.
 - **Medium chips** under the tabs come from `medium_groups`: All, Manga & Anime, Light & Web Novels, Books, Shows, Movies, Games, Music. A dropdown narrows to one kind.
-- **Grid** of 150 px cover cards at 2:3 (albums 1:1), virtualized. Each card shows:
-  - the title (max 2 lines)
+- **Grid** of 150 px cover cards at 2:3 (albums 1:1). Cards stay minimal, so the covers dominate:
+  - the cover, or a generated placeholder until one exists
   - a progress chip
-  - small stars and ♥
-  - a "Reread" badge or "×2"
-  - the provisional and "why?" markers
+  - small markers only: ♥, a "Reread" badge or "×2", the dashed border for provisional ratings, and "why?"
+  - the title under the cover (max 2 lines)
+- **Status bar** at the bottom: the focused or hovered card's full summary (title · creator · status and progress · stars with tier label · ♥), plus key hints on the right. This replaces stars under every card.
+- **"All" tab** is grouped into status sections in COMPENDIUM order, each with its count. Other tabs are a single grid.
+- **Clicking or Enter** opens the full detail page.
 - **Progress:**
   - +1 progress on hover for In progress and Caught up cards, or `=`/`+` on a focused card.
   - `.` adds 0.5, for chapter and volume units only (Vol. 8.5).
@@ -782,7 +803,7 @@ The app has six views in a left sidebar (Library, Tiers, Browse, Stats, Import, 
 
 ### Work detail
 
-- **Layout:** large cover on the left. On the right: title, alt titles, year, kind (editable), creators, genre and tag chips, a synopsis collapsed to 4 lines, and a link to the source page.
+- **Layout:** large cover on the left, tinted by its `cover_color`. On the right: title, alt titles, kind (editable), full release date and release status, then "who made it" (creators grouped by role: author, artist, director, studio, developer, publisher, musician). Then media-specific sections, each shown only when there's data: cast (movies, shows, anime), seasons and episode counts (shows), episodes (anime), chapters and volumes (manga, novels), runtime (movies), network (shows), platforms (games), pages (books), tracklist (albums). Then genre and tag chips, a synopsis collapsed to 4 lines, and a link to the source page.
 - **Routes:** works in your library use `/work/:id`. Search and browse hits use `/work/:source/:sourceId`, which stores the work on open.
 - **Entry panel:**
   - status
@@ -896,7 +917,8 @@ A status or tier header resets the kind hint.
 
 - divider rows of 10 or more `—`, `-` or `_`
 - the `Letterboxd:` and `Backloggd:` header lines (their URLs are kept in settings for the export)
-- the `★ = …` and `♥ = …` legend lines
+- the `COMPENDIUM` title line
+- the legend line (`★ = how good it is   ♥ = how much I loved it`). It starts with ★, so it's checked before tier headers
 
 **Section and status headers** (case-insensitive, after trimming):
 
@@ -932,10 +954,10 @@ A status or tier header resets the kind hint.
 
 1. **Markers:** the hidden metadata comment, `♥`, an inline rating, `×N`, `(rereading)` and an indented "what it changed" line (see Format additions below).
 2. **Trailing parentheticals:**
-   - A kind word (manga, anime, web comic, WN, LN, web novel, light novel) narrows the kind hint.
+   - A kind word (manga, anime, web comic, WN, LN, web novel, light novel) narrows the kind hint. "Web comic" means manhwa.
    - A 4-digit year, or text that matches the start of an alt title ("Hunter x Hunter (2011)"), stays part of the title.
    - Anything else becomes `note`. If the note matches `\bown(ed)?\b`, `owned = 1` is also set.
-3. **Split on ` — `:** the left side is the title, the right side is progress.
+3. **Split on ` — `, or a spaced hyphen ` - ` (the real note uses both: `Frieren - Ep. 4`):** the left side is the title, the right side is progress.
 4. **Trailing kind tokens** on the left side: `… WN` means web_novel, `… LN` means light_novel.
 5. **Progress patterns:**
    - `S(\d+)\s*E(\d+)`: season + episode.
@@ -976,7 +998,7 @@ A status or tier header resets the kind hint.
   - Visible fields win over the comment (status from the section, rating, ♥, progress, note, why), so edits you make by hand in the file are respected. The comment only supplies fields that aren't visible.
   - Lines without a comment, such as your old note, go through normal parsing and matching.
 
-How ♥ appears in the current note is still to be confirmed from the real file.
+In the current note (captured 2026-11-06 in `fixtures/private/`), ♥ appears only in the legend; no item uses it yet.
 
 **Worked examples from your note:**
 
@@ -1006,7 +1028,7 @@ How ♥ appears in the current note is still to be confirmed from the real file.
   - Writes every auto-matched and resolved item as works + entries in one transaction.
   - Items still in `needs_review` stay in the session ("12 still need review") and can be committed later.
   - Imported entries get `origin` set to the import and no automatic dates. Only real dates from the source are kept (Letterboxd diary).
-- **Duplicates within one import:** the same work appearing twice is merged into its one entry. If the lines conflict (under IN PROGRESS and under RATINGS), the default is a reread in progress: status in_progress, the rating kept, `times_completed` = 1. The item is flagged so you can check it.
+- **Duplicates within one import:** the same work appearing twice is merged into its one entry. The common case in the real note is a title under a status section that is also under RATINGS (Berserk under Author hiatus and under ★★★★★). That means "on hiatus, rated 5★": status and progress come from the status section, and the rating from RATINGS. Ratings imported from RATINGS are final, not provisional, unless marked `~`. A title in RATINGS only becomes completed. Matching ignores a trailing "Part N" (Chainsaw Man Part 2 is the same work as Chainsaw Man), keeping "Part 2" as a note.
 - **Re-running is safe:**
   - An item whose work already has an entry shows "already in library", with Update and Skip.
   - Update overwrites status, progress, rating and ♥, never note or why.
@@ -1335,6 +1357,7 @@ compendium/
 ├─ tests/
 ├─ .githooks/pre-commit            # gitleaks
 ├─ docs/SPEC.md                    # this document
+├─ docs/design/                    # UI reference: clickable mock, tokens, icon brief (not app code)
 ├─ .env.example
 ├─ ATTRIBUTION.md
 └─ README.md
@@ -1430,6 +1453,7 @@ Eight milestones, each one usable on its own. The app replaces Apple Notes at M3
      - The virtualized Library grid and list, tabs, chips, sort and the `/` filter.
      - The detail page and entry panel: rating picker with tier checks, progress stepper with season rollover, rereads, edit and delete.
      - The Tiers view, event writes and the history timeline.
+     - A dev-only seed (`./hutch run seed`) that fills the dev library from your real note in `fixtures/private/` (or a synthetic sample), with placeholder covers until the sources arrive in M2 and M3.
    - **Done when:**
      - You can add Berserk by hand with a pasted cover URL, rate it ★★★★★, and see it in the Manga & Anime row of the top tier.
      - +1 writes a progress event.
@@ -1492,7 +1516,7 @@ Eight milestones, each one usable on its own. The app replaces Apple Notes at M3
 | 4 | Light and web novels share one group, "Light & Web Novels" (renamable in settings) | Decided | — |
 | 5 | One entry and one rating per work; rereads tracked with `times_completed`; parts a source lists as one work (Chainsaw Man Part 1/2) stay one work | Decided | — |
 | 6 | App identifier `io.github.trisslazaj.compendium` (GitHub name; plehr stays the Letterboxd/Backloggd handle) | Decided | — |
-| 7 | **Visual design direction.** Brutalist/flat is a draft; open for redesign | Open | M1 (UI build) |
+| 7 | **Visual design direction:** clean and Mac-native; reference and proposed spec changes in `docs/design/README.md` | Decided (proposals pending) | M1 (UI build) |
 | 8 | Mac only for v1 | Decided | — |
 | 9 | Music: albums only | Decided | — |
 | 10 | **API keys when moving Macs:** re-enter them (default), or include them in "Export everything" encrypted with a password | Default: re-enter | M3 |

@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import m001 from "./migrations/001_init.sql" with { type: "text" };
 import m002 from "./migrations/002_defaults.sql" with { type: "text" };
+import m003 from "./migrations/003_work_details.sql" with { type: "text" };
 import { type Db, transaction } from "./database";
 import { nowIso, stampLocal, type Clock, systemClock } from "./time";
 
@@ -15,6 +16,7 @@ export interface Migration {
 export const MIGRATIONS: Migration[] = [
 	{ version: 1, name: "001_init", sql: m001 },
 	{ version: 2, name: "002_defaults", sql: m002 },
+	{ version: 3, name: "003_work_details", sql: m003 },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

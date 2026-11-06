@@ -12,6 +12,8 @@ export default {
 		// Release .app in build/stable-macos-arm64/.
 		build: "hutch electrobun prepare && hutch pm exec -- vite build && hutch electrobun build --env=stable",
 		test: ["hutch", "test"],
+		// Dev-only: fill the dev library from fixtures/private/compendium.txt (or the synthetic sample).
+		seed: "hutch scripts/seed-dev.ts",
 		typecheck: "hutch electrobun prepare && hutch pm exec -- tsc --noEmit -p .",
 		// Dev-only: the UI in a normal browser, backed by the real core with a seeded in-memory DB.
 		preview: [
