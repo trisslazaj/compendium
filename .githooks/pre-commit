@@ -1,0 +1,10 @@
+#!/bin/sh
+# Blocks any commit that contains something that looks like an API key, token or password.
+# Enabled by scripts/setup.sh (git config core.hooksPath .githooks).
+ROOT="$(git rev-parse --show-toplevel)"
+GITLEAKS="$ROOT/.toolchain/bin/gitleaks"
+if [ ! -x "$GITLEAKS" ]; then
+	echo "pre-commit: gitleaks is missing. Run scripts/setup.sh." >&2
+	exit 1
+fi
+exec "$GITLEAKS" git --pre-commit --staged --redact --no-banner --verbose "$ROOT"

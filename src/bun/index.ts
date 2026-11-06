@@ -1,0 +1,172 @@
+// Main process: opens the database, runs migrations, sets up the menu bar, creates the window and
+// connects the UI's calls to the core. Everything here runs in Bun.
+import Electrobun, { ApplicationMenu, BrowserView, BrowserWindow, Updater, Utils, type RPCSchema } from "electrobun/main";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { createCore } from "../core/app";
+import { openDatabase, type Db } from "../core/db/database";
+import { migrate, snapshotDatabase } from "../core/db/migrate";
+import { keychainStore } from "../core/secrets";
+import { MENU_ACTIONS, type CoreApi, type CoreRequests, type MenuAction, type UiMessages } from "../shared/rpc";
+
+const APP_NAME = "Compendium";
+const IDENTIFIER = "io.github.trisslazaj.compendium";
+
+const channel = (await Updater.localInfo.channel()) || "dev";
+const version = (await Updater.localInfo.version()) || "0.0.0";
+// Electrobun keeps each channel in its own folder, so dev builds never touch the real library:
+// ~/Library/Application Support/io.github.trisslazaj.compendium/<channel>/
+const dataDir = Utils.paths.userData;
+const dbPath = join(dataDir, "compendium.db");
+mkdirSync(dataDir, { recursive: true });
+
+async function fatal(title: string, error: unknown): Promise<never> {
+	const message = error instanceof Error ? error.message : String(error);
+	console.error(`${title}: ${message}`);
+	await Utils.showMessageBox({ type: "error", title: APP_NAME, message: title, detail: message, buttons: ["Quit"] });
+	Utils.quit(1);
+	throw error;
+}
+
+// 1. Database -------------------------------------------------------------------
+let db: Db;
+let snapshot: string | null = null;
+try {
+	db = openDatabase(dbPath);
+	const result = migrate(db, {
+		beforeMigrating: (from) => {
+			snapshot = snapshotDatabase(db, join(dataDir, "snapshots"), `before-v${from}`);
+		},
+	});
+	if (result.applied.length) console.log(`Migrated ${dbPath} from v${result.from} to v${result.to}`);
+} catch (e) {
+	await fatal("Compendium couldn't open its database.", e);
+}
+
+// 2. Core -----------------------------------------------------------------------
+const keychainService = channel === "stable" ? IDENTIFIER : `${IDENTIFIER}.${channel}`;
+const core: CoreApi = createCore({
+	db: db!,
+	secrets: keychainStore(keychainService),
+	shell: {
+		async pickFolder() {
+			const picked = await Utils.openFileDialog({
+				canChooseFiles: false,
+				canChooseDirectory: true,
+				allowsMultipleSelection: false,
+			});
+			return picked.find((p) => p.trim() !== "") ?? null;
+		},
+		reveal(path) {
+			Utils.showItemInFolder(path);
+		},
+		openExternal(url) {
+			Utils.openExternal(url);
+		},
+	},
+	app: { name: APP_NAME, version, channel, dataDir, dbPath, snapshot },
+});
+
+// 3. RPC: every CoreApi method becomes a request the UI can make ------------------
+type AppRPC = {
+	bun: RPCSchema<{ requests: CoreRequests; messages: {} }>;
+	webview: RPCSchema<{ requests: {}; messages: UiMessages }>;
+};
+
+// Dev builds log each call's name (never its params: saveKey's params contain the key itself).
+const logCalls = channel !== "stable";
+const requests = Object.fromEntries(
+	(Object.keys(core) as (keyof CoreApi)[]).map((name) => [
+		name,
+		(params: never) => {
+			if (logCalls) console.log(`[rpc] ${name}`);
+			return core[name](params);
+		},
+	]),
+) as unknown as { [M in keyof CoreApi]: CoreApi[M] };
+
+const rpc = BrowserView.defineRPC<AppRPC>({
+	maxRequestTime: 5 * 60_000, // file dialogs wait on you
+	handlers: { requests, messages: {} },
+});
+
+// 4. Menu bar: ⌘K and ⌘1–6 live here, the standard Mac way ------------------------
+const view = (label: string, action: MenuAction, key: string) => ({ label, action, accelerator: key });
+ApplicationMenu.setApplicationMenu([
+	{
+		label: APP_NAME,
+		submenu: [
+			{ role: "about" },
+			{ type: "separator" },
+			{ role: "hide" },
+			{ role: "hideOthers" },
+			{ role: "showAll" },
+			{ type: "separator" },
+			{ role: "quit" },
+		],
+	},
+	{
+		label: "Edit",
+		submenu: [
+			{ role: "undo" },
+			{ role: "redo" },
+			{ type: "separator" },
+			{ role: "cut" },
+			{ role: "copy" },
+			{ role: "paste" },
+			{ role: "selectAll" },
+		],
+	},
+	{
+		label: "View",
+		submenu: [
+			view("Command Palette", "palette", "k"),
+			{ type: "separator" },
+			view("Library", "library", "1"),
+			view("Tiers", "tiers", "2"),
+			view("Browse", "browse", "3"),
+			view("Stats", "stats", "4"),
+			view("Import", "import", "5"),
+			view("Settings", "settings", "6"),
+		],
+	},
+	{
+		label: "Window",
+		submenu: [{ role: "minimize" }, { role: "zoom" }, { type: "separator" }, { role: "close" }],
+	},
+]);
+
+ApplicationMenu.on("application-menu-clicked", (event: unknown) => {
+	const e = event as { data?: { action?: string }; action?: string };
+	const action = e?.data?.action ?? e?.action;
+	if (action && (MENU_ACTIONS as readonly string[]).includes(action)) {
+		rpc.send.menu({ action: action as MenuAction });
+	}
+});
+
+// 5. Window -----------------------------------------------------------------------
+const mainWindow = new BrowserWindow({
+	title: APP_NAME,
+	url: "views://mainview/index.html",
+	rpc,
+	allowedProtocols: { views: true, appData: true },
+	frame: { width: 1280, height: 860, x: 120, y: 80 },
+});
+
+// 6. Quit: fold the write-ahead log back into the database file, then close it.
+//    (Backups on quit arrive in M3.)
+let closed = false;
+Electrobun.events.on("before-quit", () => {
+	if (closed) return;
+	closed = true;
+	try {
+		db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+		db.close();
+		if (logCalls) console.log("[quit] database checkpointed and closed");
+	} catch (e) {
+		console.error("[quit] couldn't close the database cleanly:", e);
+	}
+});
+
+console.log(`${APP_NAME} ${version} (${channel}) — data: ${dataDir}`);
+void mainWindow;

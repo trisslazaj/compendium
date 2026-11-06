@@ -1,0 +1,14 @@
+#!/bin/sh
+# Runs the repo-local copy of Hutch (Electrobun's toolchain) from .toolchain/.
+# Install it first with scripts/setup.sh. Examples:
+#   ./hutch run dev      dev build with reload
+#   ./hutch run test     tests
+#   ./hutch run build    release .app in build/
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+export HUTCH_HOME="$ROOT/.toolchain/hutch"
+if [ ! -x "$HUTCH_HOME/bin/hutch" ]; then
+	echo "hutch: not installed yet. Run scripts/setup.sh first." >&2
+	exit 1
+fi
+export PATH="$HUTCH_HOME/bin:$PATH"
+exec "$HUTCH_HOME/bin/hutch" "$@"

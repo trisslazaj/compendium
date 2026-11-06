@@ -1,0 +1,66 @@
+// The UI's only door to the main process. Inside the app it uses Electrobun's typed RPC; in the
+// dev-only browser preview it talks to src/preview/server.ts over a local WebSocket instead.
+import Electrobun, { Electroview, type RPCSchema } from "electrobun/view";
+import type { CoreApi, CoreRequests, MenuAction, UiMessages } from "../shared/rpc";
+
+type AppRPC = {
+	bun: RPCSchema<{ requests: CoreRequests; messages: {} }>;
+	webview: RPCSchema<{ requests: {}; messages: UiMessages }>;
+};
+
+type MenuListener = (action: MenuAction) => void;
+const menuListeners = new Set<MenuListener>();
+
+/** Subscribe to menu bar shortcuts (⌘K, ⌘1–6). Returns an unsubscribe function. */
+export function onMenu(listener: MenuListener): () => void {
+	menuListeners.add(listener);
+	return () => menuListeners.delete(listener);
+}
+const emitMenu = (action: MenuAction) => menuListeners.forEach((l) => l(action));
+
+/** True inside the real app; false in the browser preview. */
+export const inApp = typeof window !== "undefined" && "__electrobun" in window;
+
+type Call = (method: string, params: unknown) => Promise<unknown>;
+
+function electrobunTransport(): Call {
+	const rpc = Electroview.defineRPC<AppRPC>({
+		maxRequestTime: 5 * 60_000,
+		handlers: { requests: {}, messages: { menu: ({ action }) => emitMenu(action) } },
+	});
+	new Electrobun.Electroview({ rpc });
+	const request = rpc.request as unknown as Record<string, (params: unknown) => Promise<unknown>>;
+	return (method, params) => request[method]!(params);
+}
+
+function previewTransport(url: string): Call {
+	let seq = 0;
+	const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
+	const ws = new WebSocket(url);
+	const ready = new Promise<void>((resolve, reject) => {
+		ws.onopen = () => resolve();
+		ws.onerror = () => reject(new Error(`Preview core isn't running at ${url}. Start it with ./hutch run preview.`));
+	});
+	ws.onmessage = (ev) => {
+		const msg = JSON.parse(String(ev.data)) as { id?: number; result?: unknown; error?: string; menu?: MenuAction };
+		if (msg.menu) return emitMenu(msg.menu);
+		const p = msg.id === undefined ? undefined : pending.get(msg.id);
+		if (!p) return;
+		pending.delete(msg.id!);
+		if (msg.error) p.reject(new Error(msg.error));
+		else p.resolve(msg.result);
+	};
+	return async (method, params) => {
+		await ready;
+		const id = ++seq;
+		ws.send(JSON.stringify({ id, method, params }));
+		return new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
+	};
+}
+
+const call: Call = inApp ? electrobunTransport() : previewTransport("ws://127.0.0.1:5174");
+
+/** Typed client: api.getSources({}) etc. Every method mirrors CoreApi in src/shared/rpc.ts. */
+export const api = new Proxy({} as CoreApi, {
+	get: (_target, method: string) => (params: unknown = {}) => call(method, params),
+});

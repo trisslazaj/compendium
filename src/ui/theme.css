@@ -1,0 +1,51 @@
+@import "tailwindcss";
+
+/*
+  Design tokens. DRAFT: taken from docs/design/library-wall.html (spec decision 7, still open).
+  Concrete and soot instead of pure black, bone instead of white, one rust accent;
+  the covers will carry the rest of the colour. Everything visual should use these names.
+*/
+@theme {
+	--color-niche: #121615;
+	--color-soot: #181c1b;
+	--color-concrete: #212625;
+	--color-slab: #2b302e;
+	--color-seam: #3a403d;
+	--color-steel-lo: #1e2321;
+	--color-steel: #353b38;
+	--color-steel-hi: #4b534f;
+	--color-ash-dim: #5e6460;
+	--color-ash: #8a908b;
+	--color-bone: #dad5c8;
+	--color-rust: #c45e33;
+	--color-rust-hot: #ff8a55;
+
+	--font-sans: "IBM Plex Sans Condensed", "Avenir Next Condensed", "Helvetica Neue", sans-serif;
+	--font-mono: "IBM Plex Mono", "SF Mono", Menlo, monospace;
+}
+
+html,
+body,
+#root {
+	height: 100%;
+}
+
+body {
+	margin: 0;
+	background: var(--color-soot);
+	color: var(--color-bone);
+	font-family: var(--font-sans);
+	-webkit-font-smoothing: antialiased;
+	user-select: none;
+	cursor: default;
+}
+
+input,
+textarea {
+	user-select: text;
+}
+
+:focus-visible {
+	outline: 2px solid var(--color-rust-hot);
+	outline-offset: 2px;
+}

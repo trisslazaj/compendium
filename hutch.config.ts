@@ -1,0 +1,26 @@
+// @hutch cli=0.29.0 cottontail=0.7.3
+// Scripts run through the repo-local toolchain: ./hutch run <name>
+export default {
+	scripts: {
+		install: ["hutch", "install", "--frozen-lockfile"],
+		// Dev build (dev data folder), rebuilt on change.
+		dev: "hutch electrobun prepare && hutch pm exec -- vite build && hutch electrobun dev --watch",
+		// Dev build with Vite hot reload for the UI.
+		"dev:hmr": ["hutch", "pm", "exec", "--", "concurrently", "hutch run hmr", "hutch run start"],
+		hmr: "hutch electrobun prepare && hutch pm exec -- vite --port 5173",
+		start: "hutch electrobun prepare && hutch pm exec -- vite build && hutch electrobun dev",
+		// Release .app in build/stable-macos-arm64/.
+		build: "hutch electrobun prepare && hutch pm exec -- vite build && hutch electrobun build --env=stable",
+		test: ["hutch", "test"],
+		typecheck: "hutch electrobun prepare && hutch pm exec -- tsc --noEmit -p .",
+		// Dev-only: the UI in a normal browser, backed by the real core with a seeded in-memory DB.
+		preview: [
+			"hutch", "pm", "exec", "--", "concurrently", "--names", "core,ui",
+			"hutch src/preview/server.ts",
+			"hutch pm exec -- vite --port 5173 --mode preview",
+		],
+	},
+	electrobun: {
+		version: "2.0.6",
+	},
+};

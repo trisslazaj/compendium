@@ -1,0 +1,23 @@
+# Toolchain and build output (all regenerable with scripts/setup.sh and ./hutch run build)
+.toolchain/
+.hutch/
+.cottontail-tmp/
+node_modules/
+build/
+dist/
+artifacts/
+
+# Secrets and personal data: never commit
+.env*
+!.env.example
+*.db
+*.db-shm
+*.db-wal
+covers/
+cache/
+exports/
+*.zip
+fixtures/private/
+
+# OS
+.DS_Store

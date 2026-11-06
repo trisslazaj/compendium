@@ -1,0 +1,63 @@
+// DEV ONLY, never shipped. Runs the real core against a seeded in-memory database and a fake
+// Keychain, and serves it to the browser preview (Vite on :5173) over ws://127.0.0.1:5174.
+// Start both with: ./hutch run preview
+import { createCore } from "../core/app";
+import { openDatabase } from "../core/db/database";
+import { migrate } from "../core/db/migrate";
+import { memoryStore } from "../core/secrets";
+import type { CoreApi } from "../shared/rpc";
+
+const PORT = 5174;
+const ALLOWED_ORIGINS = new Set(["http://localhost:5173", "http://127.0.0.1:5173"]);
+
+const db = openDatabase(":memory:");
+migrate(db);
+
+const core: CoreApi = createCore({
+	db,
+	secrets: memoryStore({ tmdb_token: "preview-token" }),
+	shell: {
+		async pickFolder() {
+			return "/Users/preview/Library/Mobile Documents/com~apple~CloudDocs/Compendium Backups";
+		},
+		reveal(path) {
+			console.log(`[preview] would reveal ${path}`);
+		},
+		openExternal(url) {
+			console.log(`[preview] would open ${url}`);
+		},
+	},
+	app: {
+		name: "Compendium",
+		version: "0.1.0",
+		channel: "preview",
+		dataDir: "(in memory, preview)",
+		dbPath: ":memory:",
+		snapshot: null,
+	},
+});
+
+Bun.serve({
+	port: PORT,
+	hostname: "127.0.0.1",
+	fetch(req, server) {
+		// Only the preview page may connect, so no other website can drive the core.
+		if (!ALLOWED_ORIGINS.has(req.headers.get("origin") ?? "")) return new Response("forbidden", { status: 403 });
+		if (server.upgrade(req)) return;
+		return new Response("Compendium preview core", { status: 200 });
+	},
+	websocket: {
+		async message(ws, raw) {
+			const { id, method, params } = JSON.parse(String(raw)) as { id: number; method: string; params: unknown };
+			try {
+				const fn = (core as unknown as Record<string, (p: unknown) => Promise<unknown>>)[method];
+				if (typeof fn !== "function") throw new Error(`Unknown method "${method}"`);
+				ws.send(JSON.stringify({ id, result: await fn(params ?? {}) }));
+			} catch (e) {
+				ws.send(JSON.stringify({ id, error: e instanceof Error ? e.message : String(e) }));
+			}
+		},
+	},
+});
+
+console.log(`[preview] core on ws://127.0.0.1:${PORT}; open http://localhost:5173`);
