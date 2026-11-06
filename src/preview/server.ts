@@ -7,6 +7,12 @@ import { migrate } from "../core/db/migrate";
 import { seedFromCompendium } from "../core/import/seed";
 import { memoryStore } from "../core/secrets";
 import type { CoreApi } from "../shared/rpc";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+// Covers and the image cache go in a throwaway temp folder, never the repo or the real library.
+const DATA_DIR = mkdtempSync(join(tmpdir(), "compendium-preview-"));
 
 const PORT = 5174;
 const ALLOWED_ORIGINS = new Set(["http://localhost:5173", "http://127.0.0.1:5173"]);
@@ -43,7 +49,7 @@ const core: CoreApi = createCore({
 		name: "Compendium",
 		version: "0.1.0",
 		channel: "preview",
-		dataDir: "(in memory, preview)",
+		dataDir: DATA_DIR,
 		dbPath: ":memory:",
 		snapshot: null,
 	},
@@ -53,6 +59,13 @@ Bun.serve({
 	port: PORT,
 	hostname: "127.0.0.1",
 	fetch(req, server) {
+		// The page can't load appdata:// in a normal browser, so covers are served from the temp folder.
+		const url = new URL(req.url);
+		if (req.method === "GET" && url.pathname.startsWith("/appdata/")) {
+			const file = resolve(DATA_DIR, decodeURIComponent(url.pathname.slice("/appdata/".length)));
+			if (!file.startsWith(DATA_DIR + "/")) return new Response("forbidden", { status: 403 });
+			return new Response(Bun.file(file));
+		}
 		// Only the preview page may connect, so no other website can drive the core.
 		if (!ALLOWED_ORIGINS.has(req.headers.get("origin") ?? "")) return new Response("forbidden", { status: 403 });
 		if (server.upgrade(req)) return;

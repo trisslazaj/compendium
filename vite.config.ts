@@ -14,7 +14,8 @@ function devCsp(): Plugin {
 		transformIndexHtml(html) {
 			return html
 				.replace("script-src 'self'", "script-src 'self' 'unsafe-inline'")
-				.replace("connect-src 'self'", "connect-src 'self' ws://localhost:5173 ws://127.0.0.1:5174");
+				.replace("connect-src 'self'", "connect-src 'self' ws://localhost:5173 ws://127.0.0.1:5174")
+				.replace("img-src 'self'", "img-src 'self' http://127.0.0.1:5174");
 		},
 	};
 }

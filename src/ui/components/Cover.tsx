@@ -1,6 +1,6 @@
 import { memo, useState, type CSSProperties, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api } from "../rpc";
+import { api, inApp } from "../rpc";
 import type { Kind } from "../../shared/rpc";
 import { KIND_LABEL } from "../lib/format";
 
@@ -44,7 +44,7 @@ export function Cover({ title, kind, src, width, dashed, className = "", creator
 		>
 			<div className="cover-clip">
 				{showImage ? (
-					<img src={src!} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setFailed(src)} />
+					<img src={previewSrc(src!)} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setFailed(src)} />
 				) : (
 					<PlaceholderArt title={title} kind={kind} width={width} creator={creator ?? null} />
 				)}
@@ -335,3 +335,6 @@ const PlaceholderArt = memo(function PlaceholderArt({ title, kind, width, creato
 		</div>
 	);
 });
+
+/** The browser preview can't load appdata://, so its core serves the same files over http. */
+const previewSrc = (src: string) => (inApp || !src.startsWith("appdata://") ? src : src.replace("appdata://", "http://127.0.0.1:5174/appdata/"));

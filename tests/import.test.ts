@@ -281,6 +281,13 @@ describe("the auto-match rule", () => {
 	});
 	test("everything else goes to review", () => {
 		expect(pickAutoMatch(d("Monster", ["manga", "anime"]), [hit("kitsu", "1", "manga", "Monster"), hit("kitsu", "2", "anime", "Monster")])).toBeNull();
+		// …unless the line's own kind breaks the tie: "Monster" under "Manga & Anime" is the manga.
+		expect(
+			pickAutoMatch({ ...d("Monster", ["manga", "anime"]), kind: "manga" }, [hit("kitsu", "1", "manga", "Monster"), hit("kitsu", "2", "anime", "Monster")])!.sourceId,
+		).toBe("1");
+		expect(
+			pickAutoMatch({ ...d("Monster", ["manga", "anime"]), kind: "manga" }, [hit("kitsu", "1", "manga", "Monster"), hit("kitsu", "3", "manga", "Monster")]),
+		).toBeNull();
 		expect(pickAutoMatch(d("Berserk", ["anime"]), [hit("kitsu", "1", "manga", "Berserk")])).toBeNull();
 		expect(pickAutoMatch(d("Dune", ["movie"], 2021), [hit("tmdb", "1", "movie", "Dune", 1984)])).toBeNull();
 		expect(pickAutoMatch(d("Dune", ["movie"], 2021), [hit("tmdb", "1", "movie", "Dune", 1984), hit("tmdb", "2", "movie", "Dune", 2022)])!.sourceId).toBe("2");
@@ -325,21 +332,21 @@ describe("import service", () => {
 		const { session, items } = await s.view(id);
 		expect(session).toMatchObject({ origin: "compendium", total: 6, matching: false, matchedSoFar: 6, committedAt: null });
 		const state = (title: string, kind?: Kind) => items.find((i) => i.title === title && (!kind || i.kind === kind))!;
-		expect(state("Monster").state).toBe("needs_review"); // a manga and an anime called Monster
+		expect(state("Monster").state).toBe("auto_matched"); // a manga and an anime called Monster: the line's own kind (manga) breaks the tie
 		expect(state("Monster").candidates).toHaveLength(2);
 		expect(state("The Mentalist")).toMatchObject({ state: "auto_matched", kind: "show", choice: { hit: { source: "tvmaze", sourceId: "1" } } });
 		expect(state("Tokyo Ghoul")).toMatchObject({ state: "auto_matched", rating: 10 });
 		expect(state("Boruto", "anime").state).toBe("needs_review"); // one line, two entries: always reviewed
 		expect(state("Unfindable Book")).toMatchObject({ state: "needs_review", candidates: [] });
-		expect(session.autoMatched).toBe(2);
+		expect(session.autoMatched).toBe(3);
 	});
 
 	test("commit writes entries with the right fields, keeps review items pending, then finishes", async () => {
 		const s = setup(CATALOG);
 		const id = await s.run("compendium", { text: NOTE });
 		let r = await s.svc.commitImport({ sessionId: id });
-		expect(r).toEqual({ ok: true, created: 2, updated: 0, skipped: 0, pending: 4 });
-		expect(s.calls.upsert.sort()).toEqual(["kitsu:m-tg", "tvmaze:1"]);
+		expect(r).toEqual({ ok: true, created: 3, updated: 0, skipped: 0, pending: 3 });
+		expect(s.calls.upsert.sort()).toEqual(["kitsu:m-monster", "kitsu:m-tg", "tvmaze:1"]);
 		expect(s.entryOf("Tokyo Ghoul")).toMatchObject({
 			status: "completed",
 			rating: 10,
@@ -356,20 +363,18 @@ describe("import service", () => {
 
 		// Resolve the rest: pick, add by hand, skip.
 		const items = (await s.view(id)).items.filter((i) => i.state === "needs_review");
-		const monster = items.find((i) => i.title === "Monster")!;
-		expect(await s.svc.resolveImportItem({ itemId: monster.id, choice: { hit: { source: "kitsu", sourceId: "m-monster", kind: "manga" } } })).toEqual({ ok: true });
 		const [anime, manga] = items.filter((i) => i.title === "Boruto");
 		await s.svc.resolveImportItem({ itemId: anime!.id, choice: { skip: true } });
 		await s.svc.resolveImportItem({ itemId: manga!.id, choice: { hit: { source: "kitsu", sourceId: "m-boruto", kind: "manga" } } });
 		await s.svc.resolveImportItem({ itemId: items.find((i) => i.title === "Unfindable Book")!.id, choice: { manual: true } });
 		r = await s.svc.commitImport({ sessionId: id });
-		expect(r).toEqual({ ok: true, created: 3, updated: 0, skipped: 1, pending: 0 });
+		expect(r).toEqual({ ok: true, created: 2, updated: 0, skipped: 1, pending: 0 });
 		expect(s.entryOf("Monster")).toMatchObject({ status: "backlog", progress_value: null, kind: "manga" });
 		expect(s.entryOf("Boruto")).toMatchObject({ status: "dropped", progress_value: 61 });
 		expect(s.entryOf("Unfindable Book")).toMatchObject({ status: "completed", rating: 9, source: "manual", kind: "book" });
 		const done = await s.view(id);
 		expect(done.session.committedAt).not.toBeNull();
-		expect(await s.svc.resolveImportItem({ itemId: monster.id, choice: { skip: true } })).toMatchObject({ ok: false });
+		expect(await s.svc.resolveImportItem({ itemId: manga!.id, choice: { skip: true } })).toMatchObject({ ok: false });
 		expect((await s.svc.listImportSessions({}))[0]!.id).toBe(id);
 	});
 

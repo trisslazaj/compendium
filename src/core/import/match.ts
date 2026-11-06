@@ -67,7 +67,7 @@ const hitKeys = (h: Pick<CatalogHit, "title" | "altTitles">) => new Set([h.title
  * equals the line's, its kind is allowed, and its year is within 1 of the line's (when the line has
  * one). Anything else goes to review.
  */
-export function pickAutoMatch(draft: Pick<ImportDraft, "title" | "kinds" | "year">, candidates: CatalogHit[]): CatalogHit | null {
+export function pickAutoMatch(draft: Pick<ImportDraft, "title" | "kinds" | "year"> & { kind?: Kind }, candidates: CatalogHit[]): CatalogHit | null {
 	const want = titleVariants(draft.title);
 	const passing = candidates.filter((c) => {
 		if (!draft.kinds.includes(c.kind)) return false;
@@ -76,8 +76,16 @@ export function pickAutoMatch(draft: Pick<ImportDraft, "title" | "kinds" | "year
 		return want.some((k) => keys.has(k));
 	});
 	// The same title from one source can come back twice (two editions); one work is still one match.
-	const distinct = new Map(passing.map((c) => [`${c.source}:${c.sourceId}`, c]));
-	return distinct.size === 1 ? passing[0]! : null;
+	const distinct = [...new Map(passing.map((c) => [`${c.source}:${c.sourceId}`, c])).values()];
+	if (distinct.length === 1) return distinct[0]!;
+	// The usual tie: the manga and its anime share a title ("Vinland Saga" under "Manga & Anime").
+	// Take the one of the line's own kind (manga there, unless the line says "(anime)"), but only
+	// when exactly one candidate has it; otherwise it really is ambiguous and goes to review.
+	if (draft.kind) {
+		const sameKind = distinct.filter((c) => c.kind === draft.kind);
+		if (sameKind.length === 1) return sameKind[0]!;
+	}
+	return null;
 }
 
 // --- the library ----------------------------------------------------------------------------
