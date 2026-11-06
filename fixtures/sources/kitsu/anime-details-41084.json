@@ -1,0 +1,380 @@
+{
+  "data": {
+    "id": "41084",
+    "type": "anime",
+    "attributes": {
+      "slug": "vinland-saga",
+      "synopsis": "As a child, Thorfinn sat at the feet of the great Leif Ericson and thrilled to wild tales of a land far to the west. But his youthful fantasies were shattered by a mercenary raid. Raised by the Vikings who murdered his family, Thorfinn became a terrifying warrior, forever seeking to kill the band's leader, Askeladd, and avenge his father. Sustaining Throfinn through his ordeal are his pride in his family and his dreams of a fertile westward land, a land without war or slavery … the land Leif called Vinland.\n\n(Source: Kodansha Comics USA)",
+      "titles": {
+        "en": "Vinland Saga",
+        "en_jp": "Vinland Saga",
+        "ja_jp": "ヴィンランド・サガ"
+      },
+      "canonicalTitle": "Vinland Saga",
+      "abbreviatedTitles": [],
+      "averageRating": "82.78",
+      "userCount": 65169,
+      "favoritesCount": 1009,
+      "startDate": "2019-07-08",
+      "endDate": "2019-12-30",
+      "nextRelease": null,
+      "popularityRank": 190,
+      "ratingRank": 126,
+      "ageRating": "R",
+      "ageRatingGuide": "Violence, Profanity",
+      "subtype": "TV",
+      "status": "finished",
+      "tba": null,
+      "posterImage": {
+        "tiny": "https://media.kitsu.app/anime/poster_images/41084/tiny.jpg",
+        "small": "https://media.kitsu.app/anime/poster_images/41084/small.jpg",
+        "medium": "https://media.kitsu.app/anime/poster_images/41084/medium.jpg",
+        "large": "https://media.kitsu.app/anime/poster_images/41084/large.jpg",
+        "original": "https://media.kitsu.app/anime/poster_images/41084/original.jpg"
+      },
+      "episodeCount": 24,
+      "episodeLength": 25,
+      "totalLength": 604,
+      "showType": "TV",
+      "nsfw": false
+    },
+    "relationships": {
+      "categories": {
+        "data": [
+          {
+            "type": "categories",
+            "id": "157"
+          },
+          {
+            "type": "categories",
+            "id": "150"
+          },
+          {
+            "type": "categories",
+            "id": "62"
+          },
+          {
+            "type": "categories",
+            "id": "244"
+          },
+          {
+            "type": "categories",
+            "id": "185"
+          },
+          {
+            "type": "categories",
+            "id": "198"
+          },
+          {
+            "type": "categories",
+            "id": "178"
+          },
+          {
+            "type": "categories",
+            "id": "184"
+          },
+          {
+            "type": "categories",
+            "id": "108"
+          },
+          {
+            "type": "categories",
+            "id": "207"
+          },
+          {
+            "type": "categories",
+            "id": "46"
+          }
+        ]
+      },
+      "mappings": {
+        "data": [
+          {
+            "type": "mappings",
+            "id": "93588"
+          },
+          {
+            "type": "mappings",
+            "id": "93589"
+          },
+          {
+            "type": "mappings",
+            "id": "254618"
+          }
+        ]
+      },
+      "mediaRelationships": {
+        "data": [
+          {
+            "type": "mediaRelationships",
+            "id": "28150"
+          },
+          {
+            "type": "mediaRelationships",
+            "id": "20503"
+          }
+        ]
+      },
+      "staff": {
+        "data": null
+      },
+      "animeProductions": {
+        "data": [
+          {
+            "type": "animeProductions",
+            "id": "57172"
+          },
+          {
+            "type": "animeProductions",
+            "id": "57173"
+          },
+          {
+            "type": "animeProductions",
+            "id": "57174"
+          },
+          {
+            "type": "animeProductions",
+            "id": "29319"
+          }
+        ]
+      }
+    }
+  },
+  "included": [
+    {
+      "type": "anime",
+      "id": "44875",
+      "attributes": {
+        "canonicalTitle": "Vinland Saga Season 2",
+        "subtype": "TV"
+      }
+    },
+    {
+      "type": "categories",
+      "id": "157",
+      "attributes": {
+        "title": "Adventure"
+      }
+    },
+    {
+      "type": "categories",
+      "id": "150",
+      "attributes": {
+        "title": "Action"
+      }
+    },
+    {
+      "type": "categories",
+      "id": "62",
+      "attributes": {
+        "title": "Historical"
+      }
+    },
+    {
+      "type": "categories",
+      "id": "244",
+      "attributes": {
+        "title": "Seinen"
+      }
+    },
+    {
+      "type": "categories",
+      "id": "185",
+      "attributes": {
+        "title": "Coming Of Age"
+      }
+    },
+    {
+      "type": "categories",
+      "id": "198",
+      "attributes": {
+        "title": "War"
+      }
+    },
+    {
+      "type": "categories",
+      "id": "178",
+      "attributes": {
+        "title": "Revenge"
+      }
+    },
+    {
+      "type": "categories",
+      "id": "184",
+      "attributes": {
+        "title": "Drama"
+      }
+    },
+    {
+      "type": "categories",
+      "id": "108",
+      "attributes": {
+        "title": "Violence"
+      }
+    },
+    {
+      "type": "categories",
+      "id": "207",
+      "attributes": {
+        "title": "Military"
+      }
+    },
+    {
+      "type": "categories",
+      "id": "46",
+      "attributes": {
+        "title": "Swordplay"
+      }
+    },
+    {
+      "type": "mappings",
+      "id": "93588",
+      "attributes": {
+        "externalSite": "myanimelist/anime",
+        "externalId": "37521"
+      }
+    },
+    {
+      "type": "mappings",
+      "id": "93589",
+      "attributes": {
+        "externalSite": "anidb",
+        "externalId": "13945"
+      }
+    },
+    {
+      "type": "mappings",
+      "id": "254618",
+      "attributes": {
+        "externalSite": "anilist/anime",
+        "externalId": "101348"
+      }
+    },
+    {
+      "type": "mediaRelationships",
+      "id": "28150",
+      "attributes": {
+        "role": "sequel"
+      },
+      "relationships": {
+        "destination": {
+          "data": {
+            "type": "anime",
+            "id": "44875"
+          }
+        }
+      }
+    },
+    {
+      "type": "mediaRelationships",
+      "id": "20503",
+      "attributes": {
+        "role": "adaptation"
+      },
+      "relationships": {
+        "destination": {
+          "data": {
+            "type": "manga",
+            "id": "1456"
+          }
+        }
+      }
+    },
+    {
+      "type": "manga",
+      "id": "1456",
+      "attributes": {
+        "canonicalTitle": "Vinland Saga",
+        "subtype": "manga"
+      }
+    },
+    {
+      "type": "animeProductions",
+      "id": "57172",
+      "attributes": {
+        "role": "producer"
+      },
+      "relationships": {
+        "producer": {
+          "data": {
+            "type": "producers",
+            "id": "1391"
+          }
+        }
+      }
+    },
+    {
+      "type": "animeProductions",
+      "id": "57173",
+      "attributes": {
+        "role": "producer"
+      },
+      "relationships": {
+        "producer": {
+          "data": {
+            "type": "producers",
+            "id": "532"
+          }
+        }
+      }
+    },
+    {
+      "type": "animeProductions",
+      "id": "57174",
+      "attributes": {
+        "role": "producer"
+      },
+      "relationships": {
+        "producer": {
+          "data": {
+            "type": "producers",
+            "id": "60"
+          }
+        }
+      }
+    },
+    {
+      "type": "animeProductions",
+      "id": "29319",
+      "attributes": {
+        "role": "studio"
+      },
+      "relationships": {
+        "producer": {
+          "data": {
+            "type": "producers",
+            "id": "643"
+          }
+        }
+      }
+    },
+    {
+      "type": "producers",
+      "id": "1391",
+      "attributes": {
+        "name": "Twin Engine"
+      }
+    },
+    {
+      "type": "producers",
+      "id": "532",
+      "attributes": {
+        "name": "Mad Box"
+      }
+    },
+    {
+      "type": "producers",
+      "id": "60",
+      "attributes": {
+        "name": "Kodansha"
+      }
+    },
+    {
+      "type": "producers",
+      "id": "643",
+      "attributes": {
+        "name": "Wit Studio"
+      }
+    }
+  ]
+}

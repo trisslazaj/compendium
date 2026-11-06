@@ -1,46 +1,105 @@
-import type { ReactNode } from "react";
-import { useUi } from "../state";
-import { KIND_LABEL, STATUS_LABEL, stars } from "../lib/format";
+import { Fragment, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useRouterState } from "@tanstack/react-router";
 import { api } from "../rpc";
+import { useUiActions, useUiValues, type QueueStatus } from "../state";
+import { STATUS_LABEL, stars } from "../lib/format";
 
-/** The focused or hovered card's full summary, so the cards themselves can stay minimal. */
+const HINTS: Record<string, string[]> = {
+	"/": ["Space Quick Look", "↩ Open", "+ Progress"],
+	"/library": ["Space Quick Look", "↩ Open", "+ Progress", "b s c Status"],
+	"/tiers": ["Space Quick Look", "↩ Open", "⇧L ♥"],
+	"/browse": ["Space Quick Look", "↩ Open", "b s c Add"],
+	"/stats": ["↩ Open"],
+	work: ["Esc Back", "r Rate", "l ♥", "+ Progress", "b s c Status"],
+};
+
+/**
+ * Left: the selected work (title · creator · status and progress · ~★ with its tier label · ♥), or a
+ * short confirmation for about 2 s, with a button when there's a follow-up.
+ * Right: the rate-limit line, then key hints (hidden below ~1180 px).
+ */
 export function StatusBar() {
-	const { focused: c } = useUi();
+	const { focused: c, notice, statusText, queue } = useUiValues();
+	const { clearNotice } = useUiActions();
+	const path = useRouterState({ select: (s) => s.location.pathname });
 	const meta = useQuery({ queryKey: ["libraryMeta"], queryFn: () => api.getLibraryMeta({}) });
 	const label = c?.rating ? meta.data?.tiers.find((t) => t.rating === c.rating)?.label : null;
-	return (
-		<footer className="flex h-9 shrink-0 items-center gap-3 border-t border-seam bg-niche px-5 text-[13px] text-ash">
-			{c ? (
-				<>
-					<span className="truncate text-bone">{c.title}</span>
-					{c.creator && <Dot>{c.creator}</Dot>}
-					<Dot>{KIND_LABEL[c.kind]}{c.year ? ` · ${c.year}` : ""}</Dot>
-					<Dot>
-						{STATUS_LABEL[c.status]}
-						{c.progressLabel ? `, ${c.progressLabel}` : ""}
-					</Dot>
-					{c.rating && (
-						<Dot>
-							<span className="text-bone">
-								{c.provisional ? "~" : ""}
-								{stars(c.rating)}
-							</span>
-							{label && <span className="ml-1.5 text-ash-dim">{label}</span>}
-						</Dot>
-					)}
-					{c.loved && <Dot>♥</Dot>}
-				</>
+	const hints = HINTS[path] ?? (path.startsWith("/work/") || path.startsWith("/c/") ? HINTS.work! : []);
+
+	let left: ReactNode = null;
+	if (notice) {
+		left = (
+			<>
+				<span key={notice.id} className={`note${notice.tone === "error" ? " error" : ""}`}>
+					{notice.text}
+				</span>
+				{notice.action && (
+					<button
+						type="button"
+						className="btn"
+						onClick={() => {
+							clearNotice();
+							notice.action!.run();
+						}}
+					>
+						{notice.action.label}
+					</button>
+				)}
+			</>
+		);
+	} else if (c) {
+		const parts: ReactNode[] = [<b key="t">{c.title}</b>];
+		if (c.creator) parts.push(c.creator);
+		parts.push(c.progressLabel ? `${STATUS_LABEL[c.status]}, ${c.progressLabel}` : STATUS_LABEL[c.status]);
+		parts.push(
+			c.rating ? (
+				<span key="r">
+					{c.provisional ? "~" : ""}
+					{stars(c.rating)}
+					{label && <span className="label"> {label}</span>}
+				</span>
 			) : (
-				<span className="text-ash-dim">Hover or focus a cover for details</span>
-			)}
-			<span className="ml-auto shrink-0 font-mono text-[11px] text-ash-dim">
-				←↑↓→ move · ⏎ open · = +1 · . +½ · ⇧L ♥ · b s c status
+				"Unrated"
+			),
+		);
+		if (c.loved) parts.push(<span key="l" className="love">♥</span>);
+		left = (
+			<span>
+				{parts.map((p, i) => (
+					<Fragment key={i}>
+						{i > 0 && " · "}
+						{p}
+					</Fragment>
+				))}
 			</span>
+		);
+	} else if (statusText) {
+		left = <span>{statusText}</span>;
+	}
+
+	return (
+		<footer className="status">
+			<div className="status-sel">{left}</div>
+			<div className="status-right">
+				{queue.map((q) => (
+					<span key={q.source}>{queueLine(q)}</span>
+				))}
+				{hints.length > 0 && (
+					<span className="hints">
+						{hints.map((h) => (
+							<span key={h}>{h}</span>
+						))}
+					</span>
+				)}
+			</div>
 		</footer>
 	);
 }
 
-const Dot = ({ children }: { children: ReactNode }) => (
-	<span className="shrink-0 before:mr-3 before:text-steel-hi before:content-['·']">{children}</span>
-);
+/** "MusicBrainz is rate-limiting · 4 lookups queued" */
+export function queueLine(q: QueueStatus): string {
+	const n = q.queued === 1 ? "1 lookup queued" : `${q.queued} lookups queued`;
+	if (q.throttled) return q.queued > 0 ? `${q.name} is rate-limiting · ${n}` : `${q.name} is rate-limiting`;
+	return `${q.name} · ${n}`;
+}

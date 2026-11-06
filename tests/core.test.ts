@@ -56,7 +56,7 @@ describe("API keys", () => {
 	test("keyless sources are always on", async () => {
 		const { core } = makeCore();
 		const keyless = (await core.getSources({})).filter((s) => s.keyless);
-		expect(keyless.map((s) => s.id).sort()).toEqual(["mangaupdates", "musicbrainz", "openlibrary"]);
+		expect(keyless.map((s) => s.id).sort()).toEqual(["kitsu", "mangaupdates", "musicbrainz", "openlibrary", "tvmaze"]);
 		expect(keyless.every((s) => s.enabled)).toBe(true);
 	});
 

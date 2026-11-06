@@ -1,0 +1,8 @@
+{
+	"_note": "synthetic: hand-made from IGDB's documented /v4/genres response shape (an array, kept under 'response'), trimmed",
+	"response": [
+		{ "id": 31, "name": "Adventure" },
+		{ "id": 5, "name": "Shooter" },
+		{ "id": 12, "name": "Role-playing (RPG)" }
+	]
+}

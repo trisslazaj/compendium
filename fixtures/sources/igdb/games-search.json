@@ -1,0 +1,29 @@
+{
+	"_note": "synthetic: hand-made from IGDB's documented /v4/games response shape (an array, kept under 'response'), trimmed",
+	"response": [
+		{
+			"id": 119133,
+			"name": "Elden Ring",
+			"first_release_date": 1645747200,
+			"cover": { "id": 175024, "image_id": "co4jni" },
+			"game_type": 0,
+			"platforms": [
+				{ "id": 6, "abbreviation": "PC", "name": "PC (Microsoft Windows)" },
+				{ "id": 167, "abbreviation": "PS5", "name": "PlayStation 5" },
+				{ "id": 169, "abbreviation": "Series X|S", "name": "Xbox Series X|S" },
+				{ "id": 48, "abbreviation": "PS4", "name": "PlayStation 4" }
+			],
+			"involved_companies": [
+				{ "id": 1, "company": { "id": 1012, "name": "FromSoftware" }, "developer": true, "publisher": false },
+				{ "id": 2, "company": { "id": 248, "name": "Bandai Namco Entertainment" }, "developer": false, "publisher": true }
+			]
+		},
+		{
+			"id": 324997,
+			"name": "Elden Ring Nightreign",
+			"first_release_date": 1748563200,
+			"game_type": 0,
+			"platforms": [{ "id": 6, "name": "PC (Microsoft Windows)" }]
+		}
+	]
+}

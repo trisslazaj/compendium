@@ -1,0 +1,135 @@
+{
+  "numFound": 119813,
+  "start": 0,
+  "numFoundExact": true,
+  "num_found": 119813,
+  "documentation_url": "https://openlibrary.org/dev/docs/api/search",
+  "q": "subject:fantasy",
+  "offset": null,
+  "docs": [
+    {
+      "author_name": [
+        "Rick Riordan"
+      ],
+      "cover_i": 13012106,
+      "first_publish_year": 2015,
+      "key": "/works/OL17181541W",
+      "number_of_pages_median": 512,
+      "title": "The Sword of Summer",
+      "subject": [
+        "Serie:Magnus_Chase_and_the_Gods_of_Asgard",
+        "Action",
+        "Myths",
+        "Novel",
+        "Magic",
+        "American Literature",
+        "Children's Literature",
+        "Fiction"
+      ]
+    },
+    {
+      "author_name": [
+        "Edwin Abbott Abbott"
+      ],
+      "cover_i": 10069547,
+      "first_publish_year": 1884,
+      "key": "/works/OL118388W",
+      "number_of_pages_median": 110,
+      "title": "Flatland",
+      "subject": [
+        "Fourth dimension",
+        "Fiction, general",
+        "Open Library Staff Picks",
+        "Denkbeeldige landen",
+        "Film and video adaptations",
+        "Meetkunde",
+        "Science Fiction",
+        "Geometry"
+      ]
+    },
+    {
+      "author_name": [
+        "川村元気"
+      ],
+      "cover_i": 12804230,
+      "first_publish_year": 2012,
+      "key": "/works/OL19966730W",
+      "number_of_pages_median": 192,
+      "title": "世界から猫が消えたなら",
+      "subject": [
+        "Cats",
+        "Fiction",
+        "Fiction, general",
+        "Language and languages",
+        "Japanese fiction",
+        "Brain",
+        "Cancer",
+        "Patients"
+      ]
+    },
+    {
+      "author_name": [
+        "Jen Williams"
+      ],
+      "cover_i": 8542520,
+      "first_publish_year": 2014,
+      "key": "/works/OL19634653W",
+      "number_of_pages_median": 492,
+      "title": "The Copper Promise (The Copper Cat Book 1)",
+      "subject": [
+        "Quests (Expeditions)",
+        "Fiction",
+        "End of the world",
+        "Dragons",
+        "Magic",
+        "Quête",
+        "Romans, nouvelles",
+        "Fin du monde"
+      ]
+    },
+    {
+      "author_name": [
+        "E. B. White"
+      ],
+      "cover_i": 8461797,
+      "first_publish_year": 1952,
+      "key": "/works/OL483391W",
+      "number_of_pages_median": 184,
+      "title": "Charlotte's Web",
+      "subject": [
+        "Farm life",
+        "Animals",
+        "Juvenile fiction",
+        "Domestic animals",
+        "Fantasy",
+        "Spiders",
+        "Fiction",
+        "Friendship"
+      ]
+    },
+    {
+      "author_name": [
+        "Elisabetta Dami",
+        "David Nel·lo",
+        "Larry Keys",
+        "Titi Plumederat",
+        "Koldo Biguri"
+      ],
+      "cover_i": 14416105,
+      "first_publish_year": 2005,
+      "key": "/works/OL15493152W",
+      "number_of_pages_median": 384,
+      "title": "The Kingdom of Fantasy",
+      "subject": [
+        "Stilton, Geronimo",
+        "Fantasy",
+        "Juvenile fiction",
+        "Geronimo Stilton (Fictitious character)",
+        "Fairies",
+        "Fiction",
+        "Children's fiction",
+        "Fantasy fiction"
+      ]
+    }
+  ]
+}

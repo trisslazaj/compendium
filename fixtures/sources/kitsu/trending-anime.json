@@ -1,0 +1,137 @@
+{
+  "data": [
+    {
+      "id": "7442",
+      "type": "anime",
+      "attributes": {
+        "slug": "attack-on-titan",
+        "canonicalTitle": "Attack on Titan",
+        "titles": {
+          "en": "Attack on Titan",
+          "en_jp": "Shingeki no Kyojin",
+          "en_us": "Attack on Titan",
+          "ja_jp": "進撃の巨人"
+        },
+        "abbreviatedTitles": [
+          "AoT"
+        ],
+        "startDate": "2013-04-07",
+        "subtype": "TV",
+        "status": "finished",
+        "episodeCount": 25,
+        "posterImage": {
+          "tiny": "https://media.kitsu.app/anime/poster_images/7442/tiny.jpg",
+          "small": "https://media.kitsu.app/anime/poster_images/7442/small.jpg",
+          "medium": "https://media.kitsu.app/anime/poster_images/7442/medium.jpg",
+          "large": "https://media.kitsu.app/anime/poster_images/7442/large.jpg",
+          "original": "https://media.kitsu.app/anime/poster_images/7442/original.jpg"
+        }
+      }
+    },
+    {
+      "id": "11469",
+      "type": "anime",
+      "attributes": {
+        "slug": "boku-no-hero-academia",
+        "canonicalTitle": "Boku no Hero Academia",
+        "titles": {
+          "en": "My Hero Academia",
+          "en_jp": "Boku no Hero Academia",
+          "en_us": "My Hero Academia",
+          "ja_jp": "僕のヒーローアカデミア"
+        },
+        "abbreviatedTitles": [],
+        "startDate": "2016-04-03",
+        "subtype": "TV",
+        "status": "finished",
+        "episodeCount": 13,
+        "posterImage": {
+          "tiny": "https://media.kitsu.app/anime/poster_images/11469/tiny.jpg",
+          "small": "https://media.kitsu.app/anime/poster_images/11469/small.jpg",
+          "medium": "https://media.kitsu.app/anime/poster_images/11469/medium.jpg",
+          "large": "https://media.kitsu.app/anime/poster_images/11469/large.jpg",
+          "original": "https://media.kitsu.app/anime/poster_images/11469/original.png"
+        }
+      }
+    },
+    {
+      "id": "12268",
+      "type": "anime",
+      "attributes": {
+        "slug": "boku-no-hero-academia-2nd-season",
+        "canonicalTitle": "Boku no Hero Academia 2",
+        "titles": {
+          "en": "My Hero Academia Season 2",
+          "en_jp": "Boku no Hero Academia 2",
+          "ja_jp": "僕のヒーローアカデミア２"
+        },
+        "abbreviatedTitles": [],
+        "startDate": "2017-04-01",
+        "subtype": "TV",
+        "status": "finished",
+        "episodeCount": 25,
+        "posterImage": {
+          "tiny": "https://media.kitsu.app/anime/poster_images/12268/tiny.jpg",
+          "small": "https://media.kitsu.app/anime/poster_images/12268/small.jpg",
+          "medium": "https://media.kitsu.app/anime/poster_images/12268/medium.jpg",
+          "large": "https://media.kitsu.app/anime/poster_images/12268/large.jpg",
+          "original": "https://media.kitsu.app/anime/poster_images/12268/original.jpg"
+        }
+      }
+    },
+    {
+      "id": "13881",
+      "type": "anime",
+      "attributes": {
+        "slug": "boku-no-hero-academia-3rd-season",
+        "canonicalTitle": "Boku no Hero Academia 3",
+        "titles": {
+          "en": "My Hero Academia Season 3",
+          "en_jp": "Boku no Hero Academia 3",
+          "ja_jp": "僕のヒーローアカデミア３"
+        },
+        "abbreviatedTitles": [],
+        "startDate": "2018-04-07",
+        "subtype": "TV",
+        "status": "finished",
+        "episodeCount": 25,
+        "posterImage": {
+          "tiny": "https://media.kitsu.app/anime/poster_images/13881/tiny.jpg",
+          "small": "https://media.kitsu.app/anime/poster_images/13881/small.jpg",
+          "medium": "https://media.kitsu.app/anime/poster_images/13881/medium.jpg",
+          "large": "https://media.kitsu.app/anime/poster_images/13881/large.jpg",
+          "original": "https://media.kitsu.app/anime/poster_images/13881/original.jpg"
+        }
+      }
+    },
+    {
+      "id": "10740",
+      "type": "anime",
+      "attributes": {
+        "slug": "one-punch-man",
+        "canonicalTitle": "One Punch Man",
+        "titles": {
+          "en_jp": "One Punch Man",
+          "en_us": "One Punch Man",
+          "ja_jp": "ワンパンマン"
+        },
+        "abbreviatedTitles": [
+          "One Punch-Man",
+          "OPM",
+          "One-Punch Man"
+        ],
+        "startDate": "2015-10-05",
+        "subtype": "TV",
+        "status": "finished",
+        "episodeCount": 12,
+        "posterImage": {
+          "tiny": "https://media.kitsu.app/anime/poster_images/10740/tiny.jpg",
+          "small": "https://media.kitsu.app/anime/poster_images/10740/small.jpg",
+          "medium": "https://media.kitsu.app/anime/poster_images/10740/medium.jpg",
+          "large": "https://media.kitsu.app/anime/poster_images/10740/large.jpg",
+          "original": "https://media.kitsu.app/anime/poster_images/10740/original.jpg"
+        }
+      }
+    }
+  ]
+}

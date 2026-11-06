@@ -1,0 +1,5 @@
+{
+	"_note": "synthetic: hand-made from Last.fm's documented error body (error 29 arrives with HTTP 200)",
+	"error": 29,
+	"message": "Rate Limit Exceeded"
+}

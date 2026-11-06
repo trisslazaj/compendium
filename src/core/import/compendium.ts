@@ -1,5 +1,7 @@
-import type { Kind, Progress, Status } from "../../shared/rpc";
-import { KINDS } from "../kinds";
+import { z } from "zod";
+import type { Kind, Progress, SourceId, Status } from "../../shared/rpc";
+import { KINDS, Unit } from "../kinds";
+import type { ImportDraft } from "./match";
 
 // Parses the COMPENDIUM note (pasted text or Notes' Markdown export) into items.
 // See docs/SPEC.md, "COMPENDIUM parser". This is the M1 version, used by the dev seed;
@@ -25,8 +27,36 @@ export interface ParsedItem {
 	why: string | null;
 	owned: boolean;
 	timesCompleted: number | null;
+	startedOn: string | null;
+	finishedOn: string | null;
+	/** The hidden <!-- c:{…} --> comment from an exported line, if any. */
+	meta: CompendiumMeta | null;
 	warnings: string[];
 }
+
+/**
+ * The hidden comment on an exported line (spec, "Format additions"). It only carries what isn't
+ * visible; visible fields always win, so hand edits to the file are respected.
+ */
+const DateZ = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+export const CompendiumMetaZ = z.object({
+	src: z.string().min(1).optional(),
+	id: z.string().min(1).optional(),
+	started: DateZ.optional(),
+	finished: DateZ.optional(),
+	owned: z.union([z.literal(0), z.literal(1)]).optional(),
+	unit: Unit.optional(),
+	season: z.number().int().positive().optional(),
+	value: z.number().nonnegative().optional(),
+	times: z.number().int().min(0).optional(),
+	/** Text that wouldn't survive being written visibly (a note that looks like a kind word, say). */
+	note: z.string().optional(),
+	ptext: z.string().optional(),
+	why: z.string().optional(),
+	/** The exact title, when the visible one would parse differently (or for hand-made works). */
+	title: z.string().optional(),
+});
+export type CompendiumMeta = z.infer<typeof CompendiumMetaZ>;
 
 export interface ParseResult {
 	items: ParsedItem[];
@@ -87,6 +117,7 @@ const PROGRESS_PATTERNS: [RegExp, (m: RegExpExecArray) => Progress][] = [
 	[/^Ep(?:isode)?\.?\s*(\d+)$/i, (m) => ({ season: null, value: Number(m[1]), unit: "episode", text: null })],
 	[/^Vol(?:ume)?\.?\s*(\d+(?:\.\d+)?)$/i, (m) => ({ season: null, value: Number(m[1]), unit: "volume", text: null })],
 	[/^p(?:age)?\.?\s*(\d+)$/i, (m) => ({ season: null, value: Number(m[1]), unit: "page", text: null })],
+	[/^Track\s*(\d+)$/i, (m) => ({ season: null, value: Number(m[1]), unit: "track", text: null })],
 ];
 
 /** Cleans up pasted or exported text before parsing. */
@@ -184,7 +215,8 @@ export function parseCompendium(input: string, opts: ParseOptions = {}): ParseRe
 		// "> what it changed: …" belongs to the item above it
 		const why = /^>\s*(?:what it changed:\s*)?(.*)$/i.exec(line);
 		if (why && result.items.length) {
-			result.items[result.items.length - 1]!.why = why[1]!.trim() || null;
+			const last = result.items[result.items.length - 1]!;
+			last.why = why[1]!.trim() || last.why;
 			return;
 		}
 
@@ -286,7 +318,20 @@ function parseItem(bodyIn: string, lineNo: number, raw: string, c: ItemContext):
 	const notes: string[] = [];
 
 	// 1. markers: hidden metadata comment, trailing ♥, inline rating, ×N
+	let meta: CompendiumMeta | null = null;
+	const comment = /\s*<!--\s*c:(\{[\s\S]*\})\s*-->\s*$/.exec(body);
+	if (comment) {
+		try {
+			const r = CompendiumMetaZ.safeParse(JSON.parse(comment[1]!));
+			if (r.success) meta = r.data;
+		} catch {}
+		if (!meta) warnings.push("The hidden comment on this line couldn't be read, so it was ignored.");
+	}
 	body = body.replace(/\s*<!--[\s\S]*?-->\s*$/, "");
+	// An exact title from the comment is swapped for a placeholder, so nothing in it (a dash, a
+	// trailing "(…)") is mistaken for progress or a note.
+	const fixedTitle = meta?.title && body.startsWith(meta.title) ? meta.title : null;
+	if (fixedTitle) body = TITLE_MARK + body.slice(fixedTitle.length);
 	if (/\s♥$/.test(body)) {
 		loved = true;
 		body = body.slice(0, -1).trim();
@@ -325,24 +370,29 @@ function parseItem(bodyIn: string, lineNo: number, raw: string, c: ItemContext):
 		title = title.slice(0, tail.index).trim();
 	}
 
+	if (fixedTitle) title = title.replace(TITLE_MARK, fixedTitle);
+
 	// "(own it)" can sit mid-title too: "Mistborn trilogy (own it) / more Sanderson"
-	title = title.replace(/\s*\(([^()]*\bown(?:ed)?\b[^()]*)\)\s*/gi, (_m, inner: string) => {
+	if (!fixedTitle) title = title.replace(/\s*\(([^()]*\bown(?:ed)?\b[^()]*)\)\s*/gi, (_m, inner: string) => {
 		notes.push(inner.trim());
 		return " ";
 	}).replace(/\s{2,}/g, " ").trim();
-	const note = notes.length ? notes.join("; ") : null;
-	const owned = notes.some((n) => /\bown(ed)?\b/i.test(n));
+	const note = notes.length ? notes.join("; ") : (meta?.note ?? null);
+	const owned = meta?.owned !== undefined ? meta.owned === 1 : notes.some((n) => /\bown(ed)?\b/i.test(n));
+	if (timesCompleted === null && meta?.times !== undefined) timesCompleted = meta.times;
+	const fromExport = Boolean(meta?.src);
 
 	// 5. progress, possibly two values for two kinds ("Ep. 183 / Ch. 61")
 	const parts = split.right ? split.right.split(/\s+\/\s+/) : [];
 	const progresses = parts.map(parseProgress);
 	const twoKinds = parts.length === 2 && progresses.every(Boolean);
 
-	if (/\s(and|&)\s|\s\/\s/i.test(title) || /\s\/\s/.test(bodyIn) && !split.right) warnings.push("May be more than one title; check it.");
-	if (!c.hintKnown && !kindToken) warnings.push("No medium header above this line, so the kind is a guess.");
+	if (!fromExport && (/\s(and|&)\s|\s\/\s/i.test(title) || (/\s\/\s/.test(bodyIn) && !split.right)))
+		warnings.push("May be more than one title; check it.");
+	if (!fromExport && !c.hintKnown && !kindToken) warnings.push("No medium header above this line, so the kind is a guess.");
 
 	const writtenTitle = title;
-	const expanded = expandAlias(title, c.aliases);
+	const expanded = fixedTitle ? title : expandAlias(title, c.aliases);
 
 	const make = (progress: Progress | null, forceKind?: Kind): ParsedItem => {
 		const guessed = guessKind(c.hint, progress);
@@ -365,6 +415,9 @@ function parseItem(bodyIn: string, lineNo: number, raw: string, c: ItemContext):
 			why: null,
 			owned,
 			timesCompleted,
+			startedOn: meta?.started ?? null,
+			finishedOn: meta?.finished ?? null,
+			meta,
 			warnings: [...warnings],
 		};
 	};
@@ -376,9 +429,23 @@ function parseItem(bodyIn: string, lineNo: number, raw: string, c: ItemContext):
 			return item;
 		});
 	}
-	const progress = split.right ? (progresses.length === 1 && progresses[0] ? progresses[0] : { season: null, value: null, unit: null, text: split.right }) : null;
-	return [make(progress)];
+	let progress: Progress | null = split.right
+		? progresses.length === 1 && progresses[0]
+			? progresses[0]
+			: { season: null, value: null, unit: null, text: split.right }
+		: null;
+	// Progress the visible line can't show: a unit (or season) with no value yet, or awkward text.
+	if (meta && (meta.ptext || meta.unit || meta.season || meta.value !== undefined)) {
+		if (!progress) progress = { season: meta.season ?? null, value: meta.value ?? null, unit: meta.unit ?? null, text: meta.ptext ?? null };
+		else if (progress.value === null) progress = { ...progress, season: meta.season ?? progress.season, value: meta.value ?? null, unit: meta.unit ?? progress.unit };
+	}
+	const item = make(progress);
+	if (meta?.why) item.why = meta.why;
+	return [item];
 }
+
+/** Stands in for an exact title from the hidden comment while the rest of the line is parsed. */
+const TITLE_MARK = "\uE000";
 
 function expandAlias(title: string, aliases: Record<string, string>): string {
 	if (aliases[title]) return aliases[title]!;
@@ -410,11 +477,13 @@ export function mergeItems(items: ParsedItem[]): ParsedItem[] {
 	const byKey = new Map<string, ParsedItem>();
 	const out: ParsedItem[] = [];
 	for (const item of items) {
-		const key = `${item.kind}:${normalizeTitle(item.title)}`;
+		// Exported lines name their work exactly, so two films called "Dune" stay two entries.
+		const ref = item.meta?.src && item.meta.src !== "manual" && item.meta.id ? `${item.meta.src}:${item.meta.id}` : null;
+		const key = ref ? `ref:${ref}` : `${item.kind}:${normalizeTitle(item.title)}`;
 		const existing = byKey.get(key);
 		if (!existing) {
 			const copy = { ...item, warnings: [...item.warnings] };
-			const part = /\s+(part\s+\d+)$/i.exec(item.title);
+			const part = item.meta?.src ? null : /\s+(part\s+\d+)$/i.exec(item.title);
 			if (part) {
 				copy.title = item.title.slice(0, part.index).trim();
 				copy.note = [part[1], copy.note].filter(Boolean).join("; ");
@@ -433,6 +502,10 @@ export function mergeItems(items: ParsedItem[]): ParsedItem[] {
 		existing.loved = existing.loved || item.loved;
 		existing.owned = existing.owned || item.owned;
 		existing.why = existing.why ?? item.why;
+		existing.startedOn = existing.startedOn ?? item.startedOn;
+		existing.finishedOn = existing.finishedOn ?? item.finishedOn;
+		existing.timesCompleted = existing.timesCompleted ?? item.timesCompleted;
+		existing.meta = existing.meta ?? item.meta;
 		const part = /\s+(part\s+\d+)$/i.exec(item.title);
 		existing.note = [existing.note, part?.[1], item.note].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join("; ") || null;
 	}
@@ -440,3 +513,83 @@ export function mergeItems(items: ParsedItem[]): ParsedItem[] {
 }
 
 export const isKind = (s: string): s is Kind => (KINDS as readonly string[]).includes(s);
+
+// --- drafts for the import service ------------------------------------------------------
+
+/** Parses and merges a COMPENDIUM note into import drafts. Unknown lines come back as skipped drafts, so nothing is dropped silently. */
+export function compendiumDrafts(input: string, opts: ParseOptions = {}): { drafts: ImportDraft[]; links: ParseResult["links"] } {
+	const parsed = parseCompendium(input, opts);
+	const drafts: ImportDraft[] = mergeItems(parsed.items).map((item) => {
+		const m = item.meta;
+		const ref: ImportDraft["ref"] = m?.src === "manual" ? { manual: true } : m?.src && m.id ? { source: m.src as SourceId, sourceId: m.id } : null;
+		const year = /\((\d{4})\)\s*$/.exec(item.title);
+		return {
+			lineNo: item.lineNo,
+			raw: item.raw,
+			title: item.title,
+			kind: item.kind,
+			kinds: item.kindFromLine ? [item.kind] : item.kindHint,
+			year: year ? Number(year[1]) : null,
+			status: item.status,
+			rating: item.rating,
+			provisional: item.rating === null ? null : item.provisional,
+			loved: item.loved,
+			progress: item.progress,
+			note: item.note,
+			why: item.why,
+			owned: item.owned,
+			timesCompleted: item.timesCompleted,
+			startedOn: item.startedOn,
+			finishedOn: item.finishedOn,
+			warnings: item.warnings,
+			ref,
+			review: item.warnings.some((w) => w.startsWith("One line, two entries")),
+		};
+	});
+	for (const s of parsed.skipped) {
+		drafts.push({
+			lineNo: s.lineNo,
+			raw: s.text,
+			title: s.text.replace(ITEM_MARKER, "$1").trim(),
+			kind: ALL_KINDS[0]!,
+			kinds: ALL_KINDS,
+			year: null,
+			status: "backlog",
+			rating: null,
+			provisional: null,
+			loved: false,
+			progress: null,
+			note: null,
+			why: null,
+			owned: false,
+			timesCompleted: null,
+			startedOn: null,
+			finishedOn: null,
+			warnings: [`${s.reason}, so it was skipped.`],
+			ref: null,
+			skip: true,
+		});
+	}
+	drafts.sort((a, b) => a.lineNo - b.lineNo);
+	return { drafts, links: parsed.links };
+}
+
+/**
+ * Would this title come back unchanged from a plain "- Title" line? The exporter asks, and writes the
+ * exact title into the hidden comment when the answer is no (a trailing "(…)", a " — ", "… LN").
+ */
+export function titleSurvives(title: string): boolean {
+	const items = parseCompendium(`IN PROGRESS\n- ${title}`).items;
+	const it = items[0];
+	return (
+		items.length === 1 &&
+		it !== undefined &&
+		it.writtenTitle === title &&
+		it.note === null &&
+		it.progress === null &&
+		it.rating === null &&
+		!it.loved &&
+		it.timesCompleted === null &&
+		!it.kindFromLine
+	);
+}

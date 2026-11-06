@@ -1,0 +1,195 @@
+{
+  "numFound": 45,
+  "start": 0,
+  "numFoundExact": true,
+  "num_found": 45,
+  "documentation_url": "https://openlibrary.org/dev/docs/api/search",
+  "q": "blood meridian",
+  "offset": null,
+  "docs": [
+    {
+      "author_name": [
+        "Cormac McCarthy"
+      ],
+      "cover_i": 419991,
+      "edition_count": 37,
+      "first_publish_year": 1985,
+      "isbn": [
+        "9780394400273",
+        "0307741176",
+        "9788429763256"
+      ],
+      "key": "/works/OL40879W",
+      "number_of_pages_median": 354,
+      "subtitle": "Or the Evening Redness in the West",
+      "title": "Blood Meridian",
+      "subject": [
+        "Fiction",
+        "Glanton Gang",
+        "Outlaws",
+        "Teenage boys",
+        "Indians of North America",
+        "Massacres",
+        "Indians of north america, fiction",
+        "Fiction, westerns",
+        "Fiction, historical",
+        "West (u.s.), fiction",
+        "Fiction, historical, general",
+        "Fiction, action & adventure",
+        "American fiction (fictional works by one author)",
+        "Fiction, general"
+      ]
+    },
+    {
+      "edition_count": 1,
+      "isbn": [
+        "9780307762528",
+        "0307762521"
+      ],
+      "key": "/works/OL31981731W",
+      "title": "Blood Meridian"
+    },
+    {
+      "author_name": [
+        "John Sepich"
+      ],
+      "cover_i": 9606917,
+      "edition_count": 2,
+      "first_publish_year": 1993,
+      "isbn": [
+        "0292718217",
+        "9780292718210",
+        "9780292718203"
+      ],
+      "key": "/works/OL3588120W",
+      "number_of_pages_median": 204,
+      "title": "Notes on Blood meridian",
+      "subject": [
+        "Outlaws in literature",
+        "In literature",
+        "Massacres in literature",
+        "Indians in literature",
+        "Mccarthy, cormac, 1933-",
+        "Southern states, in literature",
+        "American fiction, history and criticism, 20th century",
+        "West (u.s.), in literature",
+        "Mccarthy, cormac, 1933-2023"
+      ]
+    },
+    {
+      "author_name": [
+        "Shane Schimpf"
+      ],
+      "cover_i": 13482985,
+      "edition_count": 1,
+      "first_publish_year": 2008,
+      "isbn": [
+        "9780978834913",
+        "0978834917"
+      ],
+      "key": "/works/OL16201151W",
+      "number_of_pages_median": 361,
+      "title": "Reader's guide to Blood meridian",
+      "subject": [
+        "Outlaws in literature",
+        "In literature",
+        "Massacres in literature",
+        "Indians in literature",
+        "West (u.s.), in literature",
+        "American fiction, history and criticism, 20th century",
+        "Mccarthy, cormac, 1933-2023"
+      ]
+    },
+    {
+      "author_name": [
+        "John Sepich"
+      ],
+      "cover_i": 14762985,
+      "edition_count": 3,
+      "first_publish_year": 1993,
+      "isbn": [
+        "0292794320",
+        "0963892703",
+        "9780963892706"
+      ],
+      "key": "/works/OL13567238W",
+      "number_of_pages_median": 191,
+      "title": "Notes on Blood meridian",
+      "subject": [
+        "American Historical fiction",
+        "Historical fiction, American",
+        "History and criticism",
+        "In literature",
+        "Indians in literature",
+        "Massacres in literature",
+        "Outlaws in literature"
+      ]
+    },
+    {
+      "cover_i": 14846384,
+      "edition_count": 1,
+      "isbn": [
+        "9785389058941",
+        "5389058941"
+      ],
+      "key": "/works/OL42604427W",
+      "title": "Blood Meridian. or the evening redness in the west / Krovavyy meridian"
+    },
+    {
+      "author_name": [
+        "James Bowers"
+      ],
+      "edition_count": 1,
+      "first_publish_year": 1999,
+      "isbn": [
+        "9780884301387",
+        "0884301389"
+      ],
+      "key": "/works/OL9696180W",
+      "number_of_pages_median": 63,
+      "title": "Reading Cormac McCarthy's Blood meridian",
+      "subject": [
+        "Criticism and interpretation"
+      ]
+    },
+    {
+      "author_name": [
+        "Cormac McCarthy"
+      ],
+      "cover_i": 12506599,
+      "edition_count": 1,
+      "first_publish_year": 2020,
+      "isbn": [
+        "1529064430",
+        "9781529064438"
+      ],
+      "key": "/works/OL26822525W",
+      "title": "The Road / Blood Meridian / No Country for Old Men"
+    },
+    {
+      "author_name": [
+        "Shane Schimpf"
+      ],
+      "cover_i": 13487873,
+      "edition_count": 1,
+      "first_publish_year": 2006,
+      "isbn": [
+        "0978834909",
+        "9780978834906"
+      ],
+      "key": "/works/OL29302028W",
+      "number_of_pages_median": 345,
+      "title": "A Reader's Guide to Blood Meridian"
+    },
+    {
+      "author_name": [
+        "Cormac McCarthy"
+      ],
+      "edition_count": 1,
+      "first_publish_year": 1993,
+      "key": "/works/OL31232898W",
+      "title": "The Orchard Keeper / Suttree / Blood Meridian",
+      "isbn": null
+    }
+  ]
+}

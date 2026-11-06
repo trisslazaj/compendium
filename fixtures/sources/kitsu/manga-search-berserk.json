@@ -1,0 +1,279 @@
+{
+  "data": [
+    {
+      "id": "8",
+      "type": "manga",
+      "attributes": {
+        "slug": "berserk",
+        "canonicalTitle": "Berserk",
+        "titles": {
+          "en": "Berserk",
+          "en_jp": "Berserk",
+          "en_us": "Berserk",
+          "ja_jp": "ベルセルク"
+        },
+        "abbreviatedTitles": [
+          "Berserk: The Prototype"
+        ],
+        "startDate": "1989-08-25",
+        "subtype": "manga",
+        "status": "current",
+        "volumeCount": 0,
+        "posterImage": {
+          "tiny": "https://media.kitsu.app/manga/8/poster_image/tiny-ad1df8a063d11baf9fda08160deffc00.jpeg",
+          "small": "https://media.kitsu.app/manga/8/poster_image/small-bdf7be96b4337627856b36e0be0241fb.jpeg",
+          "medium": "https://media.kitsu.app/manga/8/poster_image/medium-8edd6ddb0c6ec34a54521487ee81fb02.jpeg",
+          "large": "https://media.kitsu.app/manga/8/poster_image/large-f598ed525107bcb69ebda5bf36c6910d.jpeg",
+          "original": "https://media.kitsu.app/manga/8/poster_image/67d602c20d1bf0eeb43e1a363c59ed5b.jpg"
+        }
+      }
+    },
+    {
+      "id": "40812",
+      "type": "manga",
+      "attributes": {
+        "slug": "berserk-of-gluttony",
+        "canonicalTitle": "Boushoku no Berserk",
+        "titles": {
+          "en": "Berserk of Gluttony",
+          "en_jp": "Boushoku no Berserk",
+          "ja_jp": "暴食のベルセルク",
+          "th_th": "จอมตะกละดาบคลั่ง"
+        },
+        "abbreviatedTitles": [],
+        "startDate": "2018-03-01",
+        "subtype": "manga",
+        "status": "current",
+        "posterImage": {
+          "tiny": "https://media.kitsu.app/manga/poster_images/40812/tiny.jpg",
+          "small": "https://media.kitsu.app/manga/poster_images/40812/small.jpg",
+          "medium": "https://media.kitsu.app/manga/poster_images/40812/medium.jpg",
+          "large": "https://media.kitsu.app/manga/poster_images/40812/large.jpg",
+          "original": "https://media.kitsu.app/manga/poster_images/40812/original.jpg"
+        }
+      }
+    },
+    {
+      "id": "36469",
+      "type": "manga",
+      "attributes": {
+        "slug": "berserk-shinen-no-kami-2",
+        "canonicalTitle": "Berserk: Shinen no Kami 2",
+        "titles": {
+          "en": "",
+          "en_jp": "Berserk: Shinen no Kami 2",
+          "ja_jp": "ベルセルク 深淵の神②"
+        },
+        "abbreviatedTitles": [
+          "God of the Abyss (2)",
+          "Armour To The Heart"
+        ],
+        "startDate": "1996-07-12",
+        "subtype": "oneshot",
+        "status": "finished",
+        "chapterCount": 1,
+        "volumeCount": 0,
+        "posterImage": {
+          "tiny": "https://media.kitsu.app/manga/poster_images/36469/tiny.jpg",
+          "small": "https://media.kitsu.app/manga/poster_images/36469/small.jpg",
+          "medium": "https://media.kitsu.app/manga/poster_images/36469/medium.jpg",
+          "large": "https://media.kitsu.app/manga/poster_images/36469/large.jpg",
+          "original": "https://media.kitsu.app/manga/poster_images/36469/original.jpg"
+        }
+      }
+    },
+    {
+      "id": "54865",
+      "type": "manga",
+      "attributes": {
+        "slug": "peerless-battle-spirit",
+        "canonicalTitle": "Peerless Battle Spirit",
+        "titles": {
+          "en_cn": "Jué Shì Zhàn Hún",
+          "en_us": "Peerless Battle Spirit",
+          "zh_cn": "狂霸战皇"
+        },
+        "abbreviatedTitles": [
+          "Jueshi Zhan Hun",
+          "Berserk Peerless Battle Spirit",
+          "Berserk Sovereign of Battle",
+          "绝世战魂"
+        ],
+        "startDate": "2015-01-01",
+        "subtype": "manhua",
+        "status": "current",
+        "posterImage": {
+          "tiny": "https://media.kitsu.app/manga/poster_images/54865/tiny.jpg",
+          "small": "https://media.kitsu.app/manga/poster_images/54865/small.jpg",
+          "medium": "https://media.kitsu.app/manga/poster_images/54865/medium.jpg",
+          "large": "https://media.kitsu.app/manga/poster_images/54865/large.jpg",
+          "original": "https://media.kitsu.app/manga/poster_images/54865/original.jpg"
+        }
+      }
+    },
+    {
+      "id": "13737",
+      "type": "manga",
+      "attributes": {
+        "slug": "berserk-prototype",
+        "canonicalTitle": "Berserk Prototype",
+        "titles": {
+          "en": null,
+          "en_jp": "Berserk Prototype"
+        },
+        "abbreviatedTitles": [],
+        "startDate": "1988-01-01",
+        "subtype": "oneshot",
+        "status": "finished",
+        "chapterCount": 1,
+        "volumeCount": 0,
+        "posterImage": {
+          "tiny": "https://media.kitsu.app/manga/poster_images/13737/tiny.jpg",
+          "small": "https://media.kitsu.app/manga/poster_images/13737/small.jpg",
+          "medium": "https://media.kitsu.app/manga/poster_images/13737/medium.jpg",
+          "large": "https://media.kitsu.app/manga/poster_images/13737/large.jpg",
+          "original": "https://media.kitsu.app/manga/poster_images/13737/original.jpg"
+        }
+      }
+    },
+    {
+      "id": "39249",
+      "type": "manga",
+      "attributes": {
+        "slug": "berserk-hono-ryu-no-kishi",
+        "canonicalTitle": "Berserk: Honou Ryuu no Kishi",
+        "titles": {
+          "en": "Berserk: The Flame Dragon Knight",
+          "en_jp": "Berserk: Honou Ryuu no Kishi",
+          "en_us": "Berserk: The Flame Dragon Knight",
+          "ja_jp": "ベルセルク炎竜の騎士"
+        },
+        "abbreviatedTitles": [
+          "Berserk: Honō Ryū no Kishi"
+        ],
+        "startDate": "2017-06-23",
+        "subtype": "novel",
+        "status": "finished",
+        "volumeCount": 1,
+        "posterImage": {
+          "tiny": "https://media.kitsu.app/manga/poster_images/39249/tiny.jpg",
+          "small": "https://media.kitsu.app/manga/poster_images/39249/small.jpg",
+          "medium": "https://media.kitsu.app/manga/poster_images/39249/medium.jpg",
+          "large": "https://media.kitsu.app/manga/poster_images/39249/large.jpg",
+          "original": "https://media.kitsu.app/manga/poster_images/39249/original.jpg"
+        }
+      }
+    },
+    {
+      "id": "53406",
+      "type": "manga",
+      "attributes": {
+        "slug": "boushoku-no-berserk",
+        "canonicalTitle": "Boushoku no Berserk",
+        "titles": {
+          "en": "Berserk of Gluttony",
+          "en_jp": "Boushoku no Berserk",
+          "ja_jp": "暴食のベルセルク",
+          "th_th": "จอมตะกละดาบคลั่ง"
+        },
+        "abbreviatedTitles": [],
+        "startDate": "2017-11-30",
+        "subtype": "novel",
+        "status": "current",
+        "posterImage": {
+          "tiny": "https://media.kitsu.app/manga/53406/poster_image/tiny-31dfad7d92cc0e82b6931563ba3c1a72.jpeg",
+          "small": "https://media.kitsu.app/manga/53406/poster_image/small-ba4cd3fea8664c6ad370fd5329984e0c.jpeg",
+          "medium": "https://media.kitsu.app/manga/53406/poster_image/medium-956d43a05327e867b5eba297fd341ccf.jpeg",
+          "large": "https://media.kitsu.app/manga/53406/poster_image/large-14d2905fb7b7dcf4878d526dfc4b34a0.jpeg",
+          "original": "https://media.kitsu.app/manga/53406/poster_image/83db366e4e7217cbe3b9e4f39c27ed46.jpg"
+        }
+      }
+    },
+    {
+      "id": "1463",
+      "type": "manga",
+      "attributes": {
+        "slug": "bousou-honnou-melancholia",
+        "canonicalTitle": "Bousou Honnou Melancholia",
+        "titles": {
+          "en_jp": "Bousou Honnou Melancholia",
+          "ja_jp": "暴走本能メランコリア"
+        },
+        "abbreviatedTitles": [
+          "Berserk Instinct Melancholia"
+        ],
+        "startDate": "2012-04-01",
+        "subtype": "manga",
+        "status": "finished",
+        "chapterCount": 7,
+        "volumeCount": 1,
+        "posterImage": {
+          "tiny": "https://media.kitsu.app/manga/poster_images/1463/tiny.jpg",
+          "small": "https://media.kitsu.app/manga/poster_images/1463/small.jpg",
+          "medium": "https://media.kitsu.app/manga/poster_images/1463/medium.jpg",
+          "large": "https://media.kitsu.app/manga/poster_images/1463/large.jpg",
+          "original": "https://media.kitsu.app/manga/poster_images/1463/original.jpg"
+        }
+      }
+    },
+    {
+      "id": "46239",
+      "type": "manga",
+      "attributes": {
+        "slug": "isekai-guild-no-berserk",
+        "canonicalTitle": "Isekai Guild no Berserk",
+        "titles": {
+          "en_jp": "Isekai Guild no Berserk",
+          "ja_jp": "異世界ギルドの英雄師弟〈ベルセルク〉"
+        },
+        "abbreviatedTitles": [
+          "Isekai Guild no Eiyuu Shitei"
+        ],
+        "startDate": "2016-09-30",
+        "subtype": "novel",
+        "status": "current",
+        "posterImage": {
+          "tiny": "https://media.kitsu.app/manga/poster_images/46239/tiny.jpg",
+          "small": "https://media.kitsu.app/manga/poster_images/46239/small.jpg",
+          "medium": "https://media.kitsu.app/manga/poster_images/46239/medium.jpg",
+          "large": "https://media.kitsu.app/manga/poster_images/46239/large.jpg",
+          "original": "https://media.kitsu.app/manga/poster_images/46239/original.jpg"
+        }
+      }
+    },
+    {
+      "id": "54866",
+      "type": "manga",
+      "attributes": {
+        "slug": "peerless-battle-spirit-novel",
+        "canonicalTitle": "Peerless Battle Spirit",
+        "titles": {
+          "en_cn": "Jué Shì Zhàn Hún",
+          "en_us": "Peerless Battle Spirit",
+          "zh_cn": "狂霸战皇"
+        },
+        "abbreviatedTitles": [
+          "Berserk Peerless Battle Spirit",
+          "Berserk Sovereign of Battle",
+          "绝世战魂"
+        ],
+        "startDate": "2015-01-01",
+        "subtype": "novel",
+        "status": "current",
+        "posterImage": {
+          "tiny": "https://media.kitsu.app/manga/poster_images/54866/tiny.jpg",
+          "small": "https://media.kitsu.app/manga/poster_images/54866/small.jpg",
+          "medium": "https://media.kitsu.app/manga/poster_images/54866/medium.jpg",
+          "large": "https://media.kitsu.app/manga/poster_images/54866/large.jpg",
+          "original": "https://media.kitsu.app/manga/poster_images/54866/original.jpg"
+        }
+      }
+    }
+  ],
+  "meta": {
+    "count": 40
+  },
+  "links": {
+    "next": "https://kitsu.app/api/edge/manga?fields%5Bmanga%5D=canonicalTitle%2Ctitles%2CabbreviatedTitles%2CstartDate%2Csubtype%2Cstatus%2CposterImage%2CchapterCount%2CvolumeCount%2Cslug&filter%5Btext%5D=berserk&page%5Blimit%5D=20&page%5Boffset%5D=20"
+  }
+}

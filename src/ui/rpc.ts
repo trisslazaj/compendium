@@ -11,12 +11,32 @@ type AppRPC = {
 type MenuListener = (action: MenuAction) => void;
 const menuListeners = new Set<MenuListener>();
 
-/** Subscribe to menu bar shortcuts (⌘K, ⌘1–6). Returns an unsubscribe function. */
+/** Subscribe to menu bar shortcuts (⌘K, ⌘1–7). Returns an unsubscribe function. */
 export function onMenu(listener: MenuListener): () => void {
 	menuListeners.add(listener);
 	return () => menuListeners.delete(listener);
 }
 const emitMenu = (action: MenuAction) => menuListeners.forEach((l) => l(action));
+
+type QueueListener = (status: UiMessages["queue"]) => void;
+const queueListeners = new Set<QueueListener>();
+
+/** Subscribe to rate-limit updates for the status bar ("Kitsu is rate-limiting · 4 lookups queued"). */
+export function onQueue(listener: QueueListener): () => void {
+	queueListeners.add(listener);
+	return () => queueListeners.delete(listener);
+}
+const emitQueue = (status: UiMessages["queue"]) => queueListeners.forEach((l) => l(status));
+
+type InvalidateListener = (keys: string[]) => void;
+const invalidateListeners = new Set<InvalidateListener>();
+
+/** Subscribe to "something changed in the background, refetch these query keys". */
+export function onInvalidate(listener: InvalidateListener): () => void {
+	invalidateListeners.add(listener);
+	return () => invalidateListeners.delete(listener);
+}
+const emitInvalidate = (keys: string[]) => invalidateListeners.forEach((l) => l(keys));
 
 /** True inside the real app; false in the browser preview. */
 export const inApp = typeof window !== "undefined" && "__electrobun" in window;
@@ -26,7 +46,14 @@ type Call = (method: string, params: unknown) => Promise<unknown>;
 function electrobunTransport(): Call {
 	const rpc = Electroview.defineRPC<AppRPC>({
 		maxRequestTime: 5 * 60_000,
-		handlers: { requests: {}, messages: { menu: ({ action }) => emitMenu(action) } },
+		handlers: {
+			requests: {},
+			messages: {
+				menu: ({ action }) => emitMenu(action),
+				queue: (status) => emitQueue(status),
+				invalidate: ({ keys }) => emitInvalidate(keys),
+			},
+		},
 	});
 	new Electrobun.Electroview({ rpc });
 	const request = rpc.request as unknown as Record<string, (params: unknown) => Promise<unknown>>;
@@ -42,8 +69,17 @@ function previewTransport(url: string): Call {
 		ws.onerror = () => reject(new Error(`Preview core isn't running at ${url}. Start it with ./hutch run preview.`));
 	});
 	ws.onmessage = (ev) => {
-		const msg = JSON.parse(String(ev.data)) as { id?: number; result?: unknown; error?: string; menu?: MenuAction };
+		const msg = JSON.parse(String(ev.data)) as {
+			id?: number;
+			result?: unknown;
+			error?: string;
+			menu?: MenuAction;
+			queue?: UiMessages["queue"];
+			invalidate?: UiMessages["invalidate"];
+		};
 		if (msg.menu) return emitMenu(msg.menu);
+		if (msg.queue) return emitQueue(msg.queue);
+		if (msg.invalidate) return emitInvalidate(msg.invalidate.keys);
 		const p = msg.id === undefined ? undefined : pending.get(msg.id);
 		if (!p) return;
 		pending.delete(msg.id!);

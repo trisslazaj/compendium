@@ -78,6 +78,9 @@ export interface EntryCard {
 	rereading: boolean;
 	timesCompleted: number;
 	updatedAt: string;
+	createdAt: string;
+	finishedOn: string | null;
+	totalUnits: number | null;
 }
 
 export interface WorkView {
@@ -395,6 +398,8 @@ export interface CoreApi {
 	revealInFinder(p: { target: "dataFolder" | "backupFolder" }): Promise<Result>;
 	/** Opens a source's "get an API key" page in the default browser. */
 	openKeyPage(p: { sourceId: string }): Promise<Result>;
+	/** Opens the work's page on its source (TVmaze, Kitsu…) in the default browser. Only the stored URL, never one from the UI. */
+	openSourcePage(p: { workId: string }): Promise<Result>;
 
 	// library (M1)
 	getLibraryMeta(p: Record<string, never>): Promise<{ groups: MediumGroup[]; tiers: Tier[] }>;

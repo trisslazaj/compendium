@@ -1,5 +1,6 @@
 // The only hosts the app may contact for source lookups (see docs/SPEC.md, "Security").
-// Every request goes through src/core/net/http.ts, which checks each URL and each redirect hop here.
+// Source requests go through src/core/net/sourceFetch.ts and cover downloads through src/core/net/images.ts;
+// both check the URL and every redirect hop here, together with the hosts each adapter declares.
 // Pasted cover URLs are the one exception: fetchUserImage accepts any https host, on an explicit user action.
 
 export const ALLOWED_HOSTS: readonly string[] = [
@@ -19,10 +20,22 @@ export const ALLOWED_HOSTS: readonly string[] = [
 	"archive.org",
 	"*.archive.org",
 	"ws.audioscrobbler.com",
-	// anime/manga source hosts: added in M2 (spec decision 2)
+	"lastfm.freetls.fastly.net",
+	// anime/manga (spec decision 2: Kitsu) and the keyless show fallback (TVmaze)
+	"kitsu.app",
+	"kitsu.io",
+	"media.kitsu.app",
+	"media.kitsu.io",
+	"api.tvmaze.com",
+	"static.tvmaze.com",
 ];
 
 export function isAllowedHost(host: string, allowed: readonly string[] = ALLOWED_HOSTS): boolean {
 	const h = host.toLowerCase();
 	return allowed.some((a) => (a.startsWith("*.") ? h.endsWith(a.slice(1)) : h === a));
+}
+
+/** True when the URL is https and its host is on the list. */
+export function isAllowedUrl(url: URL, allowed: readonly string[] = ALLOWED_HOSTS): boolean {
+	return url.protocol === "https:" && isAllowedHost(url.hostname, allowed);
 }

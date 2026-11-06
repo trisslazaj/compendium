@@ -1,61 +1,112 @@
+import { useCallback, useMemo, useRef } from "react";
+import { useNavigate } from "@tanstack/react-router";
 import type { EntryCard, Status } from "../../shared/rpc";
+import { api } from "../rpc";
+import { requestWorkFocus, useUiActions } from "../state";
 import { STATUS_LABEL } from "./format";
-import { moveCardFocus, useKeys } from "./keys";
 import { useEntryActions } from "./mutations";
-import { useUi } from "../state";
+
+const STATUS_KEYS: Record<string, Status> = { b: "backlog", s: "in_progress", c: "completed" };
 
 /**
- * Grid keys on the focused card: arrows or h j k l move; = or + is +1 and . is +½;
- * Shift+L toggles ♥; p toggles provisional; b / s / c set backlog / in progress / completed.
+ * Keys on the selected card, for useGridSelection's onKey:
+ * = or + is +1 and . is +½, − is −1; Shift+L toggles ♥; p toggles provisional;
+ * b / s / c set Backlog / In Progress / Completed; r and e open the work page on the rating or note.
+ * Also returns bump(), for the round + on in-progress covers.
  */
-export function useCardKeys(cards: EntryCard[]) {
-	const { toast } = useUi();
+export function useEntryKeys() {
+	const { notify } = useUiActions();
+	const navigate = useNavigate();
+	const last = useRef<EntryCard | null>(null);
 	const actions = useEntryActions({
-		onConfirmRating: () => toast("Finished. Open it to keep or change the rating."),
-		onReachedEnd: () => toast("That's the last known one. Press c to mark it completed."),
+		onConfirmRating: (entry) => {
+			const card = last.current;
+			notify(card ? `Finished ${card.title}. Keep the rating?` : "Finished. Keep the rating?", {
+				action: { label: "Change Rating", run: () => openOn(entry.workId, "rating") },
+			});
+		},
+		onReachedEnd: (entry) => {
+			const card = last.current;
+			notify(card ? `That was the last one of ${card.title}.` : "That was the last one.", {
+				action: { label: "Mark Completed", run: () => actions.update(entry.id, { status: "completed" }) },
+			});
+		},
 	});
+	const live = useRef(actions);
+	live.current = actions;
 
-	useKeys((e) => {
-		const move = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down", h: "left", l: "right", k: "up", j: "down" } as const;
-		const dir = move[e.key as keyof typeof move];
-		if (dir && !e.shiftKey) {
-			e.preventDefault();
-			return moveCardFocus(dir);
-		}
-		const id = (document.activeElement as HTMLElement | null)?.dataset.entryId;
-		const card = id ? cards.find((c) => c.entryId === id) : undefined;
-		if (!card) return;
-		const status = (s: Status) => {
-			actions.update(card.entryId, { status: s });
-			toast(`${card.title}: ${STATUS_LABEL[s]}`);
-		};
-		switch (e.key) {
-			case "=":
-			case "+":
-				actions.bump(card.entryId, 1);
-				break;
-			case ".":
-				actions.bump(card.entryId, 0.5);
-				break;
-			case "L":
-				actions.update(card.entryId, { loved: !card.loved });
-				break;
-			case "p":
-				if (card.rating === null) return toast("Rate it first; provisional only applies to a rating.");
-				actions.update(card.entryId, { provisional: !card.provisional });
-				break;
-			case "b":
-				status("backlog");
-				break;
-			case "s":
-				status("in_progress");
-				break;
-			case "c":
-				status("completed");
-				break;
-			default:
-				return;
-		}
-		e.preventDefault();
-	});
+	const openOn = useCallback(
+		(workId: string, field: "rating" | "note") => {
+			requestWorkFocus(field);
+			void navigate({ to: "/work/$workId", params: { workId } });
+		},
+		[navigate],
+	);
+
+	const bump = useCallback((card: EntryCard, delta: 1 | 0.5 = 1) => {
+		last.current = card;
+		live.current.bump(card.entryId, delta);
+	}, []);
+
+	const stepBack = useCallback(
+		async (card: EntryCard) => {
+			const got = await api.getWork({ workId: card.workId });
+			const p = got?.entry?.progress;
+			if (!p || p.value === null || p.value <= 0) return notify("Nothing to step back from");
+			if (p.value <= 1 && p.season && p.season > 1) return notify("That's the first episode of the season");
+			const value = Math.max(0, Math.round((p.value - 1) * 2) / 2);
+			live.current.update(card.entryId, { progress: value === 0 ? null : { value } });
+		},
+		[notify],
+	);
+
+	const onKey = useCallback(
+		(e: KeyboardEvent, card: EntryCard): boolean => {
+			last.current = card;
+			const a = live.current;
+			const k = e.key;
+			if (k === "=" || k === "+" || e.code === "Equal") {
+				bump(card, 1);
+				return true;
+			}
+			if (k === ".") {
+				bump(card, 0.5);
+				return true;
+			}
+			if (k === "-" || k === "−") {
+				void stepBack(card);
+				return true;
+			}
+			if (k === "L") {
+				a.update(card.entryId, { loved: !card.loved });
+				notify(card.loved ? `Removed ♥ from ${card.title}` : `Loved ${card.title}`);
+				return true;
+			}
+			if (k === "p") {
+				if (card.rating === null) notify("Rate it first. Provisional only applies to a rating.");
+				else {
+					a.update(card.entryId, { provisional: !card.provisional });
+					notify(card.provisional ? "Rating made final" : "Rating marked provisional");
+				}
+				return true;
+			}
+			const status = STATUS_KEYS[k];
+			if (status) {
+				if (card.status === status) notify(`Already in ${STATUS_LABEL[status]}`);
+				else {
+					a.update(card.entryId, { status });
+					notify(`${card.title} → ${STATUS_LABEL[status]}`);
+				}
+				return true;
+			}
+			if (k === "r" || k === "e") {
+				openOn(card.workId, k === "r" ? "rating" : "note");
+				return true;
+			}
+			return false;
+		},
+		[bump, stepBack, notify, openOn],
+	);
+
+	return useMemo(() => ({ onKey, bump }), [onKey, bump]);
 }

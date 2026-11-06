@@ -1,19 +1,257 @@
-// STUB: replaced by the real IGDB adapter. See ./types.ts for the contract.
-import type { SourceAdapter, SourceContext } from "./types";
+// IGDB: games. Auth is a Twitch app (client ID + secret) exchanged for an app access token that lasts
+// about 60 days. Queries are Apicalypse bodies POSTed to api.igdb.com. See docs/SPEC.md, "IGDB: games".
+import type { Creator } from "../../shared/rpc";
+import {
+	hit,
+	plainText,
+	SourceError,
+	type CacheKind,
+	type CallOpts,
+	type CatalogHit,
+	type SourceAdapter,
+	type SourceContext,
+	type SourceDetails,
+} from "./types";
 
-export function createIgdb(_ctx: SourceContext): SourceAdapter {
+const TOKEN_URL = "https://id.twitch.tv/oauth2/token";
+const API = "https://api.igdb.com/v4";
+const IMG = "https://images.igdb.com/igdb/image/upload";
+const DAY_MS = 24 * 60 * 60 * 1000;
+const PAGE = 30;
+
+/** game_type ids: main game, remake, remaster, expanded game, port. DLC, bundles, mods and episodes are left out. */
+const GAME_TYPES = "(0,8,9,10,11)";
+const TYPE_LABEL: Record<number, string> = { 8: "Remake", 9: "Remaster", 10: "Expanded", 11: "Port" };
+
+const HIT_FIELDS =
+	"name, first_release_date, cover.image_id, game_type, platforms.abbreviation, platforms.name, " +
+	"involved_companies.company.name, involved_companies.developer, involved_companies.publisher";
+const DETAIL_FIELDS = `${HIT_FIELDS}, genres.name, themes.name, summary, url, total_rating_count, alternative_names.name`;
+
+interface IgdbGame {
+	id: number;
+	name?: string;
+	first_release_date?: number; // unix seconds
+	cover?: { image_id?: string };
+	game_type?: number;
+	platforms?: { abbreviation?: string; name?: string }[];
+	involved_companies?: { company?: { name?: string }; developer?: boolean; publisher?: boolean }[];
+	genres?: { name: string }[];
+	themes?: { name: string }[];
+	summary?: string;
+	url?: string;
+	alternative_names?: { name: string }[];
+}
+
+/** Strips characters that would break out of an Apicalypse string. */
+const quote = (s: string) => `"${s.replace(/["\\]/g, " ").trim()}"`;
+
+const cover = (id: string | undefined, size: "t_cover_big_2x" | "t_cover_small_2x") => (id ? `${IMG}/${size}/${id}.jpg` : null);
+
+const isoDate = (unix: number | undefined) => (unix ? new Date(unix * 1000).toISOString().slice(0, 10) : null);
+
+function creators(g: IgdbGame): Creator[] {
+	const out: Creator[] = [];
+	const add = (role: string, pick: (c: NonNullable<IgdbGame["involved_companies"]>[number]) => boolean | undefined) => {
+		for (const c of g.involved_companies ?? []) {
+			const name = c.company?.name;
+			if (name && pick(c) && !out.some((o) => o.name === name && o.role === role)) out.push({ name, role });
+		}
+	};
+	add("Developer", (c) => c.developer);
+	add("Publisher", (c) => c.publisher);
+	return out;
+}
+
+const platformNames = (g: IgdbGame) => (g.platforms ?? []).map((p) => p.abbreviation || p.name).filter((p): p is string => !!p);
+
+function toHit(g: IgdbGame): CatalogHit {
+	const date = isoDate(g.first_release_date);
+	const year = date ? Number(date.slice(0, 4)) : null;
+	const platforms = platformNames(g).slice(0, 3).join(", ");
+	return hit({
+		source: "igdb",
+		sourceId: String(g.id),
+		kind: "game",
+		title: g.name ?? "",
+		year,
+		coverUrl: cover(g.cover?.image_id, "t_cover_big_2x"),
+		thumbUrl: cover(g.cover?.image_id, "t_cover_small_2x"),
+		creators: creators(g),
+		subtitle: [TYPE_LABEL[g.game_type ?? 0], year, platforms].filter(Boolean).join(" · ") || null,
+	});
+}
+
+function toDetails(g: IgdbGame, now: number): SourceDetails {
+	const releaseDate = isoDate(g.first_release_date);
+	const platforms = platformNames(g);
+	return {
+		...toHit(g),
+		altTitles: [...new Set((g.alternative_names ?? []).map((a) => a.name))].filter((n) => n !== g.name).slice(0, 5),
+		synopsis: plainText(g.summary),
+		genres: (g.genres ?? []).map((x) => x.name),
+		tags: (g.themes ?? []).map((x) => x.name),
+		releaseDate,
+		releaseStatus: g.first_release_date ? (g.first_release_date * 1000 > now ? "upcoming" : "finished") : null,
+		totalUnits: null,
+		unit: "none",
+		seasonEpisodes: null,
+		country: null,
+		coverColor: null,
+		sourceUrl: g.url ?? null,
+		details: platforms.length ? { platforms } : {},
+		externalIds: [],
+		related: [],
+	};
+}
+
+export interface IgdbOptions {
+	/** Injected in tests. */
+	now?: () => number;
+}
+
+export function createIgdb(ctx: SourceContext, opts: IgdbOptions = {}): SourceAdapter {
+	const now = opts.now ?? Date.now;
+	let token: { value: string; expiresAt: number } | null = null;
+	let exchanging: Promise<{ value: string; expiresAt: number }> | null = null;
+	let genreMap: Promise<{ id: number; name: string }[]> | null = null;
+
+	async function credentials() {
+		const [id, secret] = await Promise.all([ctx.secret("igdb_client_id"), ctx.secret("igdb_client_secret")]);
+		if (!id || !secret) throw new SourceError("igdb", "auth", "Add your Twitch client ID and secret in Settings.");
+		return { id: id.trim(), secret: secret.trim() };
+	}
+
+	const fresh = (t: { expiresAt: number } | null) => !!t && t.expiresAt - now() > DAY_MS;
+
+	/** A token with more than a day left: from memory, then the Keychain, then a new exchange. */
+	async function accessToken(force: boolean) {
+		if (!force && fresh(token)) return token!.value;
+		if (!force && !token) {
+			const stored = parseStored(await ctx.secret("igdb_access_token"));
+			if (fresh(stored)) {
+				token = stored;
+				return stored!.value;
+			}
+		}
+		// Concurrent callers share one exchange.
+		exchanging ??= exchange().finally(() => (exchanging = null));
+		token = await exchanging;
+		return token.value;
+	}
+
+	async function exchange() {
+		const { id, secret } = await credentials();
+		const qs = new URLSearchParams({ client_id: id, client_secret: secret, grant_type: "client_credentials" });
+		let res: { access_token?: string; expires_in?: number };
+		try {
+			res = await ctx.http.json({ source: "igdb", url: `${TOKEN_URL}?${qs}`, method: "POST", cache: "none", priority: "interactive" });
+		} catch (e) {
+			if (e instanceof SourceError && (e.kind === "auth" || e.kind === "bad_response" || e.kind === "notfound")) {
+				throw new SourceError("igdb", "auth", "Twitch didn't accept the client ID and secret.");
+			}
+			throw e;
+		}
+		if (!res?.access_token) throw new SourceError("igdb", "auth", "Twitch didn't return an access token.");
+		const t = { value: res.access_token, expiresAt: now() + (res.expires_in ?? 0) * 1000 };
+		await ctx.setSecret?.("igdb_access_token", `${t.value}|${t.expiresAt}`);
+		return t;
+	}
+
+	async function query<T>(endpoint: string, body: string, cache: CacheKind, o?: CallOpts): Promise<T> {
+		const { id } = await credentials();
+		const send = async (force: boolean) =>
+			ctx.http.json<T>({
+				source: "igdb",
+				url: `${API}/${endpoint}`,
+				method: "POST",
+				headers: { "Client-ID": id, Authorization: `Bearer ${await accessToken(force)}`, Accept: "application/json", "Content-Type": "text/plain" },
+				body,
+				cache,
+				signal: o?.signal,
+				priority: o?.priority,
+			});
+		try {
+			return await send(false);
+		} catch (e) {
+			// The token may have been revoked or belong to an old client ID: get a new one and try once more.
+			if (!(e instanceof SourceError && e.kind === "auth")) throw e;
+			token = null;
+			return send(true);
+		}
+	}
+
+	function genres() {
+		genreMap ??= query<{ id: number; name: string }[]>("genres", "fields name; sort name asc; limit 100;", "details");
+		genreMap.catch(() => (genreMap = null));
+		return genreMap;
+	}
+
 	return {
 		id: "igdb",
 		name: "IGDB",
 		kinds: ["game"],
-		keys: ["igdb_client_id","igdb_client_secret"],
-		hosts: [],
-		limits: { perSecond: 1, burst: 1 },
-		async search() {
-			return [];
+		keys: ["igdb_client_id", "igdb_client_secret"],
+		hosts: ["id.twitch.tv", "api.igdb.com", "images.igdb.com"],
+		limits: { perSecond: 4, burst: 4, concurrency: 8 },
+		browseSorts: ["popular", "top_rated", "new"],
+
+		async search(q, _kinds, o) {
+			const text = q.replace(/["\\]/g, " ").trim();
+			if (!text) return [];
+			const limit = Math.min(o?.limit ?? 10, 50);
+			const body = `search ${quote(text)}; fields ${HIT_FIELDS}; where game_type = ${GAME_TYPES}; limit ${limit};`;
+			return (await query<IgdbGame[]>("games", body, "search", o)).map(toHit);
 		},
-		async details() {
-			throw new Error("IGDB adapter not implemented yet");
+
+		async details(sourceId, _kind, o) {
+			if (!/^\d+$/.test(sourceId)) throw new SourceError("igdb", "notfound", `Not an IGDB id: ${sourceId}`);
+			const [g] = await query<IgdbGame[]>("games", `fields ${DETAIL_FIELDS}; where id = ${sourceId}; limit 1;`, "details", o);
+			if (!g) throw new SourceError("igdb", "notfound", "IGDB doesn't have that game.");
+			return toDetails(g, now());
+		},
+
+		async browse(q, o) {
+			const where = [`game_type = ${GAME_TYPES}`];
+			let sort = "total_rating_count desc";
+			const nowSec = Math.floor(now() / 1000);
+			if (q.sort === "new") {
+				// The last 90 days, released ones only: upcoming games aren't "new" yet.
+				where.push(`first_release_date > ${nowSec - 90 * 86400}`, `first_release_date <= ${nowSec}`);
+				sort = "hypes desc";
+			} else {
+				where.push("total_rating_count > 50");
+				if (q.sort === "top_rated") sort = "total_rating desc";
+			}
+			if (q.genre) {
+				const g = (await genres()).find((x) => x.name.toLowerCase() === q.genre!.toLowerCase());
+				if (!g) return { hits: [], hasMore: false };
+				where.push(`genres = (${g.id})`);
+			}
+			if (q.yearFrom) where.push(`first_release_date >= ${Date.UTC(q.yearFrom, 0, 1) / 1000}`);
+			if (q.yearTo) where.push(`first_release_date < ${Date.UTC(q.yearTo + 1, 0, 1) / 1000}`);
+			const offset = (Math.max(1, q.page) - 1) * PAGE;
+			const body = `fields ${HIT_FIELDS}; where ${where.join(" & ")}; sort ${sort}; limit ${PAGE}; offset ${offset};`;
+			const games = await query<IgdbGame[]>("games", body, "browse", o);
+			return { hits: games.map(toHit), hasMore: games.length === PAGE };
+		},
+
+		async genres() {
+			return (await genres()).map((g) => g.name);
+		},
+
+		async test() {
+			await accessToken(true);
+			await query("games", "fields name; limit 1;", "none");
 		},
 	};
+}
+
+/** The Keychain keeps "token|expiresAtMs". */
+function parseStored(raw: string | null): { value: string; expiresAt: number } | null {
+	if (!raw) return null;
+	const i = raw.lastIndexOf("|");
+	if (i <= 0) return null;
+	const expiresAt = Number(raw.slice(i + 1));
+	return Number.isFinite(expiresAt) ? { value: raw.slice(0, i), expiresAt } : null;
 }

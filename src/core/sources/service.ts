@@ -1,12 +1,23 @@
-// STUB: the sources service (search fan-out, image cache, previews, adding from hits, browse).
-// Implemented by the sources-infra work. The signatures here are the contract app.ts relies on.
-import type { CoreApi } from "../../shared/rpc";
-import type { Db } from "../db/database";
-import type { Clock } from "../db/time";
+// The sources service: search fan-out, the image cache, previews, adding from hits, rematching and
+// browse. Everything the UI asks of a source comes through here; adapters never see the database.
+import { z } from "zod";
+import type { BrowseOptions, BrowseSort, CatalogHit, CoreApi, Kind, SearchPlanItem, WorkView } from "../../shared/rpc";
+import { setCover } from "../covers";
+import { transaction, type Db } from "../db/database";
+import { nowIso, type Clock } from "../db/time";
+import * as entries from "../entries";
+import { KINDS, Kind as KindZ, Status as StatusZ } from "../kinds";
+import { listLibrary } from "../library";
+import { isAllowedUrl } from "../net/allowlist";
 import type { FetchFn } from "../net/http";
+import { createImageCache } from "../net/images";
+import { pruneApiCache } from "../net/sourceFetch";
 import type { SecretStore } from "../secrets";
-import type { Kind } from "../../shared/rpc";
-import type { CatalogHit } from "./types";
+import { getSetting } from "../settings";
+import { getWorkRow } from "../works";
+import { createSourceRegistry, SEARCH_ORDER, type AdapterFactory, type QueueStatus } from "./registry";
+import { cleanDetails, findWorkBySource, upsertWorkFromDetails } from "./store";
+import { SourceError, type SourceAdapter, type SourceDetails } from "./types";
 
 export interface SourceServiceDeps {
 	db: Db;
@@ -16,7 +27,11 @@ export interface SourceServiceDeps {
 	/** Injected in tests; defaults to global fetch. */
 	fetch?: FetchFn;
 	/** Called when a source's queue backs up or recovers, for the status bar ("Kitsu is rate-limiting, 4 lookups queued"). */
-	onQueue?: (status: { source: string; name: string; queued: number; throttled: boolean }) => void;
+	onQueue?: (status: QueueStatus) => void;
+	/** Tests: replace the 9 real adapters. */
+	factories?: AdapterFactory[];
+	/** Tests: so throttle retries don't really wait. */
+	sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }
 
 type Api = Pick<
@@ -41,23 +56,465 @@ export interface SourceService extends Api {
 	upsertWorkFromHit(ref: { source: CatalogHit["source"]; sourceId: string; kind: Kind }): Promise<string>;
 }
 
-export function createSourceService(_deps: SourceServiceDeps): SourceService {
-	const notYet = async (): Promise<never> => {
-		throw new Error("Sources aren't implemented yet.");
+const SEARCH_LIMIT = 8;
+const BROWSE_PAGE_SIZE = 30;
+/** Stop assembling a browse page after this many source pages, even if it's short. */
+const MAX_BROWSE_PAGES = 6;
+const ALL_SORTS: BrowseSort[] = ["trending", "popular", "top_rated", "new"];
+const HOUR = 3600_000;
+
+const HitRefZ = z.object({ source: z.string().min(1).max(40), sourceId: z.string().min(1).max(300), kind: KindZ });
+const AddZ = HitRefZ.extend({ status: StatusZ, rating: z.number().int().min(2).max(10).nullable().optional() });
+
+/** Short, plain words for the UI. Raw server details stay out of it. */
+export function sourceMessage(e: unknown, name: string): string {
+	if (e instanceof SourceError) {
+		switch (e.kind) {
+			case "cancelled":
+				return "Cancelled.";
+			case "throttled":
+				return `${name} is rate-limiting. Try again in a moment.`;
+			case "auth":
+				return `${name} rejected the API key. Check it in Settings.`;
+			case "notfound":
+				return `${name} doesn't have that title.`;
+			case "network":
+				return `Couldn't reach ${name}. Check your connection.`;
+			case "not_allowed":
+				return `${name} tried to reach a server Compendium doesn't trust.`;
+			case "bad_response":
+				return `${name} sent something unexpected.`;
+		}
+	}
+	if (e instanceof Error && e.name === "AbortError") return "Cancelled.";
+	if (e instanceof z.ZodError) return e.issues.map((i) => i.message).join("; ");
+	if (e instanceof entries.EntryError) return e.message;
+	return e instanceof Error && e.message ? `${name}: ${e.message}` : `${name} didn't answer.`;
+}
+
+export function createSourceService(deps: SourceServiceDeps): SourceService {
+	const { db, clock } = deps;
+	const registry = createSourceRegistry({
+		db,
+		secrets: deps.secrets,
+		fetch: deps.fetch,
+		clock,
+		factories: deps.factories,
+		sleep: deps.sleep,
+		onQueue: deps.onQueue,
+	});
+	const images = createImageCache({ db, dataDir: deps.dataDir, hosts: () => registry.hosts(), fetch: deps.fetch, clock });
+	const entryCtx = { db, clock, origin: "app" as const };
+	const coverCtx = { db, dataDir: deps.dataDir, clock, fetch: deps.fetch };
+	const requests = new Map<string, Set<AbortController>>();
+	const genreCache = new Map<string, string[]>();
+
+	// Housekeeping: stale API answers and the image cache's size cap, now and every hour.
+	const housekeeping = () => {
+		try {
+			pruneApiCache(db, clock);
+			images.evict();
+		} catch {
+			// the database may already be closed (tests, quitting)
+		}
 	};
+	housekeeping();
+	const timer = setInterval(housekeeping, HOUR);
+	(timer as { unref?: () => void }).unref?.();
+
+	// --- helpers -------------------------------------------------------------------
+
+	function track(requestId: string) {
+		const ctrl = new AbortController();
+		let set = requests.get(requestId);
+		if (!set) requests.set(requestId, (set = new Set()));
+		set.add(ctrl);
+		return {
+			signal: ctrl.signal,
+			done() {
+				const s = requests.get(requestId);
+				s?.delete(ctrl);
+				if (s && s.size === 0) requests.delete(requestId);
+			},
+		};
+	}
+
+	type LibraryMatch = { workId: string; entryId: string | null };
+
+	/** Fills hit.inLibrary: the same source id, any known external id, then title + year + kind. */
+	function markInLibrary(hits: CatalogHit[]): CatalogHit[] {
+		const bySource = db.query(
+			"SELECT w.id AS workId, e.id AS entryId FROM works w LEFT JOIN entries e ON e.work_id = w.id WHERE w.source = ? AND w.source_id = ?",
+		);
+		const byIds = db.query(
+			"SELECT wi.work_id AS workId, e.id AS entryId FROM work_ids wi LEFT JOIN entries e ON e.work_id = wi.work_id WHERE wi.source = ? AND wi.source_id = ?",
+		);
+		const byTitle = db.query(
+			`SELECT w.id AS workId, e.id AS entryId FROM works w JOIN entries e ON e.work_id = w.id
+			 WHERE w.kind = ? AND w.year = ? AND lower(w.title) = lower(?) LIMIT 1`,
+		);
+		return hits.map((h) => {
+			const match =
+				(bySource.get(h.source, h.sourceId) as LibraryMatch | null) ??
+				(byIds.get(h.source, h.sourceId) as LibraryMatch | null) ??
+				(h.year !== null ? (byTitle.get(h.kind, h.year, h.title.trim()) as LibraryMatch | null) : null);
+			return { ...h, inLibrary: match ? { workId: match.workId, entryId: match.entryId ?? null } : null };
+		});
+	}
+
+	function adapterFor(source: string): SourceAdapter {
+		const a = registry.get(source);
+		if (!a) throw new Error(`Unknown source "${source}".`);
+		return a;
+	}
+
+	/** Details for a hit, with ids normalised so the hit's own id is always recorded. */
+	async function fetchDetails(adapter: SourceAdapter, ref: { sourceId: string; kind: Kind }, priority: "interactive" | "background") {
+		const d = await adapter.details(ref.sourceId, ref.kind, { priority });
+		const details: SourceDetails = { ...d, source: d.source ?? adapter.id, sourceId: d.sourceId ? String(d.sourceId) : ref.sourceId };
+		// Some sources resolve a hit to another id on details (a MusicBrainz release to its release group).
+		if (details.sourceId !== ref.sourceId) details.externalIds = [...(details.externalIds ?? []), { source: adapter.id, id: ref.sourceId }];
+		return details;
+	}
+
+	/** Stores a cover from the image cache, or downloads it from an allowed host. Never fails the caller. */
+	async function storeCover(workId: string, coverUrl: string | null) {
+		if (!coverUrl) return;
+		const cached = await images.cacheImageFile(coverUrl);
+		if (cached) {
+			try {
+				await setCover(coverCtx, workId, { path: cached.path });
+				return;
+			} catch {
+				// fall through to a direct download
+			}
+		}
+		let url: URL;
+		try {
+			url = new URL(coverUrl);
+		} catch {
+			return;
+		}
+		if (!isAllowedUrl(url, registry.hosts())) return;
+		try {
+			await setCover(coverCtx, workId, { url: coverUrl });
+		} catch {
+			// The work stays; its page offers a cover picker.
+		}
+	}
+
+	/** Inserts the entry, or updates the status of the one already there. Never a duplicate. */
+	function addOrUpdateEntry(workId: string, status: z.infer<typeof StatusZ>, rating: number | null | undefined): string {
+		return transaction(db, () => {
+			const existing = entries.getEntryForWork(db, workId);
+			if (!existing) return entries.insertEntry(entryCtx, workId, { status, rating: rating ?? null });
+			const patch: Parameters<typeof entries.updateEntry>[2] = { status };
+			if (rating !== undefined && rating !== null) patch.rating = rating;
+			entries.updateEntry(entryCtx, existing.id, patch);
+			return existing.id;
+		});
+	}
+
+	type BrowsePlan = { adapter: SourceAdapter | null; kinds: Kind[]; missing: SourceAdapter[] };
+
+	async function planBrowse(group: string): Promise<BrowsePlan> {
+		const groups = getSetting(db, "medium_groups");
+		const g = groups.find((x) => x.id === group);
+		let candidates = registry.browseCandidates(group);
+		if (candidates.length === 0 && g) {
+			// A group you made yourself: try the sources that search its kinds.
+			const ids = [...new Set(g.kinds.flatMap((k) => SEARCH_ORDER[k] ?? []))];
+			candidates = ids.map((id) => registry.get(id)).filter((a): a is SourceAdapter => !!a);
+		}
+		candidates = candidates.filter((a) => typeof a.browse === "function");
+		const enabled = await Promise.all(candidates.map((a) => registry.isEnabled(a.id)));
+		const adapter = candidates.find((_, i) => enabled[i]) ?? null;
+		const missing = candidates.filter((a, i) => !enabled[i] && a.keys.length > 0);
+		const groupKinds = g?.kinds ?? [];
+		const kinds = adapter ? groupKinds.filter((k) => adapter.kinds.includes(k)) : groupKinds;
+		return { adapter, kinds: kinds.length ? kinds : (adapter?.kinds ?? groupKinds), missing };
+	}
+
+	async function genresFor(adapter: SourceAdapter, kinds: Kind[]): Promise<string[]> {
+		if (!adapter.genres) return [];
+		const key = `${adapter.id}:${kinds.join(",")}`;
+		const hit = genreCache.get(key);
+		if (hit) return hit;
+		try {
+			const list = await adapter.genres(kinds);
+			genreCache.set(key, list);
+			return list;
+		} catch {
+			return []; // try again next time
+		}
+	}
+
+	const missingKeyMessage = (missing: SourceAdapter[]) =>
+		missing.length
+			? `Add a ${missing.map((a) => a.name).join(" or ")} key in Settings to browse this.`
+			: "Nothing can browse this yet.";
+
+	// --- the service -----------------------------------------------------------------
+
 	return {
-		searchPlan: async () => [],
-		searchLibrary: async () => [],
-		searchSource: async () => ({ hits: [], error: "Sources aren't implemented yet." }),
-		cancel: async () => ({ ok: true }),
-		cacheImage: async () => ({ src: null }),
-		previewHit: async () => ({ error: "Sources aren't implemented yet." }),
-		addFromHit: async () => ({ ok: false, error: "Sources aren't implemented yet." }),
-		rematchWork: async () => ({ ok: false, error: "Sources aren't implemented yet." }),
-		browseOptions: async ({ group }) => ({ group, sources: [], sorts: [], genres: [], missingKeys: [], note: null }),
-		browse: async () => ({ hits: [], cursor: null, error: "Browse isn't implemented yet." }),
-		testSource: async () => ({ ok: false, error: "Not implemented yet." }),
-		searchForImport: async () => [],
-		upsertWorkFromHit: notYet,
+		async searchPlan(p) {
+			const scope = p.scope === "all" ? [...KINDS] : (p.scope ?? []).filter((k) => (KINDS as readonly string[]).includes(k));
+			const plan = new Map<string, SearchPlanItem>();
+			for (const kind of scope) {
+				const primary = (await registry.searchChain(kind))[0];
+				if (!primary) continue;
+				const item = plan.get(primary.id) ?? { source: primary.id, name: primary.name, kinds: [] };
+				item.kinds.push(kind);
+				plan.set(primary.id, item);
+			}
+			return [...plan.values()];
+		},
+
+		async searchLibrary(p) {
+			const q = String(p.q ?? "").trim().slice(0, 200);
+			if (!q) return [];
+			return listLibrary(db, { status: "all", q, sort: "updated" }).cards.slice(0, SEARCH_LIMIT);
+		},
+
+		async searchSource(p) {
+			const adapter = registry.get(p.source);
+			if (!adapter) return { hits: [], error: "Unknown source." };
+			const q = String(p.q ?? "").trim();
+			if (!q) return { hits: [], error: null };
+			if (!(await registry.isEnabled(adapter.id))) return { hits: [], error: `${adapter.name} needs an API key. Add it in Settings.` };
+			const wanted = (p.kinds ?? []).filter((k) => adapter.kinds.includes(k));
+			const kinds = wanted.length ? wanted : adapter.kinds;
+			const t = track(String(p.requestId));
+			try {
+				const hits = await adapter.search(q, kinds, { signal: t.signal, priority: "interactive", limit: SEARCH_LIMIT });
+				return { hits: markInLibrary(hits.slice(0, SEARCH_LIMIT)), error: null };
+			} catch (e) {
+				// A cancelled search is superseded by a newer one: nothing to report.
+				if (t.signal.aborted) return { hits: [], error: null };
+				return { hits: [], error: sourceMessage(e, adapter.name) };
+			} finally {
+				t.done();
+			}
+		},
+
+		async cancel(p) {
+			const set = requests.get(String(p.requestId));
+			if (set) {
+				for (const c of set) c.abort();
+				requests.delete(String(p.requestId));
+			}
+			return { ok: true };
+		},
+
+		async cacheImage(p) {
+			return { src: await images.cacheImage(String(p.url ?? "")) };
+		},
+
+		async previewHit(p) {
+			const parsed = HitRefZ.safeParse(p);
+			if (!parsed.success) return { error: "That isn't a title Compendium can look up." };
+			const ref = parsed.data;
+			const adapter = registry.get(ref.source);
+			if (!adapter) return { error: "Unknown source." };
+			try {
+				const d = await fetchDetails(adapter, ref, "interactive");
+				const c = cleanDetails(d);
+				const [full, thumb] = await Promise.all([images.cacheImage(c.coverUrl ?? ""), images.cacheImage(d.thumbUrl ?? c.coverUrl ?? "")]);
+				const now = nowIso(clock);
+				const work: WorkView = {
+					id: `${adapter.id}:${d.sourceId}`,
+					kind: c.kind,
+					title: c.title,
+					altTitles: c.altTitles,
+					year: c.year,
+					releaseDate: c.releaseDate,
+					releaseStatus: c.releaseStatus,
+					creators: c.creators,
+					genres: c.genres,
+					tags: c.tags,
+					synopsis: c.synopsis,
+					country: c.country,
+					totalUnits: c.totalUnits,
+					unit: c.unit,
+					seasonEpisodes: c.seasonEpisodes,
+					details: c.details,
+					cover: { thumb: thumb ?? full, full: full ?? thumb },
+					coverColor: c.coverColor,
+					source: adapter.id,
+					sourceUrl: c.sourceUrl,
+					editable: false,
+					createdAt: now,
+					updatedAt: now,
+				};
+				const workId = findWorkBySource(db, ref.source, ref.sourceId) ?? findWorkBySource(db, adapter.id, d.sourceId);
+				return { work, inLibrary: workId ? { workId } : null };
+			} catch (e) {
+				return { error: sourceMessage(e, adapter.name) };
+			}
+		},
+
+		async addFromHit(p) {
+			const parsed = AddZ.safeParse(p);
+			if (!parsed.success) return { ok: false, error: parsed.error.issues.map((i) => i.message).join("; ") };
+			const { status, rating, ...ref } = parsed.data;
+			const adapter = registry.get(ref.source);
+			if (!adapter) return { ok: false, error: "Unknown source." };
+			let workId = findWorkBySource(db, ref.source, ref.sourceId);
+			try {
+				if (!workId) {
+					const d = await fetchDetails(adapter, ref, "interactive");
+					workId = transaction(db, () => upsertWorkFromDetails(db, d, clock));
+					await storeCover(workId, cleanDetails(d).coverUrl);
+				} else {
+					// Already stored (an earlier add, or an import): fill in a missing cover, keep the rest.
+					const row = getWorkRow(db, workId);
+					if (row && !row.cover_file && row.cover_url) await storeCover(workId, row.cover_url);
+				}
+				const entryId = addOrUpdateEntry(workId, status, rating);
+				return { ok: true, workId, entryId };
+			} catch (e) {
+				return { ok: false, error: sourceMessage(e, adapter.name) };
+			}
+		},
+
+		async rematchWork(p) {
+			const parsed = HitRefZ.extend({ workId: z.string().min(1) }).safeParse(p);
+			if (!parsed.success) return { ok: false, error: "That isn't a title Compendium can look up." };
+			const { workId, ...ref } = parsed.data;
+			const work = getWorkRow(db, workId);
+			if (!work) return { ok: false, error: "That work no longer exists." };
+			const adapter = registry.get(ref.source);
+			if (!adapter) return { ok: false, error: "Unknown source." };
+			const taken = "Another work in your library is already linked to that title.";
+			const other = findWorkBySource(db, ref.source, ref.sourceId);
+			if (other && other !== workId) return { ok: false, error: taken };
+			try {
+				const d = await fetchDetails(adapter, ref, "interactive");
+				const clash = db.query("SELECT id FROM works WHERE source = ? AND source_id = ? AND id != ?").get(d.source, d.sourceId, workId);
+				if (clash) return { ok: false, error: taken };
+				transaction(db, () => upsertWorkFromDetails(db, d, clock, { workId }));
+				await storeCover(workId, cleanDetails(d).coverUrl);
+				return { ok: true };
+			} catch (e) {
+				return { ok: false, error: sourceMessage(e, adapter.name) };
+			}
+		},
+
+		async browseOptions(p): Promise<BrowseOptions> {
+			const group = String(p.group ?? "");
+			const plan = await planBrowse(group);
+			const a = plan.adapter;
+			let note: string | null = null;
+			if (!a) note = missingKeyMessage(plan.missing);
+			else if (group === "novels") note = "Light novels only. Web novels can't be browsed.";
+			else if (group === "music") note = "Pick a tag, like hip-hop or jazz.";
+			return {
+				group,
+				sources: a ? [{ id: a.id, name: a.name }] : [],
+				sorts: a ? (a.browseSorts ?? ALL_SORTS) : [],
+				genres: a ? await genresFor(a, plan.kinds) : [],
+				missingKeys: plan.missing.map((m) => ({ id: m.id, name: m.name })),
+				note,
+			};
+		},
+
+		async browse(p) {
+			const plan = await planBrowse(String(p.group ?? ""));
+			const adapter = plan.adapter;
+			if (!adapter?.browse) return { hits: [], cursor: null, error: missingKeyMessage(plan.missing) };
+			const sorts = adapter.browseSorts ?? ALL_SORTS;
+			const sort = sorts.includes(p.sort) ? p.sort : sorts[0]!;
+			// The cursor is "<source>:<next source page>"; a cursor from another source starts over.
+			const m = /^([a-z]+):(\d+)$/.exec(p.cursor ?? "");
+			let page = m && m[1] === adapter.id ? Math.max(1, Number(m[2])) : 1;
+			const t = track(String(p.requestId));
+			const seen = new Set<string>();
+			const hits: CatalogHit[] = [];
+			let more = true;
+			try {
+				for (let n = 0; n < MAX_BROWSE_PAGES && hits.length < BROWSE_PAGE_SIZE && more; n++) {
+					const r = await adapter.browse(
+						{ kinds: plan.kinds, sort, genre: p.genre ?? null, yearFrom: p.yearFrom ?? null, yearTo: p.yearTo ?? null, tag: p.tag ?? null, page },
+						{ signal: t.signal, priority: "interactive" },
+					);
+					for (const h of r.hits) {
+						const key = `${h.source}:${h.sourceId}`;
+						if (seen.has(key)) continue;
+						seen.add(key);
+						hits.push(h);
+					}
+					more = r.hasMore && r.hits.length > 0;
+					page++;
+				}
+				return { hits: markInLibrary(hits), cursor: more ? `${adapter.id}:${page}` : null, error: null };
+			} catch (e) {
+				if (t.signal.aborted) return { hits: [], cursor: null, error: null };
+				// Keep what arrived; "More" retries the page that failed.
+				if (hits.length) return { hits: markInLibrary(hits), cursor: `${adapter.id}:${page}`, error: null };
+				return { hits: [], cursor: null, error: sourceMessage(e, adapter.name) };
+			} finally {
+				t.done();
+			}
+		},
+
+		async testSource(p) {
+			const adapter = registry.get(String(p.sourceId ?? ""));
+			if (!adapter) return { ok: false, error: "Unknown source." };
+			if (!(await registry.isEnabled(adapter.id))) return { ok: false, error: "Add the key first." };
+			try {
+				if (adapter.test) await adapter.test();
+				else await adapter.search("star", adapter.kinds.slice(0, 1), { priority: "interactive", limit: 1 });
+				return { ok: true };
+			} catch (e) {
+				return { ok: false, error: sourceMessage(e, adapter.name) };
+			}
+		},
+
+		async searchForImport(q, kinds, year) {
+			const query = q.trim();
+			if (!query) return [];
+			// Kinds that share a source chain are searched together.
+			const chains = new Map<string, { chain: SourceAdapter[]; kinds: Kind[] }>();
+			for (const kind of kinds) {
+				const chain = await registry.searchChain(kind);
+				if (!chain.length) continue;
+				const key = chain.map((a) => a.id).join(",");
+				const entry = chains.get(key) ?? { chain, kinds: [] };
+				entry.kinds.push(kind);
+				chains.set(key, entry);
+			}
+			const results = await Promise.all(
+				[...chains.values()].map(async ({ chain, kinds: ks }) => {
+					for (const a of chain) {
+						const wanted = ks.filter((k) => a.kinds.includes(k));
+						try {
+							const hits = await a.search(query, wanted.length ? wanted : ks, { priority: "background", limit: SEARCH_LIMIT });
+							if (hits.length) return hits.slice(0, SEARCH_LIMIT);
+						} catch {
+							// try the fallback
+						}
+					}
+					return [] as CatalogHit[];
+				}),
+			);
+			let hits = results.flat();
+			if (year) {
+				// Same-year hits first; the importer scores the rest.
+				const close = (h: CatalogHit) => (h.year === year ? 0 : 1);
+				hits = hits.map((h, i) => ({ h, i })).sort((a, b) => close(a.h) - close(b.h) || a.i - b.i).map((x) => x.h);
+			}
+			return markInLibrary(hits);
+		},
+
+		async upsertWorkFromHit(ref) {
+			const r = HitRefZ.parse(ref);
+			const existing = findWorkBySource(db, r.source, r.sourceId);
+			if (existing) return existing;
+			const adapter = adapterFor(r.source);
+			const d = await fetchDetails(adapter, r, "background");
+			const workId = transaction(db, () => upsertWorkFromDetails(db, d, clock));
+			await storeCover(workId, cleanDetails(d).coverUrl);
+			return workId;
+		},
 	};
 }

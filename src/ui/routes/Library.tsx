@@ -1,57 +1,106 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
 import type { EntryCard, Kind, LibraryQuery, Sort, Status } from "../../shared/rpc";
 import { api } from "../rpc";
-import { useUi } from "../state";
+import { useUiActions } from "../state";
 import { CoverCard } from "../components/CoverCard";
 import { Cover } from "../components/Cover";
-import { useCardKeys } from "../lib/cardKeys";
+import { PageChrome, PopButton, type PopOption } from "../components/Shell";
+import { useEntryKeys } from "../lib/cardKeys";
 import { useKeys } from "../lib/keys";
-import { KIND_LABEL, relativeDay, STATUS_LABEL, STATUS_ORDER, stars } from "../lib/format";
+import { contentEl, useReflow } from "../lib/motion";
+import { useGridSelection, useOpenWork, type GridSelection } from "../lib/selection";
+import { KIND_LABEL, plural, relDay, STATUS_LABEL, STATUS_ORDER, stars } from "../lib/format";
 
-const SORTS: { id: Sort; label: string }[] = [
-	{ id: "updated", label: "Recently updated" },
-	{ id: "title", label: "Title" },
-	{ id: "rating", label: "Rating" },
-	{ id: "year", label: "Year" },
-	{ id: "added", label: "Date added" },
+const SORTS: Record<Sort, string> = {
+	updated: "Recently Updated",
+	title: "Title",
+	rating: "Rating",
+	year: "Year",
+	added: "Date Added",
+};
+
+type ListKey = "title" | "kind" | "status" | "progress" | "rating" | "loved" | "updated";
+const LIST_COLS: [ListKey, string][] = [
+	["title", "Title"],
+	["kind", "Kind"],
+	["status", "Status"],
+	["progress", "Progress"],
+	["rating", "Rating"],
+	["loved", "♥"],
+	["updated", "Last Updated"],
 ];
 
+type Item = EntryCard & { key: string };
+
 // Filters survive leaving and coming back to the Library.
-const remembered: { status: Status | "all"; group: string | null; kind: Kind | null; sort: Sort; view: "grid" | "list" } = {
-	status: "all",
-	group: null,
-	kind: null,
-	sort: "updated",
-	view: "grid",
+const remembered: {
+	status: Status | "all";
+	group: string | null;
+	kind: Kind | null;
+	sort: Sort;
+	view: "grid" | "list";
+	list: { key: ListKey; dir: 1 | -1 };
+} = { status: "all", group: null, kind: null, sort: "updated", view: "grid", list: { key: "title", dir: 1 } };
+
+/** Opens the Library on a status tab (Home's "Show All"). */
+export const showLibraryTab = (status: Status | "all") => {
+	remembered.status = status;
 };
 
 export function LibraryPage() {
-	const { setAddOpen } = useUi();
-	const [status, setStatus] = useState(remembered.status);
+	const { setPaletteOpen } = useUiActions();
+	const openWork = useOpenWork();
+	const entryKeys = useEntryKeys();
+	const [tab, setTab] = useState(remembered.status);
 	const [group, setGroup] = useState(remembered.group);
 	const [kind, setKind] = useState(remembered.kind);
 	const [sort, setSort] = useState(remembered.sort);
 	const [view, setView] = useState(remembered.view);
+	const [listSort, setListSort] = useState(remembered.list);
 	const [q, setQ] = useState("");
 	const [debouncedQ, setDebouncedQ] = useState("");
 	const filter = useRef<HTMLInputElement>(null);
 
 	useEffect(() => {
-		Object.assign(remembered, { status, group, kind, sort, view });
-	}, [status, group, kind, sort, view]);
+		Object.assign(remembered, { status: tab, group, kind, sort, view, list: listSort });
+	}, [tab, group, kind, sort, view, listSort]);
 	useEffect(() => {
 		const t = setTimeout(() => setDebouncedQ(q), 120);
 		return () => clearTimeout(t);
 	}, [q]);
 
 	const meta = useQuery({ queryKey: ["libraryMeta"], queryFn: () => api.getLibraryMeta({}) });
-	const query: LibraryQuery = { status, group, kind, q: debouncedQ, sort };
+	// Every status at once: tabs filter here, so switching tabs can animate without waiting.
+	const query: LibraryQuery = { status: "all", group, kind, q: debouncedQ, sort };
 	const lib = useQuery({ queryKey: ["library", query], queryFn: () => api.listLibrary(query), placeholderData: (prev) => prev });
-	const cards = lib.data?.cards ?? [];
 	const counts = lib.data?.counts;
-	useCardKeys(cards);
+	const all = useMemo<Item[]>(() => (lib.data?.cards ?? []).map((c) => ({ ...c, key: c.workId })), [lib.data]);
+
+	// An emptied tab falls back to All, and zero-count tabs aren't shown.
+	const shownTab = tab !== "all" && counts && !counts[tab] ? "all" : tab;
+	const ordered = useMemo(() => {
+		const inTab = shownTab === "all" ? all : all.filter((c) => c.status === shownTab);
+		if (view === "list") return sortList(inTab, listSort.key, listSort.dir);
+		if (shownTab !== "all") return inTab;
+		return STATUS_ORDER.flatMap((s) => inTab.filter((c) => c.status === s));
+	}, [all, shownTab, view, listSort]);
+
+	// Typing in the filter swaps results at once; tabs, sort, media and status changes slide.
+	const dataQ = useRef(debouncedQ);
+	const thisQ = lib.isPlaceholderData ? dataQ.current : debouncedQ;
+	const animate = thisQ === dataQ.current;
+	useEffect(() => {
+		dataQ.current = thisQ;
+	});
+	const signature = useMemo(() => `${view}|${shownTab}|${ordered.map((c) => `${c.key}:${c.status}`).join(",")}`, [view, shownTab, ordered]);
+	const shown = useReflow(ordered, signature, animate);
+
+	const sel = useGridSelection(shown, {
+		onOpen: (c) => void openWork(c.workId),
+		onKey: entryKeys.onKey,
+		layout: view === "list" ? "list" : "grid",
+	});
 
 	useKeys((e) => {
 		if (e.key === "/") {
@@ -61,220 +110,247 @@ export function LibraryPage() {
 		}
 	});
 
-	const groupKinds = meta.data?.groups.find((g) => g.id === group)?.kinds ?? [];
+	const toTop = () => {
+		const el = contentEl();
+		if (el) el.scrollTop = 0;
+	};
+	const groups = meta.data?.groups ?? [];
+	const mediaLabel = kind ? KIND_LABEL[kind] : (groups.find((g) => g.id === group)?.name ?? "All Media");
+	const mediaOptions: PopOption<string>[] = [
+		{ value: "", label: "All Media", on: !group && !kind },
+		"-",
+		...groups.flatMap((g): PopOption<string>[] => [
+			{ value: `g:${g.id}`, label: g.name, on: group === g.id && !kind },
+			...(g.kinds.length > 1 ? g.kinds.map((k) => ({ value: `k:${g.id}:${k}`, label: KIND_LABEL[k], on: kind === k, indent: true })) : []),
+		]),
+	];
 	const total = counts?.all ?? 0;
+	const filtered = Boolean(debouncedQ || group || kind);
 
 	return (
-		<div className="flex flex-col">
-			<header className="sticky top-0 z-10 border-b border-seam bg-soot/95 px-8 pt-6 backdrop-blur">
-				<div className="flex items-end gap-4">
-					<div>
-						<h1 className="text-3xl tracking-wide">Library</h1>
-						<p className="text-sm text-ash">{total === 1 ? "1 entry" : `${total} entries`}</p>
-					</div>
-					<div className="ml-auto flex items-center gap-2">
-						<input
-							ref={filter}
-							value={q}
-							onChange={(e) => setQ(e.target.value)}
-							onKeyDown={(e) => {
-								if (e.key === "Escape") {
-									setQ("");
-									e.currentTarget.blur();
-								}
-								if (e.key === "ArrowDown" || e.key === "Enter") {
-									e.preventDefault();
-									document.querySelector<HTMLElement>("main [data-card]")?.focus();
-								}
-							}}
-							placeholder="Filter  /"
-							className="w-56 border border-seam bg-niche px-3 py-1.5 text-sm text-bone placeholder:text-ash-dim outline-none focus:border-steel-hi"
-						/>
-						<select value={sort} onChange={(e) => setSort(e.target.value as Sort)} className={select}>
-							{SORTS.map((s) => (
-								<option key={s.id} value={s.id}>
-									{s.label}
-								</option>
-							))}
-						</select>
-						<div className="flex border border-seam">
-							{(["grid", "list"] as const).map((v) => (
-								<button
-									key={v}
-									type="button"
-									onClick={() => setView(v)}
-									className={`px-2.5 py-1.5 text-sm ${view === v ? "bg-slab text-bone" : "text-ash hover:text-bone"}`}
-								>
-									{v === "grid" ? "Grid" : "List"}
-								</button>
-							))}
+		<>
+			<PageChrome
+				title="Library"
+				subtitle={lib.data ? plural(total, "work") : undefined}
+				tools={
+					<>
+						<div className="seg">
+							<button type="button" title="Grid" aria-pressed={view === "grid"} onClick={() => (toTop(), setView("grid"))}>
+								<svg viewBox="0 0 16 16" fill="currentColor">
+									<rect x="2" y="2" width="5" height="5" rx="1" />
+									<rect x="9" y="2" width="5" height="5" rx="1" />
+									<rect x="2" y="9" width="5" height="5" rx="1" />
+									<rect x="9" y="9" width="5" height="5" rx="1" />
+								</svg>
+							</button>
+							<button type="button" title="List" aria-pressed={view === "list"} onClick={() => (toTop(), setView("list"))}>
+								<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+									<path d="M2.5 4h11M2.5 8h11M2.5 12h11" />
+								</svg>
+							</button>
 						</div>
-						<button type="button" onClick={() => setAddOpen(true)} className="border border-rust bg-rust/15 px-3 py-1.5 text-sm text-bone hover:bg-rust/30" title="Add manually (⌘N)">
-							+ Add
-						</button>
+						<label className="search">
+							<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6">
+								<circle cx="7" cy="7" r="4.8" />
+								<path d="m10.6 10.6 3.4 3.4" strokeLinecap="round" />
+							</svg>
+							<input
+								ref={filter}
+								value={q}
+								onChange={(e) => setQ(e.target.value)}
+								onKeyDown={(e) => {
+									if (e.key === "Escape") {
+										if (q) setQ("");
+										e.currentTarget.blur();
+										e.preventDefault();
+									}
+									if (e.key === "Enter" || e.key === "ArrowDown") {
+										e.preventDefault();
+										e.currentTarget.blur();
+									}
+								}}
+								placeholder="Filter"
+								autoComplete="off"
+								spellCheck={false}
+							/>
+							<span className="key">/</span>
+						</label>
+					</>
+				}
+				scope={
+					counts && total > 0 ? (
+						<>
+							<div className="tabs">
+								{(["all", ...STATUS_ORDER] as const)
+									.filter((s) => s === "all" || counts[s] > 0)
+									.map((s) => (
+										<button
+											key={s}
+											type="button"
+											className={`tab${shownTab === s ? " on" : ""}`}
+											onClick={() => {
+												toTop();
+												setTab(s);
+											}}
+										>
+											{s === "all" ? "All" : STATUS_LABEL[s]}
+											<span>{counts[s]}</span>
+										</button>
+									))}
+							</div>
+							<div className="scope-right">
+								{view === "grid" && (
+									<PopButton
+										label="Sort:"
+										value={SORTS[sort]}
+										options={(Object.keys(SORTS) as Sort[]).map((s) => ({ value: s, label: SORTS[s], on: s === sort }))}
+										onPick={(s) => setSort(s)}
+									/>
+								)}
+								<PopButton
+									value={mediaLabel}
+									options={mediaOptions}
+									onPick={(v) => {
+										const [t, g, k] = v.split(":");
+										setGroup(t ? g! : null);
+										setKind(t === "k" ? (k as Kind) : null);
+									}}
+								/>
+							</div>
+						</>
+					) : null
+				}
+			/>
+			<div className={`page${view === "list" && shown.length ? " list" : ""}`}>
+				{lib.error && <p className="text-danger">{String(lib.error)}</p>}
+				{lib.data && total === 0 && !filtered && (
+					<div className="empty">
+						<b>Your library is empty</b>
+						Search the sources to add something, or import your list.
+						<div className="actions">
+							<button type="button" className="btn-primary" onClick={() => setPaletteOpen(true)}>
+								Search or Add
+							</button>
+						</div>
 					</div>
-				</div>
-
-				<nav className="mt-5 flex gap-1 overflow-x-auto">
-					{(["all", ...STATUS_ORDER] as const).map((s) => (
-						<button
-							key={s}
-							type="button"
-							onClick={() => setStatus(s)}
-							className={`shrink-0 border-b-2 px-3 py-2 text-sm ${status === s ? "border-rust text-bone" : "border-transparent text-ash hover:text-bone"}`}
-						>
-							{s === "all" ? "All" : STATUS_LABEL[s]}
-							<span className={`ml-1.5 font-mono text-xs ${counts?.[s] ? "text-ash" : "text-ash-dim/60"}`}>{counts?.[s] ?? 0}</span>
-						</button>
-					))}
-				</nav>
-
-				<div className="flex items-center gap-2 py-3">
-					<Chip active={!group} onClick={() => (setGroup(null), setKind(null))}>
-						All media
-					</Chip>
-					{meta.data?.groups.map((g) => (
-						<Chip key={g.id} active={group === g.id} onClick={() => (setGroup(g.id), setKind(null))}>
-							{g.name}
-						</Chip>
-					))}
-					{groupKinds.length > 1 && (
-						<select value={kind ?? ""} onChange={(e) => setKind((e.target.value || null) as Kind | null)} className={`${select} ml-2`}>
-							<option value="">Every kind</option>
-							{groupKinds.map((k) => (
-								<option key={k} value={k}>
-									{KIND_LABEL[k]}
-								</option>
-							))}
-						</select>
-					)}
-				</div>
-			</header>
-
-			<div className="px-8 pb-16 pt-6">
-				{lib.isLoading && <p className="text-ash">Loading…</p>}
-				{lib.error && <p className="text-rust-hot">{String(lib.error)}</p>}
-				{lib.data && cards.length === 0 && <Empty filtered={Boolean(debouncedQ || group || status !== "all")} onAdd={() => setAddOpen(true)} />}
-				{cards.length > 0 &&
+				)}
+				{lib.data && !shown.length && (total > 0 || filtered) && (
+					<div className="empty">
+						<b>No results</b>
+						{debouncedQ ? `Nothing in your library matches “${debouncedQ}”.` : "Nothing here with these filters."}
+					</div>
+				)}
+				{shown.length > 0 &&
 					(view === "list" ? (
-						<ListView cards={cards} />
-					) : status === "all" ? (
-						<Sections cards={cards} counts={counts!} />
+						<ListView
+							cards={shown}
+							bind={sel.bind}
+							sortKey={listSort.key}
+							dir={listSort.dir}
+							onSort={(k) =>
+								setListSort((s) => (s.key === k ? { key: k, dir: s.dir === 1 ? -1 : 1 } : { key: k, dir: k === "title" || k === "kind" || k === "status" ? 1 : -1 }))
+							}
+						/>
+					) : shownTab === "all" ? (
+						STATUS_ORDER.map((s) => {
+							const list = shown.filter((c) => c.status === s);
+							if (!list.length) return null;
+							return (
+								<section key={s} className="section">
+									<h2 className="sh">
+										{STATUS_LABEL[s]}
+										<span>{list.length}</span>
+									</h2>
+									<Grid cards={list} bind={sel.bind} onPlus={entryKeys.bump} />
+								</section>
+							);
+						})
 					) : (
-						<Grid cards={cards} />
+						<Grid cards={shown} bind={sel.bind} onPlus={entryKeys.bump} />
 					))}
 			</div>
-		</div>
+		</>
 	);
 }
 
-function Sections({ cards, counts }: { cards: EntryCard[]; counts: Record<Status | "all", number> }) {
-	const byStatus = useMemo(() => {
-		const m = new Map<Status, EntryCard[]>();
-		for (const c of cards) m.set(c.status, [...(m.get(c.status) ?? []), c]);
-		return m;
-	}, [cards]);
-	return (
-		<div className="flex flex-col gap-12">
-			{STATUS_ORDER.filter((s) => byStatus.has(s)).map((s) => (
-				<section key={s} style={{ contentVisibility: "auto", containIntrinsicSize: "auto 300px" }}>
-					<h2 className="mb-4 flex items-baseline gap-2 text-lg tracking-wide">
-						{STATUS_LABEL[s]}
-						<span className="font-mono text-xs text-ash-dim">{counts[s]}</span>
-					</h2>
-					<Grid cards={byStatus.get(s)!} />
-				</section>
-			))}
-		</div>
-	);
-}
+type BindFn = GridSelection["bind"];
 
-function Grid({ cards }: { cards: EntryCard[] }) {
+function Grid({ cards, bind, onPlus }: { cards: Item[]; bind: BindFn; onPlus: (c: EntryCard) => void }) {
 	return (
-		<div className="grid gap-x-6 gap-y-7" style={{ gridTemplateColumns: "repeat(auto-fill, 150px)" }}>
+		<div className="cgrid">
 			{cards.map((c) => (
-				<CoverCard key={c.entryId} card={c} />
+				<CoverCard key={c.key} card={c} bind={bind(c.key)} onPlus={onPlus} />
 			))}
 		</div>
 	);
 }
 
-function ListView({ cards }: { cards: EntryCard[] }) {
-	const navigate = useNavigate();
-	const { setFocused } = useUi();
-	return (
-		<table className="w-full text-sm">
-			<thead>
-				<tr className="border-b border-seam text-left text-xs uppercase tracking-[0.2em] text-ash-dim">
-					<th className="w-12 py-2" />
-					<th className="py-2 font-normal">Title</th>
-					<th className="py-2 font-normal">Kind</th>
-					<th className="py-2 font-normal">Status</th>
-					<th className="py-2 font-normal">Progress</th>
-					<th className="py-2 font-normal">Rating</th>
-					<th className="py-2 font-normal">♥</th>
-					<th className="py-2 text-right font-normal">Updated</th>
-				</tr>
-			</thead>
-			<tbody>
-				{cards.map((c) => (
-					<tr
-						key={c.entryId}
-						tabIndex={0}
-						data-card
-						data-entry-id={c.entryId}
-						onFocus={() => setFocused(c)}
-						onMouseEnter={() => setFocused(c)}
-						onClick={() => navigate({ to: "/work/$workId", params: { workId: c.workId } })}
-						onKeyDown={(e) => e.key === "Enter" && navigate({ to: "/work/$workId", params: { workId: c.workId } })}
-						className="cursor-pointer border-b border-seam/60 text-ash outline-none hover:bg-steel-lo hover:text-bone focus-visible:bg-steel-lo focus-visible:text-bone"
-					>
-						<td className="py-1.5">
-							<Cover title={c.title} kind={c.kind} src={c.thumb} width={28} />
-						</td>
-						<td className="py-1.5 text-bone">{c.title}</td>
-						<td>{KIND_LABEL[c.kind]}</td>
-						<td>{STATUS_LABEL[c.status]}</td>
-						<td className="font-mono text-xs">{c.progressLabel}</td>
-						<td className="text-bone">
-							{c.provisional ? "~" : ""}
-							{stars(c.rating)}
-						</td>
-						<td>{c.loved ? "♥" : ""}</td>
-						<td className="text-right text-xs text-ash-dim">{relativeDay(c.updatedAt)}</td>
-					</tr>
-				))}
-			</tbody>
-		</table>
-	);
-}
+const chev = (up: boolean) => (
+	<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+		<path d={up ? "m2 6.5 3-3 3 3" : "m2 3.5 3 3 3-3"} />
+	</svg>
+);
 
-function Empty({ filtered, onAdd }: { filtered: boolean; onAdd: () => void }) {
-	return filtered ? (
-		<p className="text-ash">Nothing here with these filters.</p>
-	) : (
-		<div className="max-w-md">
-			<p className="text-lg">Your library is empty.</p>
-			<p className="mt-2 text-sm text-ash">
-				Add something by hand for now. Searching the sources arrives in M2, and importing your COMPENDIUM note in M3.
-			</p>
-			<button type="button" onClick={onAdd} className="mt-5 border border-rust bg-rust/15 px-3 py-1.5 text-sm text-bone hover:bg-rust/30">
-				+ Add manually
-			</button>
+function ListView({ cards, bind, sortKey, dir, onSort }: { cards: Item[]; bind: BindFn; sortKey: ListKey; dir: 1 | -1; onSort: (k: ListKey) => void }) {
+	return (
+		<div>
+			<div className="lhead">
+				<span />
+				{LIST_COLS.map(([k, label]) => (
+					<button key={k} type="button" className={`th${k === sortKey ? " on" : ""}${k === "updated" ? " r" : ""}`} onClick={() => onSort(k)}>
+						{label}
+						{k === sortKey && chev(dir > 0)}
+					</button>
+				))}
+			</div>
+			{cards.map((c) => (
+				<div key={c.key} className="lrow" {...bind(c.key)}>
+					<Cover title={c.title} kind={c.kind} src={c.thumb} width={c.kind === "album" ? 32 : 26} className="flat" vt={`cv-${c.workId}`} />
+					<div className="ltitle">
+						<b>
+							{c.title}
+							{c.rereading && <span className="tag">Reread</span>}
+							{!c.rereading && c.timesCompleted > 1 && <span className="tag">×{c.timesCompleted}</span>}
+							{c.needsWhy && <span className="tag">Why?</span>}
+						</b>
+						{c.creator && <span className="muted">{c.creator}</span>}
+					</div>
+					<div className="muted">{KIND_LABEL[c.kind]}</div>
+					<div className="muted">{STATUS_LABEL[c.status]}</div>
+					<div className="muted">{c.progressLabel ?? "—"}</div>
+					<div className="muted">{c.rating ? `${c.provisional ? "~" : ""}${stars(c.rating)}` : "—"}</div>
+					<div>
+						<span className="love">{c.loved ? "♥" : ""}</span>
+					</div>
+					<div className="muted r">{relDay(c.updatedAt)}</div>
+				</div>
+			))}
 		</div>
 	);
 }
 
-const select = "border border-seam bg-niche px-2 py-1.5 text-sm text-bone outline-none focus:border-steel-hi";
-
-function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
-	return (
-		<button
-			type="button"
-			onClick={onClick}
-			className={`shrink-0 border px-3 py-1 text-[13px] ${active ? "border-steel-hi bg-slab text-bone" : "border-seam text-ash hover:text-bone"}`}
-		>
-			{children}
-		</button>
-	);
+function sortList(cards: Item[], key: ListKey, dir: 1 | -1): Item[] {
+	const value = (c: Item): string | number => {
+		switch (key) {
+			case "title":
+				return c.title.toLowerCase();
+			case "kind":
+				return KIND_LABEL[c.kind];
+			case "status":
+				return STATUS_ORDER.indexOf(c.status);
+			case "progress":
+				return parseFloat(c.progressLabel?.replace(/^\D+/, "") ?? "") || -1;
+			case "rating":
+				return c.rating ?? 0;
+			case "loved":
+				return c.loved ? 1 : 0;
+			case "updated":
+				return c.updatedAt;
+		}
+	};
+	return [...cards].sort((a, b) => {
+		const x = value(a);
+		const y = value(b);
+		return (x < y ? -1 : x > y ? 1 : 0) * dir || a.title.localeCompare(b.title);
+	});
 }

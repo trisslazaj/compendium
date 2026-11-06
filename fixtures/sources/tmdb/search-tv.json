@@ -1,0 +1,11 @@
+{
+	"_note": "synthetic: hand-made from TMDB's documented /3/search/tv (and /3/trending, /3/discover) response shape, trimmed",
+	"page": 1,
+	"total_pages": 3,
+	"total_results": 3,
+	"results": [
+		{ "id": 1399, "name": "Game of Thrones", "original_name": "Game of Thrones", "first_air_date": "2011-04-17", "poster_path": "/1XS1oqL89opfnbLl8WnZY1O1uJx.jpg", "genre_ids": [10765, 18, 10759], "original_language": "en", "origin_country": ["US"], "media_type": "tv" },
+		{ "id": 1429, "name": "Attack on Titan", "original_name": "進撃の巨人", "first_air_date": "2013-04-07", "poster_path": "/hTP1DtLGFamjfu8WqjnuQdP1n4i.jpg", "genre_ids": [16, 10765, 10759], "original_language": "ja", "origin_country": ["JP"], "media_type": "tv" },
+		{ "id": 94605, "name": "Arcane", "original_name": "Arcane", "first_air_date": "2021-11-06", "poster_path": "/fqldf2t8ztc9aiwn3k6mlX3tvRT.jpg", "genre_ids": [16, 10765, 10759], "original_language": "en", "origin_country": ["US"], "media_type": "tv" }
+	]
+}

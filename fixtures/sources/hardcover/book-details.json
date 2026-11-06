@@ -1,0 +1,29 @@
+{
+	"_note": "synthetic: hand-made from Hardcover's documented books_by_pk shape (cached_* jsonb columns), trimmed",
+	"data": {
+		"books_by_pk": {
+			"id": 379631,
+			"title": "Red Rising",
+			"subtitle": null,
+			"slug": "red-rising",
+			"release_date": "2014-01-28",
+			"release_year": 2014,
+			"pages": 382,
+			"description": "<p>The Earth is dying. Darrow is a Red, a miner in the depths of Mars.</p><p>Break the chains.</p>",
+			"book_category_id": 1,
+			"cached_image": { "id": 1, "url": "https://assets.hardcover.app/edition/30574087/red-rising.jpg", "color": "#7A1F1A", "width": 400, "height": 600 },
+			"cached_tags": {
+				"Genre": [{ "tag": "Science fiction", "tagSlug": "science-fiction", "count": 500 }, { "tag": "Dystopian", "count": 300 }],
+				"Mood": [{ "tag": "adventurous", "count": 200 }],
+				"Tag": [{ "tag": "Space", "count": 100 }, { "tag": "Mars", "count": 80 }],
+				"Content Warning": [{ "tag": "Violence", "count": 50 }]
+			},
+			"cached_contributors": [
+				{ "author": { "id": 1, "name": "Pierce Brown", "slug": "pierce-brown" }, "contribution": null },
+				{ "author": { "id": 2, "name": "Tim Gerard Reynolds" }, "contribution": "Narrator" },
+				{ "author": { "id": 3, "name": "Someone Else" }, "contribution": "Translator" },
+				{ "author": { "id": 4, "name": "Jane Artist" }, "contribution": "Illustrator" }
+			]
+		}
+	}
+}

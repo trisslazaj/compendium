@@ -50,6 +50,8 @@ export const SOURCES: SourceInfo[] = [
 		getKeyUrl: "https://www.last.fm/api/account/create",
 		note: "Only used for browsing music by tag.",
 	},
+	{ id: "kitsu", name: "Kitsu", covers: ["anime", "manga", "manhwa", "manhua", "light_novel"], keys: [] },
+	{ id: "tvmaze", name: "TVmaze", covers: ["show"], keys: [], note: "Shows without a TMDB key. Data CC BY-SA, from tvmaze.com." },
 	{ id: "musicbrainz", name: "MusicBrainz + Cover Art Archive", covers: ["album"], keys: [] },
 	{ id: "openlibrary", name: "Open Library", covers: ["book", "comic"], keys: [] },
 	{ id: "mangaupdates", name: "MangaUpdates", covers: ["web_novel", "manga", "manhwa", "manhua", "light_novel"], keys: [] },

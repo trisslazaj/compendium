@@ -10,6 +10,8 @@ import { SettingsPage } from "./routes/Settings";
 import { StatsPage } from "./routes/Stats";
 import { TiersPage } from "./routes/Tiers";
 import { WorkPage } from "./routes/Work";
+import { api } from "./rpc";
+import { queryClient } from "./queryClient";
 
 const rootRoute = createRootRoute({ component: Shell });
 
@@ -23,13 +25,39 @@ const routeTree = rootRoute.addChildren([
 	route("/stats", StatsPage),
 	route("/import", ImportPage),
 	route("/settings", SettingsPage),
-	route("/work/$workId", WorkPage),
+	// Detail pages load their data before they render, so the view transition captures the finished
+	// page and the cover can morph into place (not a "Loading…" frame).
+	createRoute({
+		getParentRoute: () => rootRoute,
+		path: "/work/$workId",
+		component: WorkPage,
+		loader: ({ params }) =>
+			queryClient.ensureQueryData({ queryKey: ["work", params.workId], queryFn: () => api.getWork({ workId: params.workId }) }),
+	}),
 	// A Browse or palette hit that isn't (necessarily) in your library yet.
-	route("/c/$source/$kind/$sourceId", CataloguePage),
+	createRoute({
+		getParentRoute: () => rootRoute,
+		path: "/c/$source/$kind/$sourceId",
+		component: CataloguePage,
+		// Wait at most 600 ms for the source: long enough for the morph when it's quick (or cached),
+		// short enough that a slow source never freezes the click. The page shows its own loading state.
+		loader: ({ params }) =>
+			Promise.race([
+				queryClient
+					.ensureQueryData({
+						queryKey: ["preview", params.source, params.kind, params.sourceId],
+						queryFn: () => api.previewHit({ source: params.source as never, kind: params.kind as never, sourceId: params.sourceId }),
+						staleTime: 5 * 60_000,
+					})
+					.catch(() => undefined),
+				new Promise((resolve) => setTimeout(resolve, 600)),
+			]),
+	}),
 ]);
 
 // Hash history: the app is served from views://mainview/index.html, so routes live after the #.
-export const router = createRouter({ routeTree, history: createHashHistory() });
+// Every navigation runs in a view transition: the page fades and rises, covers morph (theme.css).
+export const router = createRouter({ routeTree, history: createHashHistory(), defaultViewTransition: true });
 
 declare module "@tanstack/react-router" {
 	interface Register {
@@ -37,13 +65,4 @@ declare module "@tanstack/react-router" {
 	}
 }
 
-/** Sidebar views, in order. ⌘1–⌘7 come from the menu bar (src/bun/index.ts). */
-export const NAV = [
-	{ to: "/", label: "Home", key: "1", action: "home" },
-	{ to: "/library", label: "Library", key: "2", action: "library" },
-	{ to: "/tiers", label: "Tiers", key: "3", action: "tiers" },
-	{ to: "/browse", label: "Browse", key: "4", action: "browse" },
-	{ to: "/stats", label: "Stats", key: "5", action: "stats" },
-	{ to: "/import", label: "Import", key: "6", action: "import" },
-	{ to: "/settings", label: "Settings", key: "7", action: "settings" },
-] as const;
+export { NAV } from "./nav";

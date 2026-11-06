@@ -1,0 +1,42 @@
+{
+	"_note": "synthetic: hand-made from Hardcover's documented search { results } shape (Typesense hits[].document with string ids), trimmed",
+	"data": {
+		"search": {
+			"results": {
+				"found": 3,
+				"page": 1,
+				"hits": [
+					{
+						"document": {
+							"id": "379631",
+							"title": "Red Rising",
+							"slug": "red-rising",
+							"release_year": 2014,
+							"author_names": ["Pierce Brown"],
+							"image": { "url": "https://assets.hardcover.app/edition/30574087/red-rising.jpg", "color": "#7a1f1a" },
+							"genres": ["Science fiction", "Dystopian"],
+							"users_count": 9000
+						}
+					},
+					{
+						"document": {
+							"id": "554106",
+							"title": "Saga, Volume 1",
+							"release_year": 2012,
+							"author_names": ["Brian K. Vaughan", "Fiona Staples"],
+							"image": { "url": "https://assets.hardcover.app/edition/1/saga.jpg" },
+							"book_category_id": 4
+						}
+					},
+					{
+						"document": {
+							"id": "700001",
+							"title": "Untitled Draft",
+							"author_names": []
+						}
+					}
+				]
+			}
+		}
+	}
+}

@@ -1,28 +1,100 @@
-import { useEffect, useState } from "react";
-import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
-import { api, inApp, onMenu } from "../rpc";
-import { NAV } from "../router";
-import { useUi } from "../state";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { Link, Outlet, useCanGoBack, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, inApp, onInvalidate, onMenu, onQueue } from "../rpc";
+import { NAV } from "../nav";
+import { useUiActions, useUiValues } from "../state";
 import { Palette } from "./Palette";
+import { QuickLookHost } from "./QuickLook";
 import { StatusBar } from "./StatusBar";
 import { WorkForm } from "./WorkForm";
-import type { MenuAction } from "../../shared/rpc";
+import type { LibraryQuery, MenuAction } from "../../shared/rpc";
+
+// The window: sidebar, toolbar (back/forward, view title, view tools, +), scope bar, the scrolling
+// content, and the status bar. Pages fill the toolbar and scope bar with <PageChrome>.
+
+interface Slots {
+	title: HTMLElement | null;
+	tools: HTMLElement | null;
+	scope: HTMLElement | null;
+}
+const SlotsCtx = createContext<Slots>({ title: null, tools: null, scope: null });
+
+/**
+ * A page's part of the window chrome: the toolbar title and subtitle, view tools (left of the +
+ * button), and the scope bar (status tabs and popups; hidden when a page passes none).
+ */
+export function PageChrome({ title, subtitle, tools, scope }: { title?: ReactNode; subtitle?: ReactNode; tools?: ReactNode; scope?: ReactNode }) {
+	const slots = useContext(SlotsCtx);
+	return (
+		<>
+			{slots.title &&
+				title !== undefined &&
+				createPortal(
+					<>
+						<b>{title}</b>
+						{subtitle ? <span>{subtitle}</span> : null}
+					</>,
+					slots.title,
+				)}
+			{slots.tools && tools ? createPortal(tools, slots.tools) : null}
+			{slots.scope && scope ? createPortal(scope, slots.scope) : null}
+		</>
+	);
+}
+
+// The shortest query that matches the Library's default one, so the sidebar count shares its cache.
+const ALL: LibraryQuery = { status: "all", group: null, kind: null, q: "", sort: "updated" };
+
+const VIEW_NAME: Record<string, string> = Object.fromEntries(NAV.map((n) => [n.to, n.label]));
 
 export function Shell() {
 	const navigate = useNavigate();
-	const { addOpen, setAddOpen, toasts, setFocused } = useUi();
-	const [paletteOpen, setPaletteOpen] = useState(false);
+	const router = useRouter();
+	const qc = useQueryClient();
+	const canGoBack = useCanGoBack();
+	const { addOpen, paletteOpen } = useUiValues();
+	const { setAddOpen, setPaletteOpen, setQueue } = useUiActions();
 	const path = useRouterState({ select: (s) => s.location.pathname });
-	const showStatusBar = path === "/" || path === "/tiers";
+	// State setters are stable, so React hands each slot element over once.
+	const [titleEl, setTitleEl] = useState<HTMLElement | null>(null);
+	const [toolsEl, setToolsEl] = useState<HTMLElement | null>(null);
+	const [scopeEl, setScopeEl] = useState<HTMLElement | null>(null);
+	const slots = useMemo<Slots>(() => ({ title: titleEl, tools: toolsEl, scope: scopeEl }), [titleEl, toolsEl, scopeEl]);
+	const content = useRef<HTMLElement>(null);
 
-	useEffect(() => setFocused(null), [path, setFocused]);
+	// The sidebar keeps the list view you came from highlighted on a work page.
+	const lastList = useRef("/library");
+	const isList = path in VIEW_NAME;
+	if (isList) lastList.current = path;
+	const navPath = isList ? path : lastList.current;
+
+	const lib = useQuery({ queryKey: ["library", ALL], queryFn: () => api.listLibrary(ALL) });
+	const total = lib.data?.counts.all;
+
+	// Each page keeps its scroll position when you come back to it.
+	const scroll = useRef(new Map<string, number>());
+	const pathRef = useRef(path);
+	useLayoutEffect(() => {
+		pathRef.current = path;
+		if (content.current) content.current.scrollTop = scroll.current.get(path) ?? 0;
+	}, [path]);
+
+	useEffect(() => {
+		const offInvalidate = onInvalidate((keys) => keys.forEach((k) => qc.invalidateQueries({ queryKey: [k] })));
+		const offQueue = onQueue(setQueue);
+		return () => {
+			offInvalidate();
+			offQueue();
+		};
+	}, [qc, setQueue]);
 
 	useEffect(() => {
 		const handle = (action: MenuAction) => {
 			if (action === "palette") return setPaletteOpen((open) => !open);
-			if (action === "back") return window.history.back();
-			if (action === "forward") return window.history.forward();
+			if (action === "back") return router.history.back();
+			if (action === "forward") return router.history.forward();
 			if (action === "add") {
 				setPaletteOpen(false);
 				return setAddOpen(true);
@@ -30,18 +102,20 @@ export function Shell() {
 			const item = NAV.find((n) => n.action === action);
 			if (item) {
 				setPaletteOpen(false);
-				navigate({ to: item.to });
+				void navigate({ to: item.to });
 			}
 		};
 		const off = onMenu(handle);
 
-		// In the app, ⌘K, ⌘N and ⌘1–6 come from the menu bar. The browser preview has no menu bar,
-		// so it listens for the same keys directly.
+		// In the app, ⌘K, ⌘N, ⌘[ ⌘] and ⌘1–7 come from the menu bar. The browser preview has no menu
+		// bar, so it listens for the same keys directly.
 		if (inApp) return off;
 		const onKey = (e: KeyboardEvent) => {
 			if (!e.metaKey) return;
 			if (e.key === "k") handle("palette");
 			else if (e.key === "n") handle("add");
+			else if (e.key === "[") handle("back");
+			else if (e.key === "]") handle("forward");
 			else {
 				const item = NAV.find((n) => n.key === e.key);
 				if (item) handle(item.action);
@@ -54,68 +128,242 @@ export function Shell() {
 			off();
 			window.removeEventListener("keydown", onKey);
 		};
-	}, [navigate, setAddOpen]);
+	}, [navigate, router, setAddOpen, setPaletteOpen]);
+
+	const top = NAV.filter((n) => n.action !== "import" && n.action !== "settings");
+	const bottom = NAV.filter((n) => n.action === "import" || n.action === "settings");
+	const item = (n: (typeof NAV)[number]) => (
+		<Link key={n.to} to={n.to} className={`side-item${navPath === n.to ? " on" : ""}`} title={`${n.label} (⌘${n.key})`}>
+			{ICONS[n.action]}
+			{n.label}
+			{n.action === "library" && total !== undefined && <span className="n">{total}</span>}
+		</Link>
+	);
 
 	return (
-		<div className="flex h-full">
-			<nav className="flex w-52 shrink-0 flex-col border-r border-seam bg-niche">
-				<div className="px-5 pb-8 pt-6 text-xs uppercase tracking-[0.35em] text-ash">Compendium</div>
-				<ul className="flex flex-col">
-					{NAV.map((item) => (
-						<li key={item.to}>
-							<Link
-								to={item.to}
-								className="flex items-center justify-between px-5 py-2 text-ash hover:bg-steel-lo hover:text-bone"
-								activeProps={{ className: "!text-bone bg-concrete border-l-2 border-rust" }}
-								activeOptions={{ exact: item.to === "/" }}
-							>
-								<span>{item.label}</span>
-								<kbd className="font-mono text-[11px] text-ash-dim">⌘{item.key}</kbd>
-							</Link>
-						</li>
-					))}
-				</ul>
-				<button
-					type="button"
-					onClick={() => setPaletteOpen(true)}
-					className="mx-4 mb-3 mt-auto flex items-center justify-between border border-seam px-3 py-2 text-left text-sm text-ash hover:text-bone"
-				>
-					<span>Search or add</span>
-					<kbd className="font-mono text-[11px] text-ash-dim">⌘K</kbd>
-				</button>
-				<BuildTag />
-			</nav>
-			<div className="flex min-w-0 flex-1 flex-col">
-				<main className="min-h-0 flex-1 overflow-y-auto">
-					<Outlet />
-				</main>
-				{showStatusBar && <StatusBar />}
+		<SlotsCtx.Provider value={slots}>
+			<div className="app-shell">
+				<aside className="side">
+					<div className="side-brand">
+						<svg viewBox="0 0 24 24" aria-hidden="true">
+							<rect x="6" y="2" width="12" height="5" rx="1" fill="currentColor" />
+							<rect x="3.5" y="9" width="17" height="5" rx="1" fill="currentColor" opacity=".7" />
+							<rect x="1" y="16" width="22" height="6" rx="1" fill="var(--color-accent)" />
+						</svg>
+						Compendium
+					</div>
+					<nav className="side-nav">{top.map(item)}</nav>
+					<nav className="side-nav bottom">{bottom.map(item)}</nav>
+					<BuildTag />
+				</aside>
+
+				<div className="main-col">
+					<header className="toolbar">
+						<div className="tb-nav">
+							<button type="button" className="icon-btn" title="Back (⌘[)" disabled={!canGoBack} onClick={() => router.history.back()}>
+								<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+									<path d="M10 3 5 8l5 5" />
+								</svg>
+							</button>
+							<button type="button" className="icon-btn" title="Forward (⌘])" onClick={() => router.history.forward()}>
+								<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+									<path d="m6 3 5 5-5 5" />
+								</svg>
+							</button>
+						</div>
+						<div className="tb-title">
+							<div className="tb-title-slot" ref={setTitleEl} />
+							<div className="tb-title-default">
+								<b>{VIEW_NAME[navPath] ?? ""}</b>
+							</div>
+						</div>
+						<div className="tb-tools">
+							<div className="tb-slot" ref={setToolsEl} />
+							<button type="button" className="icon-btn" title="Search or add (⌘K)" onClick={() => setPaletteOpen(true)}>
+								<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+									<path d="M8 3v10M3 8h10" />
+								</svg>
+							</button>
+						</div>
+					</header>
+					<div className="scope" ref={setScopeEl} />
+					<main
+						ref={content}
+						className="content"
+						data-content
+						tabIndex={-1}
+						onScroll={(e) => scroll.current.set(pathRef.current, e.currentTarget.scrollTop)}
+					>
+						<Outlet />
+					</main>
+					<StatusBar />
+				</div>
 			</div>
+			<QuickLookHost />
 			{paletteOpen && <Palette onClose={() => setPaletteOpen(false)} />}
 			{addOpen && <WorkForm onClose={() => setAddOpen(false)} />}
-			<div className="pointer-events-none fixed bottom-12 right-6 z-[60] flex flex-col items-end gap-2">
-				{toasts.map((t) => (
-					<div
-						key={t.id}
-						className={`pointer-events-auto max-w-md border px-4 py-2 text-sm shadow-xl ${t.tone === "error" ? "border-rust bg-concrete text-rust-hot" : "border-seam bg-concrete text-bone"}`}
-					>
-						{t.text}
-					</div>
-				))}
-			</div>
-		</div>
+		</SlotsCtx.Provider>
 	);
 }
 
 /** Version and channel, so a dev build is always recognisable. */
 function BuildTag() {
 	const info = useQuery({ queryKey: ["appInfo"], queryFn: () => api.getAppInfo({}) });
-	if (!info.data) return <div className="mx-5 mb-4 h-4" />;
-	const { version, channel } = info.data;
+	if (!info.data || info.data.channel === "stable") return null;
 	return (
-		<div className="mx-5 mb-4 font-mono text-[11px] text-ash-dim">
-			v{version}
-			{channel !== "stable" && <span className="ml-2 border border-rust px-1 text-rust">{channel}</span>}
+		<div className="side-build">
+			v{info.data.version} · {info.data.channel}
 		</div>
 	);
 }
+
+// --- popup menus for the scope bar -------------------------------------------------------
+
+export type PopOption<V extends string> = { value: V; label: string; on?: boolean; hint?: string; indent?: boolean } | "-";
+
+const chevron = (
+	<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+		<path d="m2 3.5 3 3 3-3" />
+	</svg>
+);
+
+/** A scope bar popup button ("Sort: Recently Updated ⌄") with a native-style menu. */
+export function PopButton<V extends string>({ label, value, options, onPick }: { label?: string; value: string; options: PopOption<V>[]; onPick: (v: V) => void }) {
+	const btn = useRef<HTMLButtonElement>(null);
+	const [open, setOpen] = useState(false);
+	return (
+		<>
+			<button ref={btn} type="button" className="pop" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+				{label && <span className="lbl">{label}</span>}
+				{value}
+				{chevron}
+			</button>
+			{open && btn.current && <PopMenu anchor={btn.current} options={options} onPick={onPick} onClose={() => setOpen(false)} />}
+		</>
+	);
+}
+
+function PopMenu<V extends string>({ anchor, options, onPick, onClose }: { anchor: HTMLElement; options: PopOption<V>[]; onPick: (v: V) => void; onClose: () => void }) {
+	const box = useRef<HTMLDivElement>(null);
+	const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+	const picks = options.flatMap((o, i) => (o === "-" ? [] : [i]));
+	const [hot, setHot] = useState(() => options.findIndex((o) => o !== "-" && o.on));
+	const live = useRef({ hot, picks, options, onPick, onClose });
+	live.current = { hot, picks, options, onPick, onClose };
+
+	useLayoutEffect(() => {
+		const r = anchor.getBoundingClientRect();
+		const w = box.current?.offsetWidth ?? 200;
+		const h = box.current?.offsetHeight ?? 200;
+		const left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left));
+		const below = r.bottom + 4;
+		setPos({ left, top: below + h > window.innerHeight - 8 ? Math.max(8, r.top - h - 4) : below });
+	}, [anchor]);
+
+	useEffect(() => {
+		const pick = (i: number) => {
+			const o = live.current.options[i];
+			if (!o || o === "-") return;
+			live.current.onClose();
+			live.current.onPick(o.value);
+		};
+		const onKey = (e: KeyboardEvent) => {
+			const s = live.current;
+			if (e.key === "Escape") s.onClose();
+			else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+				const at = s.picks.indexOf(s.hot);
+				const next = e.key === "ArrowDown" ? Math.min(s.picks.length - 1, at + 1) : Math.max(0, at < 0 ? s.picks.length - 1 : at - 1);
+				setHot(s.picks[next] ?? -1);
+			} else if (e.key === "Enter" || e.key === " ") pick(s.hot);
+			else if (e.key !== "Tab") return;
+			// The menu owns the keyboard while it's open.
+			e.preventDefault();
+			e.stopPropagation();
+		};
+		const onDown = (e: MouseEvent) => {
+			if (box.current?.contains(e.target as Node) || anchor.contains(e.target as Node)) return;
+			live.current.onClose();
+		};
+		window.addEventListener("keydown", onKey, true);
+		window.addEventListener("mousedown", onDown, true);
+		return () => {
+			window.removeEventListener("keydown", onKey, true);
+			window.removeEventListener("mousedown", onDown, true);
+		};
+	}, [anchor]);
+
+	return createPortal(
+		<div ref={box} className="menu" data-dialog role="menu" style={pos ?? { left: -9999, top: -9999 }}>
+			{options.map((o, i) =>
+				o === "-" ? (
+					<hr key={`-${i}`} />
+				) : (
+					<button
+						key={o.value}
+						type="button"
+						role="menuitemradio"
+						aria-checked={Boolean(o.on)}
+						className={`${o.on ? "on" : ""}${hot === i ? " hot" : ""}${o.indent ? " indent" : ""}`}
+						onMouseEnter={() => setHot(i)}
+						onClick={() => {
+							onClose();
+							onPick(o.value);
+						}}
+					>
+						{o.label}
+						{o.hint && <span>{o.hint}</span>}
+					</button>
+				),
+			)}
+		</div>,
+		document.body,
+	);
+}
+
+// --- sidebar icons -----------------------------------------------------------------------
+
+const icon = (children: ReactNode, extra: Record<string, string> = {}) => (
+	<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true" {...extra}>
+		{children}
+	</svg>
+);
+
+const ICONS: Record<MenuAction, ReactNode> = {
+	home: icon(<path d="M2.5 7 8 2.5 13.5 7v6.5h-3.5v-4H6v4H2.5z" />),
+	library: icon(
+		<>
+			<rect x="2" y="2.5" width="3" height="11" rx=".6" />
+			<rect x="6.5" y="2.5" width="3" height="11" rx=".6" />
+			<path d="m11 3.4 2.6-.7 2 10.6-2.6.6z" />
+		</>,
+	),
+	tiers: icon(
+		<>
+			<path d="M8 2 14 5 8 8 2 5z" />
+			<path d="m2 8 6 3 6-3M2 11l6 3 6-3" />
+		</>,
+	),
+	browse: icon(
+		<>
+			<circle cx="8" cy="8" r="6" />
+			<path d="m10.6 5.4-1.5 3.7-3.7 1.5 1.5-3.7z" />
+		</>,
+	),
+	stats: icon(<path d="M3 13V9M6.3 13V5M9.6 13V7.5M13 13V3" />),
+	import: icon(
+		<>
+			<path d="M8 2.5v7.5M5 7l3 3 3-3" />
+			<path d="M2.5 10.5v2a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-2" />
+		</>,
+	),
+	settings: icon(
+		<>
+			<circle cx="8" cy="8" r="2.2" />
+			<path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1" />
+		</>,
+	),
+	palette: null,
+	add: null,
+	back: null,
+	forward: null,
+};

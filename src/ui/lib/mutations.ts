@@ -1,15 +1,16 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { EntryPatch, EntryView } from "../../shared/rpc";
 import { api } from "../rpc";
-import { useUi } from "../state";
+import { useUiActions } from "../state";
+
+/** Query keys of every view that shows entries. "palette" covers the ⌘K library results. */
+export const ENTRY_QUERY_KEYS = ["library", "tiers", "work", "home", "stats", "palette"] as const;
 
 /** Everything that shows entries: refresh it after any change. */
 export function useRefreshLibrary() {
 	const qc = useQueryClient();
 	return () => {
-		qc.invalidateQueries({ queryKey: ["library"] });
-		qc.invalidateQueries({ queryKey: ["tiers"] });
-		qc.invalidateQueries({ queryKey: ["work"] });
+		for (const key of ENTRY_QUERY_KEYS) qc.invalidateQueries({ queryKey: [key] });
 	};
 }
 
@@ -21,7 +22,7 @@ export interface EntryCallbacks {
 /** Update, +1/+0.5 and reread, with errors shown as toasts and every view refreshed afterwards. */
 export function useEntryActions(cb: EntryCallbacks = {}) {
 	const refresh = useRefreshLibrary();
-	const { toast } = useUi();
+	const { toast } = useUiActions();
 
 	const update = useMutation({
 		mutationFn: (v: { entryId: string; patch: EntryPatch }) => api.updateEntry(v),

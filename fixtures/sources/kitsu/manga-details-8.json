@@ -1,0 +1,550 @@
+{
+  "data": {
+    "id": "8",
+    "type": "manga",
+    "attributes": {
+      "slug": "berserk",
+      "synopsis": "His name is Guts, the Black Swordsman, a feared warrior spoken of only in whispers. Bearer of a gigantic sword, an iron hand, and the scars of countless battles and tortures, his flesh is also indelibly marked with The Brand, an unholy symbol that draws the forces of darkness to him and dooms him as their sacrifice. But Guts won't take his fate lying down; he'll cut a crimson swath of carnage through the ranks of the damned—and anyone else foolish enough to oppose him! Accompanied by Puck the Elf, more an annoyance than a companion, Guts relentlessly follows a dark, bloodstained path that leads only to death...or vengeance.\n\n(Source: Dark Horse)\n\nNotes:\n- Volumes 1-5 contain the 16 prequel chapters 0A - 0P.\n- Chapter 83 was omitted from Volume 13 due to the author’s request.\n- Volume 14 includes “Berserk: The Prototype”.\n- Due to the author's passing, starting from Chapter 365, the manga is illustrated by Studio Gaga (Miura's assistants) and supervised by Kouji Mori (a close friend of Miura's).",
+      "titles": {
+        "en": "Berserk",
+        "en_jp": "Berserk",
+        "en_us": "Berserk",
+        "ja_jp": "ベルセルク"
+      },
+      "canonicalTitle": "Berserk",
+      "abbreviatedTitles": [
+        "Berserk: The Prototype"
+      ],
+      "averageRating": "84.92",
+      "userCount": 58732,
+      "favoritesCount": 4007,
+      "startDate": "1989-08-25",
+      "endDate": null,
+      "nextRelease": null,
+      "popularityRank": 17,
+      "ratingRank": 6,
+      "ageRating": "R",
+      "ageRatingGuide": "Horror",
+      "subtype": "manga",
+      "status": "current",
+      "tba": null,
+      "posterImage": {
+        "tiny": "https://media.kitsu.app/manga/8/poster_image/tiny-ad1df8a063d11baf9fda08160deffc00.jpeg",
+        "small": "https://media.kitsu.app/manga/8/poster_image/small-bdf7be96b4337627856b36e0be0241fb.jpeg",
+        "medium": "https://media.kitsu.app/manga/8/poster_image/medium-8edd6ddb0c6ec34a54521487ee81fb02.jpeg",
+        "large": "https://media.kitsu.app/manga/8/poster_image/large-f598ed525107bcb69ebda5bf36c6910d.jpeg",
+        "original": "https://media.kitsu.app/manga/8/poster_image/67d602c20d1bf0eeb43e1a363c59ed5b.jpg"
+      },
+      "chapterCount": null,
+      "volumeCount": 0,
+      "serialization": "Young Animal",
+      "mangaType": "manga"
+    },
+    "relationships": {
+      "categories": {
+        "data": [
+          {
+            "type": "categories",
+            "id": "207"
+          },
+          {
+            "type": "categories",
+            "id": "67"
+          },
+          {
+            "type": "categories",
+            "id": "158"
+          },
+          {
+            "type": "categories",
+            "id": "184"
+          },
+          {
+            "type": "categories",
+            "id": "150"
+          },
+          {
+            "type": "categories",
+            "id": "157"
+          },
+          {
+            "type": "categories",
+            "id": "156"
+          },
+          {
+            "type": "categories",
+            "id": "232"
+          },
+          {
+            "type": "categories",
+            "id": "70"
+          },
+          {
+            "type": "categories",
+            "id": "69"
+          },
+          {
+            "type": "categories",
+            "id": "61"
+          },
+          {
+            "type": "categories",
+            "id": "52"
+          },
+          {
+            "type": "categories",
+            "id": "199"
+          },
+          {
+            "type": "categories",
+            "id": "178"
+          },
+          {
+            "type": "categories",
+            "id": "108"
+          },
+          {
+            "type": "categories",
+            "id": "118"
+          },
+          {
+            "type": "categories",
+            "id": "128"
+          },
+          {
+            "type": "categories",
+            "id": "46"
+          },
+          {
+            "type": "categories",
+            "id": "49"
+          },
+          {
+            "type": "categories",
+            "id": "181"
+          }
+        ]
+      },
+      "mappings": {
+        "data": [
+          {
+            "type": "mappings",
+            "id": "18931"
+          },
+          {
+            "type": "mappings",
+            "id": "255712"
+          }
+        ]
+      },
+      "mediaRelationships": {
+        "data": [
+          {
+            "type": "mediaRelationships",
+            "id": "17830"
+          },
+          {
+            "type": "mediaRelationships",
+            "id": "17833"
+          },
+          {
+            "type": "mediaRelationships",
+            "id": "17835"
+          },
+          {
+            "type": "mediaRelationships",
+            "id": "17836"
+          },
+          {
+            "type": "mediaRelationships",
+            "id": "17837"
+          },
+          {
+            "type": "mediaRelationships",
+            "id": "17838"
+          },
+          {
+            "type": "mediaRelationships",
+            "id": "17840"
+          },
+          {
+            "type": "mediaRelationships",
+            "id": "17844"
+          }
+        ]
+      },
+      "staff": {
+        "data": [
+          {
+            "type": "mediaStaff",
+            "id": "160603"
+          }
+        ]
+      }
+    }
+  },
+  "included": [
+    {
+      "type": "manga",
+      "id": "36469",
+      "attributes": {
+        "canonicalTitle": "Berserk: Shinen no Kami 2",
+        "subtype": "oneshot"
+      }
+    },
+    {
+      "type": "manga",
+      "id": "39249",
+      "attributes": {
+        "canonicalTitle": "Berserk: Honou Ryuu no Kishi",
+        "subtype": "novel"
+      }
+    },
+    {
+      "type": "categories",
+      "id": "207",
+      "attributes": {
+        "title": "Military"
+      }
+    },
+    {
+      "type": "categories",
+      "id": "67",
+      "attributes": {
+        "title": "Demon"
+      }
+    },
+    {
+      "type": "categories",
+      "id": "158",
+      "attributes": {
+        "title": "Horror"
+      }
+    },
+    {
+      "type": "categories",
+      "id": "184",
+      "attributes": {
+        "title": "Drama"
+      }
+    },
+    {
+      "type": "categories",
+      "id": "150",
+      "attributes": {
+        "title": "Action"
+      }
+    },
+    {
+      "type": "categories",
+      "id": "157",
+      "attributes": {
+        "title": "Adventure"
+      }
+    },
+    {
+      "type": "categories",
+      "id": "156",
+      "attributes": {
+        "title": "Fantasy"
+      }
+    },
+    {
+      "type": "categories",
+      "id": "232",
+      "attributes": {
+        "title": "Psychological"
+      }
+    },
+    {
+      "type": "categories",
+      "id": "70",
+      "attributes": {
+        "title": "Dark Fantasy"
+      }
+    },
+    {
+      "type": "categories",
+      "id": "69",
+      "attributes": {
+        "title": "Contemporary Fantasy"
+      }
+    },
+    {
+      "type": "categories",
+      "id": "61",
+      "attributes": {
+        "title": "Alternative Past"
+      }
+    },
+    {
+      "type": "categories",
+      "id": "52",
+      "attributes": {
+        "title": "Fantasy World"
+      }
+    },
+    {
+      "type": "categories",
+      "id": "199",
+      "attributes": {
+        "title": "Rotten World"
+      }
+    },
+    {
+      "type": "categories",
+      "id": "178",
+      "attributes": {
+        "title": "Revenge"
+      }
+    },
+    {
+      "type": "categories",
+      "id": "108",
+      "attributes": {
+        "title": "Violence"
+      }
+    },
+    {
+      "type": "categories",
+      "id": "118",
+      "attributes": {
+        "title": "Feudal Warfare"
+      }
+    },
+    {
+      "type": "categories",
+      "id": "128",
+      "attributes": {
+        "title": "Plot Continuity"
+      }
+    },
+    {
+      "type": "categories",
+      "id": "46",
+      "attributes": {
+        "title": "Swordplay"
+      }
+    },
+    {
+      "type": "categories",
+      "id": "49",
+      "attributes": {
+        "title": "Past"
+      }
+    },
+    {
+      "type": "categories",
+      "id": "181",
+      "attributes": {
+        "title": "Dystopia"
+      }
+    },
+    {
+      "type": "mappings",
+      "id": "18931",
+      "attributes": {
+        "externalSite": "myanimelist/manga",
+        "externalId": "2"
+      }
+    },
+    {
+      "type": "mappings",
+      "id": "255712",
+      "attributes": {
+        "externalSite": "anilist/manga",
+        "externalId": "30002"
+      }
+    },
+    {
+      "type": "mediaRelationships",
+      "id": "17830",
+      "attributes": {
+        "role": "adaptation"
+      },
+      "relationships": {
+        "destination": {
+          "data": {
+            "type": "anime",
+            "id": "12569"
+          }
+        }
+      }
+    },
+    {
+      "type": "mediaRelationships",
+      "id": "17833",
+      "attributes": {
+        "role": "adaptation"
+      },
+      "relationships": {
+        "destination": {
+          "data": {
+            "type": "anime",
+            "id": "11655"
+          }
+        }
+      }
+    },
+    {
+      "type": "mediaRelationships",
+      "id": "17835",
+      "attributes": {
+        "role": "adaptation"
+      },
+      "relationships": {
+        "destination": {
+          "data": {
+            "type": "anime",
+            "id": "6665"
+          }
+        }
+      }
+    },
+    {
+      "type": "mediaRelationships",
+      "id": "17836",
+      "attributes": {
+        "role": "adaptation"
+      },
+      "relationships": {
+        "destination": {
+          "data": {
+            "type": "anime",
+            "id": "6664"
+          }
+        }
+      }
+    },
+    {
+      "type": "mediaRelationships",
+      "id": "17837",
+      "attributes": {
+        "role": "adaptation"
+      },
+      "relationships": {
+        "destination": {
+          "data": {
+            "type": "anime",
+            "id": "6084"
+          }
+        }
+      }
+    },
+    {
+      "type": "mediaRelationships",
+      "id": "17838",
+      "attributes": {
+        "role": "adaptation"
+      },
+      "relationships": {
+        "destination": {
+          "data": {
+            "type": "anime",
+            "id": "24"
+          }
+        }
+      }
+    },
+    {
+      "type": "mediaRelationships",
+      "id": "17840",
+      "attributes": {
+        "role": "other"
+      },
+      "relationships": {
+        "destination": {
+          "data": {
+            "type": "manga",
+            "id": "36469"
+          }
+        }
+      }
+    },
+    {
+      "type": "mediaRelationships",
+      "id": "17844",
+      "attributes": {
+        "role": "other"
+      },
+      "relationships": {
+        "destination": {
+          "data": {
+            "type": "manga",
+            "id": "39249"
+          }
+        }
+      }
+    },
+    {
+      "type": "anime",
+      "id": "12569",
+      "attributes": {
+        "canonicalTitle": "Berserk 2nd Season",
+        "subtype": "TV"
+      }
+    },
+    {
+      "type": "anime",
+      "id": "11655",
+      "attributes": {
+        "canonicalTitle": "Berserk",
+        "subtype": "TV"
+      }
+    },
+    {
+      "type": "anime",
+      "id": "6665",
+      "attributes": {
+        "canonicalTitle": "Berserk: Ougon Jidai-hen III - Kourin",
+        "subtype": "movie"
+      }
+    },
+    {
+      "type": "anime",
+      "id": "6664",
+      "attributes": {
+        "canonicalTitle": "Berserk: Ougon Jidai-hen II - Doldrey Kouryaku",
+        "subtype": "movie"
+      }
+    },
+    {
+      "type": "anime",
+      "id": "6084",
+      "attributes": {
+        "canonicalTitle": "Berserk: Ougon Jidai-hen I - Haou no Tamago",
+        "subtype": "movie"
+      }
+    },
+    {
+      "type": "anime",
+      "id": "24",
+      "attributes": {
+        "canonicalTitle": "Kenpuu Denki Berserk",
+        "subtype": "TV"
+      }
+    },
+    {
+      "type": "mediaStaff",
+      "id": "160603",
+      "attributes": {
+        "role": "Story & Art"
+      },
+      "relationships": {
+        "person": {
+          "data": {
+            "type": "people",
+            "id": "1677"
+          }
+        }
+      }
+    },
+    {
+      "type": "people",
+      "id": "1677",
+      "attributes": {
+        "name": "Kentarou Miura"
+      }
+    }
+  ]
+}

@@ -1,0 +1,139 @@
+{
+  "data": [
+    {
+      "id": "41084",
+      "type": "anime",
+      "attributes": {
+        "slug": "vinland-saga",
+        "canonicalTitle": "Vinland Saga",
+        "titles": {
+          "en": "Vinland Saga",
+          "en_jp": "Vinland Saga",
+          "ja_jp": "ヴィンランド・サガ"
+        },
+        "abbreviatedTitles": [],
+        "startDate": "2019-07-08",
+        "subtype": "TV",
+        "status": "finished",
+        "episodeCount": 24,
+        "posterImage": {
+          "tiny": "https://media.kitsu.app/anime/poster_images/41084/tiny.jpg",
+          "small": "https://media.kitsu.app/anime/poster_images/41084/small.jpg",
+          "medium": "https://media.kitsu.app/anime/poster_images/41084/medium.jpg",
+          "large": "https://media.kitsu.app/anime/poster_images/41084/large.jpg",
+          "original": "https://media.kitsu.app/anime/poster_images/41084/original.jpg"
+        }
+      }
+    },
+    {
+      "id": "44875",
+      "type": "anime",
+      "attributes": {
+        "slug": "vinland-saga-season-2",
+        "canonicalTitle": "Vinland Saga Season 2",
+        "titles": {
+          "en_jp": "Vinland Saga Season 2",
+          "ja_jp": "ヴィンランド・サガ SEASON2"
+        },
+        "abbreviatedTitles": [],
+        "startDate": "2023-01-09",
+        "subtype": "TV",
+        "status": "finished",
+        "episodeCount": 24,
+        "posterImage": {
+          "tiny": "https://media.kitsu.app/anime/44875/poster_image/tiny-f61a8ff21e36e5f5f2362e470300891e.jpeg",
+          "small": "https://media.kitsu.app/anime/44875/poster_image/small-287de015f75da8d152371eb30bdf6b8e.jpeg",
+          "medium": "https://media.kitsu.app/anime/44875/poster_image/medium-5ff48e8e9c3c54ab07ba3ad9d0677fcd.jpeg",
+          "large": "https://media.kitsu.app/anime/44875/poster_image/large-c91906d83db833c1dad74f7ced0ada7b.jpeg",
+          "original": "https://media.kitsu.app/anime/44875/poster_image/f708105e3421aa15ffa85571b0834509.jpg"
+        }
+      }
+    },
+    {
+      "id": "47074",
+      "type": "anime",
+      "attributes": {
+        "slug": "vinland-saga-season-2-drowning-in-the-shadow",
+        "canonicalTitle": "Vinland Saga Season 2: Drowning in the Shadow",
+        "titles": {
+          "en_jp": "Vinland Saga Season 2: Drowning in the Shadow",
+          "ja_jp": "ヴィンランド・サガ SEASON2 Drowning in the Shadow"
+        },
+        "abbreviatedTitles": [
+          "Vinland Saga Season 2 Episode 6.5"
+        ],
+        "startDate": "2023-02-14",
+        "subtype": "ONA",
+        "status": "finished",
+        "episodeCount": 1,
+        "posterImage": {
+          "tiny": "https://media.kitsu.app/anime/47074/poster_image/tiny-4108430accde9ee1b4ab29d0d8407693.jpeg",
+          "small": "https://media.kitsu.app/anime/47074/poster_image/small-09145d5cf37701994e876f56d8a3eb7e.jpeg",
+          "medium": "https://media.kitsu.app/anime/47074/poster_image/medium-6bd6b3f8757076a4afd804c9d6900b42.jpeg",
+          "large": "https://media.kitsu.app/anime/47074/poster_image/large-c5c77cb230dfee3534bea819d2413e43.jpeg",
+          "original": "https://media.kitsu.app/anime/47074/poster_image/a73296b8cacbefb91566fc61c20a0787.png"
+        }
+      }
+    },
+    {
+      "id": "47444",
+      "type": "anime",
+      "attributes": {
+        "slug": "vinland-saga-season-2-same-old-story",
+        "canonicalTitle": "VINLAND SAGA SEASON 2: Same old story",
+        "titles": {
+          "en_jp": "VINLAND SAGA SEASON 2: Same old story",
+          "ja_jp": "ヴィンランド・サガ SEASON2 Same old story"
+        },
+        "abbreviatedTitles": [
+          "VINLAND SAGA SEASON 2 Episode 18.5 \"Same old story\"",
+          "ヴィンランド・サガ SEASON2 第18.5話 \"Same old story\""
+        ],
+        "startDate": "2023-05-12",
+        "subtype": "ONA",
+        "status": "finished",
+        "episodeCount": 1,
+        "posterImage": {
+          "tiny": "https://media.kitsu.app/anime/47444/poster_image/tiny-d8da953aa40761de84af40062a9ed571.jpeg",
+          "small": "https://media.kitsu.app/anime/47444/poster_image/small-af7b5bb928e19a2197d26430b848712f.jpeg",
+          "medium": "https://media.kitsu.app/anime/47444/poster_image/medium-fd47629b1ac0a9819b7aa9ae284e909f.jpeg",
+          "large": "https://media.kitsu.app/anime/47444/poster_image/large-faac3e2f761ecb24c2b1a0938453369c.jpeg",
+          "original": "https://media.kitsu.app/anime/47444/poster_image/4bc31a1299f3d5bbe35e3b7bec86d84c.jpg"
+        }
+      }
+    },
+    {
+      "id": "11481",
+      "type": "anime",
+      "attributes": {
+        "slug": "ponkotsuland-saga",
+        "canonicalTitle": "Ponkotsuland Saga",
+        "titles": {
+          "en_jp": "Ponkotsuland Saga",
+          "ja_jp": "ポンコツランド・サガ"
+        },
+        "abbreviatedTitles": [
+          "Pon Kotsuland Saga",
+          "Ponkotsu Quest x Vinland Saga Special"
+        ],
+        "startDate": "2015-10-24",
+        "subtype": "ONA",
+        "status": "finished",
+        "episodeCount": 3,
+        "posterImage": {
+          "tiny": "https://media.kitsu.app/anime/poster_images/11481/tiny.jpg",
+          "small": "https://media.kitsu.app/anime/poster_images/11481/small.jpg",
+          "medium": "https://media.kitsu.app/anime/poster_images/11481/medium.jpg",
+          "large": "https://media.kitsu.app/anime/poster_images/11481/large.jpg",
+          "original": "https://media.kitsu.app/anime/poster_images/11481/original.jpg"
+        }
+      }
+    }
+  ],
+  "meta": {
+    "count": 5
+  },
+  "links": {
+    "next": null
+  }
+}

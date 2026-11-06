@@ -1,24 +1,515 @@
-// STUB: the import service (COMPENDIUM note, Letterboxd export, Backloggd paste) with background
-// matching and a review queue. Implemented by the import work. Contract used by app.ts.
-import type { CoreApi } from "../../shared/rpc";
-import type { Db } from "../db/database";
-import type { Clock } from "../db/time";
+// The import service: COMPENDIUM note, Letterboxd export and Backloggd paste feed one review queue.
+// startImport parses and stores the lines, then matches them against the sources in the background;
+// the UI polls getImportSession. Nothing touches the library until commitImport.
+// See docs/SPEC.md, "Import" and "Matching and the review queue".
+import { readFileSync, statSync } from "node:fs";
+import { z } from "zod";
+import type { CatalogHit, CoreApi, EntryPatch, HitRef, ImportItemView, ImportOrigin, ImportSessionView } from "../../shared/rpc";
+import { transaction, type Db } from "../db/database";
+import { nowIso, type Clock } from "../db/time";
+import { ulid } from "../db/ulid";
+import { formatProgress, getEntryForWork, insertEntry, updateEntry, type EntryRow } from "../entries";
+import { Kind } from "../kinds";
+import { getSetting } from "../settings";
 import type { SourceService } from "../sources/service";
+import { insertManualWork } from "../works";
+import { backloggdDrafts } from "./backloggd";
+import { compendiumDrafts } from "./compendium";
+import { filesFromText, letterboxdDrafts, readLetterboxdPath } from "./letterboxd";
+import {
+	buildLibraryIndex,
+	existingWorkId,
+	findBySource,
+	findByTitle,
+	libraryWorkForHit,
+	matchKey,
+	pickAutoMatch,
+	type Choice,
+	type ImportDraft,
+	type LibraryIndex,
+} from "./match";
 
 export interface ImportServiceDeps {
 	db: Db;
 	sources: SourceService;
 	clock?: Clock;
+	/** Called after a commit that changed the library (the main process writes a backup). */
+	afterCommit?: () => void | Promise<void>;
+	/** Lookups in flight at once. Each source's own rate limiter still applies. */
+	concurrency?: number;
 }
 
-export type ImportService = Pick<CoreApi, "startImport" | "getImportSession" | "listImportSessions" | "resolveImportItem" | "commitImport">;
+export interface ImportService extends Pick<CoreApi, "startImport" | "getImportSession" | "listImportSessions" | "resolveImportItem" | "commitImport"> {
+	/** Resolves when background matching for a session (or every session) is done. Used by tests. */
+	idle(sessionId?: string): Promise<void>;
+}
 
-export function createImportService(_deps: ImportServiceDeps): ImportService {
+interface SessionRow {
+	id: string;
+	origin: ImportOrigin;
+	created_at: string;
+	committed_at: string | null;
+}
+
+interface ItemRow {
+	id: string;
+	session_id: string;
+	line_no: number;
+	raw_line: string;
+	parsed: string;
+	candidates: string | null; // NULL until matched
+	state: ImportItemView["state"];
+	resolution: string | null;
+	entry_id: string | null;
+}
+
+/** import_items.resolution: what matching found and what you chose. */
+interface Resolution {
+	/** Set by matching: a unique hit, or the work an exported line names. */
+	auto: Choice | null;
+	/** Set by matching: the library work this line already is (re-imports). */
+	library: string | null;
+	/** Set by you in the review queue; wins over auto. */
+	choice: Choice | null;
+	/** Set by commit. */
+	committed?: { workId: string; updated: boolean };
+}
+
+const MAX_TEXT = 5 * 1024 * 1024;
+
+const ChoiceZ = z.union([
+	z.object({ hit: z.object({ source: z.string().min(1), sourceId: z.string().min(1), kind: Kind }) }).strict(),
+	z.object({ manual: z.literal(true) }).strict(),
+	z.object({ skip: z.literal(true) }).strict(),
+]);
+const StartZ = z.object({
+	origin: z.enum(["compendium", "letterboxd", "backloggd"]),
+	text: z.string().max(MAX_TEXT, "That's too much text for one import.").optional(),
+	path: z.string().min(1).optional(),
+});
+
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const refOf = (h: CatalogHit | HitRef): HitRef => ({ source: h.source, sourceId: h.sourceId, kind: h.kind });
+const sameRef = (a: HitRef, b: HitRef) => a.source === b.source && a.sourceId === b.sourceId;
+
+function readTextFile(path: string): string {
+	const st = statSync(path);
+	if (st.isDirectory()) throw new Error("Choose a text or Markdown file, not a folder.");
+	if (st.size > MAX_TEXT) throw new Error("That file is too big to import.");
+	return readFileSync(path, "utf8");
+}
+
+export function createImportService(deps: ImportServiceDeps): ImportService {
+	const { db } = deps;
+	const concurrency = deps.concurrency ?? 3;
+	const running = new Map<string, Promise<void>>();
+	const committing = new Set<string>();
+
+	// --- reading rows ------------------------------------------------------------------
+
+	const getSession = (id: string) => db.query("SELECT * FROM import_sessions WHERE id = ?").get(id) as SessionRow | null;
+	const getItem = (id: string) => db.query("SELECT * FROM import_items WHERE id = ?").get(id) as ItemRow | null;
+	const sessionItems = (id: string) => db.query("SELECT * FROM import_items WHERE session_id = ? ORDER BY line_no, rowid").all(id) as ItemRow[];
+	const resolutionOf = (row: ItemRow): Resolution => ({ auto: null, library: null, choice: null, ...(row.resolution ? JSON.parse(row.resolution) : {}) });
+
+	/**
+	 * What committing this item would do: which choice applies and which library work (if any) it
+	 * updates. One function for the screen and for commit, so what you see is what you get.
+	 */
+	function target(draft: ImportDraft, res: Resolution, candidates: CatalogHit[], index: LibraryIndex): { choice: Choice | null; library: string | null } {
+		const choice = res.choice ?? res.auto;
+		if (!choice || "skip" in choice) {
+			const library = res.library && index.works.has(res.library) ? res.library : null;
+			return { choice, library };
+		}
+		if ("manual" in choice) {
+			const library = (res.library && index.works.has(res.library) ? res.library : null) ?? findByTitle(index, [draft.title], [draft.kind]);
+			return { choice, library };
+		}
+		const hit = candidates.find((c) => sameRef(c, choice.hit));
+		const library = hit
+			? libraryWorkForHit(index, hit)
+			: (findBySource(index, choice.hit.source, choice.hit.sourceId) ??
+				(res.library && index.works.has(res.library) ? res.library : null) ??
+				findByTitle(index, [draft.title], [choice.hit.kind], { manualOnly: true }));
+		return { choice, library };
+	}
+
+	function itemView(row: ItemRow, index: LibraryIndex): ImportItemView {
+		const draft = JSON.parse(row.parsed) as ImportDraft;
+		const res = resolutionOf(row);
+		const candidates = row.candidates ? (JSON.parse(row.candidates) as CatalogHit[]) : [];
+		const t = target(draft, res, candidates, index);
+		const alreadyInLibrary = res.committed
+			? res.committed.updated
+				? { workId: res.committed.workId }
+				: null
+			: t.library && !(t.choice && "skip" in t.choice)
+				? { workId: t.library }
+				: null;
+		return {
+			id: row.id,
+			lineNo: row.line_no,
+			raw: row.raw_line,
+			title: draft.title,
+			kind: draft.kind,
+			status: draft.status,
+			rating: draft.rating,
+			progressLabel: draft.progress ? formatProgress(draft.progress, draft.kind) : null,
+			note: draft.note,
+			warnings: draft.warnings,
+			state: row.state,
+			candidates: candidates.map((c) => ({ ...c, inLibrary: c.inLibrary ?? null })),
+			choice: t.choice,
+			alreadyInLibrary,
+		};
+	}
+
+	function sessionView(s: SessionRow): ImportSessionView {
+		const counts = db
+			.query("SELECT state, COUNT(*) AS n, SUM(candidates IS NOT NULL) AS matched FROM import_items WHERE session_id = ? GROUP BY state")
+			.all(s.id) as { state: ImportItemView["state"]; n: number; matched: number }[];
+		const n = (state: string) => counts.find((c) => c.state === state)?.n ?? 0;
+		return {
+			id: s.id,
+			origin: s.origin,
+			createdAt: s.created_at,
+			committedAt: s.committed_at,
+			total: counts.reduce((a, c) => a + c.n, 0),
+			autoMatched: n("auto_matched"),
+			needsReview: n("needs_review"),
+			resolved: n("resolved"),
+			skipped: n("skipped"),
+			matching: running.has(s.id),
+			matchedSoFar: counts.reduce((a, c) => a + (c.matched ?? 0), 0),
+		};
+	}
+
+	// --- background matching -------------------------------------------------------------
+
+	/** Stores what matching found. Your own choice, if you already made one, is never overwritten. */
+	function saveMatch(itemId: string, candidates: CatalogHit[], found: { auto: Choice | null; library: string | null }, warning?: string) {
+		transaction(db, () => {
+			const row = getItem(itemId);
+			if (!row || row.entry_id) return;
+			const draft = JSON.parse(row.parsed) as ImportDraft;
+			const res = resolutionOf(row);
+			const auto = draft.review ? null : found.auto;
+			res.auto = auto;
+			res.library = found.library;
+			if (warning) draft.warnings.push(warning);
+			// A perfect match settles "may be several titles" and "the kind is a guess".
+			if (auto) draft.warnings = draft.warnings.filter((w) => !w.startsWith("May be more than one title") && !w.startsWith("No medium header"));
+			const state = res.choice ? row.state : auto || found.library ? "auto_matched" : "needs_review";
+			db.query("UPDATE import_items SET candidates = ?, resolution = ?, parsed = ?, state = ? WHERE id = ?").run(
+				JSON.stringify(candidates),
+				JSON.stringify(res),
+				JSON.stringify(draft),
+				state,
+				itemId,
+			);
+		});
+	}
+
+	/** Lines that need no search: exported lines that name their work, and titles already in the library. */
+	function quickMatch(draft: ImportDraft, index: LibraryIndex): { auto: Choice | null; library: string | null } | null {
+		if (draft.ref && "manual" in draft.ref) return { auto: { manual: true }, library: findByTitle(index, [draft.title], [draft.kind]) };
+		if (draft.ref) {
+			const hit: HitRef = { source: draft.ref.source, sourceId: draft.ref.sourceId, kind: draft.kind };
+			return { auto: { hit }, library: findBySource(index, hit.source, hit.sourceId) };
+		}
+		// Hand-made library works still get a search, so commit can link them to a source.
+		const library = findByTitle(index, [draft.title], draft.kinds, { sourcedOnly: true });
+		return library ? { auto: null, library } : null;
+	}
+
+	async function matchSession(sessionId: string) {
+		const rows = db.query("SELECT id, parsed FROM import_items WHERE session_id = ? AND candidates IS NULL ORDER BY line_no").all(sessionId) as {
+			id: string;
+			parsed: string;
+		}[];
+		const index = buildLibraryIndex(db);
+		const queue: { id: string; draft: ImportDraft }[] = [];
+		for (const r of rows) {
+			const draft = JSON.parse(r.parsed) as ImportDraft;
+			const quick = quickMatch(draft, index);
+			if (quick) saveMatch(r.id, [], quick);
+			else queue.push({ id: r.id, draft });
+		}
+		let next = 0;
+		const worker = async () => {
+			while (next < queue.length) {
+				const { id, draft } = queue[next++]!;
+				let results: CatalogHit[] = [];
+				let warning: string | undefined;
+				try {
+					results = await deps.sources.searchForImport(draft.title, draft.kinds, draft.year);
+				} catch (e) {
+					warning = `Search failed: ${message(e)}`;
+				}
+				const auto = pickAutoMatch(draft, results);
+				const candidates = results.slice(0, 5);
+				if (auto && !candidates.includes(auto)) candidates.splice(4, 1, auto);
+				const library = auto ? libraryWorkForHit(index, auto) : null;
+				saveMatch(id, candidates, { auto: auto ? { hit: refOf(auto) } : null, library }, warning);
+			}
+		};
+		await Promise.all(Array.from({ length: Math.max(1, concurrency) }, worker));
+	}
+
+	function startMatching(sessionId: string) {
+		if (running.has(sessionId)) return;
+		const p = matchSession(sessionId)
+			.catch((e) => console.error("[import] matching stopped:", e))
+			.finally(() => running.delete(sessionId));
+		running.set(sessionId, p);
+	}
+
+	/** After a restart, a session that was still matching picks up where it left off. */
+	function resumeIfNeeded(s: SessionRow) {
+		if (s.committed_at || running.has(s.id)) return;
+		const left = db.query("SELECT 1 FROM import_items WHERE session_id = ? AND candidates IS NULL LIMIT 1").get(s.id);
+		if (left) startMatching(s.id);
+	}
+
+	// --- parsing -------------------------------------------------------------------------
+
+	function parseInput(origin: ImportOrigin, text: string | undefined, path: string | undefined): ImportDraft[] {
+		if (origin === "letterboxd") {
+			const files = path ? readLetterboxdPath(path) : filesFromText(text ?? "");
+			if (!Object.keys(files).length) {
+				throw new Error("No Letterboxd files found. Choose the export ZIP, its folder, or watched.csv, ratings.csv, diary.csv, watchlist.csv.");
+			}
+			return letterboxdDrafts(files);
+		}
+		const body = text ?? (path ? readTextFile(path) : "");
+		if (origin === "backloggd") return backloggdDrafts(body);
+		const { drafts, links } = compendiumDrafts(body, { aliases: getSetting(db, "aliases"), groupHeaders: getSetting(db, "medium_groups") });
+		// The note's Letterboxd/Backloggd links go back into the exported file's header.
+		if (links.letterboxd || links.backloggd) {
+			db.query("INSERT INTO settings (key, value) VALUES ('profile_links', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(
+				JSON.stringify(links),
+			);
+		}
+		return drafts;
+	}
+
+	// --- committing ----------------------------------------------------------------------
+
+	function updateFromDraft(ctx: Parameters<typeof updateEntry>[0], entry: EntryRow, d: ImportDraft) {
+		// Lines from an exported file are the whole truth, so blanks clear things too. Lines from
+		// elsewhere only add what they actually say. Note and "why" are never touched.
+		const exact = d.ref !== null;
+		const patch: EntryPatch = { status: d.status };
+		if (d.progress || exact) patch.progress = d.progress ? { ...d.progress } : null;
+		if (d.rating !== null || exact) {
+			patch.rating = d.rating;
+			if (d.rating !== null && d.provisional !== null) patch.provisional = d.provisional;
+		}
+		if (d.loved || exact) patch.loved = d.loved;
+		// Real dates from the source fill gaps; they never replace dates you set.
+		if (d.startedOn && !entry.started_on) patch.startedOn = d.startedOn;
+		if (d.finishedOn && !entry.finished_on) patch.finishedOn = d.finishedOn;
+		updateEntry(ctx, entry.id, patch);
+	}
+
 	return {
-		startImport: async () => ({ ok: false, error: "Import isn't implemented yet." }),
-		getImportSession: async () => null,
-		listImportSessions: async () => [],
-		resolveImportItem: async () => ({ ok: false, error: "Import isn't implemented yet." }),
-		commitImport: async () => ({ ok: false, error: "Import isn't implemented yet." }),
+		async startImport(p) {
+			const parsedP = StartZ.safeParse(p);
+			if (!parsedP.success) return { ok: false, error: parsedP.error.issues.map((i) => i.message).join("; ") };
+			const { origin, text, path } = parsedP.data;
+			if (!text?.trim() && !path) return { ok: false, error: "Paste something or choose a file first." };
+			let drafts: ImportDraft[];
+			try {
+				drafts = parseInput(origin, text?.trim() ? text : undefined, path);
+			} catch (e) {
+				const code = (e as { code?: string }).code;
+				return { ok: false, error: code === "ENOENT" ? "That file couldn't be found." : message(e) };
+			}
+			if (!drafts.some((d) => !d.skip)) return { ok: false, error: "Nothing to import was found in that." };
+
+			const sessionId = ulid();
+			transaction(db, () => {
+				db.query("INSERT INTO import_sessions (id, origin, created_at) VALUES (?, ?, ?)").run(sessionId, origin, nowIso(deps.clock));
+				const insert = db.query(
+					"INSERT INTO import_items (id, session_id, line_no, raw_line, parsed, candidates, state, resolution) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+				);
+				for (const d of drafts) {
+					insert.run(
+						ulid(),
+						sessionId,
+						d.lineNo,
+						d.raw,
+						JSON.stringify(d),
+						d.skip ? "[]" : null,
+						d.skip ? "skipped" : "needs_review",
+						d.skip ? JSON.stringify({ auto: null, library: null, choice: { skip: true } }) : null,
+					);
+				}
+			});
+			startMatching(sessionId);
+			return { ok: true, sessionId };
+		},
+
+		async getImportSession(p) {
+			const s = getSession(z.object({ sessionId: z.string() }).parse(p).sessionId);
+			if (!s) return null;
+			resumeIfNeeded(s);
+			const index = buildLibraryIndex(db);
+			return { session: sessionView(s), items: sessionItems(s.id).map((r) => itemView(r, index)) };
+		},
+
+		async listImportSessions() {
+			const rows = db.query("SELECT * FROM import_sessions ORDER BY created_at DESC, id DESC").all() as SessionRow[];
+			return rows.map(sessionView);
+		},
+
+		async resolveImportItem(p) {
+			const parsed = z.object({ itemId: z.string(), choice: ChoiceZ }).safeParse(p);
+			if (!parsed.success) return { ok: false, error: "That choice isn't valid." };
+			const { itemId, choice } = parsed.data;
+			const row = getItem(itemId);
+			if (!row) return { ok: false, error: "That item no longer exists." };
+			if (row.entry_id) return { ok: false, error: "That one is already in your library." };
+			const res = resolutionOf(row);
+			res.choice = choice as Choice;
+			db.query("UPDATE import_items SET resolution = ?, state = ? WHERE id = ?").run(
+				JSON.stringify(res),
+				"skip" in choice ? "skipped" : "resolved",
+				itemId,
+			);
+			return { ok: true };
+		},
+
+		async commitImport(p) {
+			const { sessionId } = z.object({ sessionId: z.string() }).parse(p);
+			const session = getSession(sessionId);
+			if (!session) return { ok: false, error: "That import no longer exists." };
+			if (running.has(sessionId)) return { ok: false, error: "Still matching. Commit when it's done." };
+			if (committing.has(sessionId)) return { ok: false, error: "Already committing." };
+			committing.add(sessionId);
+			try {
+				return await commit(session);
+			} finally {
+				committing.delete(sessionId);
+			}
+		},
+
+		async idle(sessionId) {
+			if (sessionId) await running.get(sessionId);
+			else await Promise.all([...running.values()]);
+		},
 	};
+
+	async function commit(session: SessionRow) {
+		type Plan = { row: ItemRow; draft: ImportDraft; res: Resolution; choice: Choice | null; library: string | null; workId?: string };
+		const index = buildLibraryIndex(db);
+		const plans: Plan[] = [];
+		const problems = new Map<string, string>();
+		for (const row of sessionItems(session.id)) {
+			if (row.entry_id || row.state === "skipped") continue;
+			const draft = JSON.parse(row.parsed) as ImportDraft;
+			const res = resolutionOf(row);
+			const candidates = row.candidates ? (JSON.parse(row.candidates) as CatalogHit[]) : [];
+			const t = target(draft, res, candidates, index);
+			if (t.choice && "skip" in t.choice) continue;
+			if (!t.choice && !t.library) continue; // still needs review
+			plans.push({ row, draft, res, ...t });
+		}
+
+		// 1. Network first: fetch and store every new work, so the transaction below is DB-only.
+		for (const plan of plans) {
+			const c = plan.choice;
+			if (!c || !("hit" in c)) continue;
+			const hit = c.hit;
+			if (plan.library) {
+				// A hand-made work you already have gets linked to the source you picked. Best effort.
+				const manual = (db.query("SELECT source FROM works WHERE id = ?").get(plan.library) as { source: string } | null)?.source === "manual";
+				if (manual) await deps.sources.rematchWork({ workId: plan.library, ...hit }).catch(() => null);
+				continue;
+			}
+			try {
+				plan.workId = existingWorkId(db, hit.source, hit.sourceId) ?? (await deps.sources.upsertWorkFromHit(hit));
+			} catch (e) {
+				problems.set(plan.row.id, `Couldn't fetch its details: ${message(e)}`);
+			}
+		}
+
+		// 2. One transaction for the library. Each item gets a savepoint, so one bad line can't sink the rest.
+		const ctx = { db, clock: deps.clock, origin: "import" as const };
+		const entryOrigin = session.origin;
+		let created = 0;
+		let updated = 0;
+		const madeByHand = new Map<string, string>();
+		transaction(db, () => {
+			for (const plan of plans) {
+				if (problems.has(plan.row.id)) continue;
+				const { draft: d, choice } = plan;
+				try {
+					transaction(db, () => {
+						let workId = plan.library ?? plan.workId ?? null;
+						if (!workId && choice && "manual" in choice) {
+							const key = `${d.kind}:${matchKey(d.title)}`;
+							workId = madeByHand.get(key) ?? null;
+							if (!workId) {
+								workId = insertManualWork(db, { title: d.title, kind: d.kind, releaseDate: d.year ? String(d.year) : null }, deps.clock);
+								madeByHand.set(key, workId);
+							}
+						}
+						if (!workId) throw new Error("Nothing to add.");
+						const existing = getEntryForWork(db, workId);
+						let entryId: string;
+						if (existing) {
+							updateFromDraft(ctx, existing, d);
+							entryId = existing.id;
+							updated++;
+						} else {
+							entryId = insertEntry(ctx, workId, {
+								status: d.status,
+								progress: d.progress,
+								rating: d.rating,
+								provisional: d.provisional ?? undefined,
+								loved: d.loved,
+								why: d.why,
+								note: d.note,
+								owned: d.owned,
+								startedOn: d.startedOn,
+								finishedOn: d.finishedOn,
+								timesCompleted: d.timesCompleted ?? undefined,
+								entryOrigin,
+							});
+							created++;
+						}
+						const res: Resolution = { ...plan.res, committed: { workId, updated: Boolean(existing) } };
+						db.query("UPDATE import_items SET entry_id = ?, resolution = ? WHERE id = ?").run(entryId, JSON.stringify(res), plan.row.id);
+					});
+				} catch (e) {
+					problems.set(plan.row.id, `Couldn't add it: ${message(e)}`);
+				}
+			}
+		});
+
+		// Problems stay in the queue with a note saying why, to fix and commit again.
+		for (const [itemId, problem] of problems) {
+			const row = getItem(itemId);
+			if (!row) continue;
+			const draft = JSON.parse(row.parsed) as ImportDraft;
+			if (!draft.warnings.includes(problem)) draft.warnings.push(problem);
+			db.query("UPDATE import_items SET parsed = ?, state = 'needs_review' WHERE id = ?").run(JSON.stringify(draft), itemId);
+		}
+
+		const left = db.query("SELECT COUNT(*) AS n FROM import_items WHERE session_id = ? AND entry_id IS NULL AND state != 'skipped'").get(session.id) as {
+			n: number;
+		};
+		const skipped = db.query("SELECT COUNT(*) AS n FROM import_items WHERE session_id = ? AND state = 'skipped'").get(session.id) as { n: number };
+		if (left.n === 0) db.query("UPDATE import_sessions SET committed_at = ? WHERE id = ?").run(nowIso(deps.clock), session.id);
+		if (created + updated > 0 && deps.afterCommit) {
+			try {
+				await deps.afterCommit();
+			} catch (e) {
+				console.error("[import] after-commit hook failed:", e);
+			}
+		}
+		return { ok: true as const, created, updated, skipped: skipped.n, pending: left.n };
+	}
 }

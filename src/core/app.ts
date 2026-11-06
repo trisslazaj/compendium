@@ -59,8 +59,9 @@ export function createCore(deps: CoreDeps): CoreApi {
 	const ctx = { db, clock: deps.clock, origin: "app" as const };
 	const coverCtx = { db, dataDir: deps.app.dataDir, clock: deps.clock, fetch: deps.fetch };
 	const sources = createSourceService({ db, dataDir: deps.app.dataDir, secrets, clock: deps.clock, fetch: deps.fetch, onQueue: deps.onQueue });
-	const imports = createImportService({ db, sources, clock: deps.clock });
 	const backups = deps.backups ?? createBackupService({ db, dataDir: deps.app.dataDir, appVersion: deps.app.version, clock: deps.clock });
+	// The spec backs up after every import commit, so a bad import can always be undone.
+	const imports = createImportService({ db, sources, clock: deps.clock, afterCommit: async () => void (await backups.backupNow({})) });
 
 	return {
 		async getAppInfo(): Promise<AppInfo> {
@@ -133,6 +134,14 @@ export function createCore(deps: CoreDeps): CoreApi {
 			// Only URLs from the source catalog can be opened, never one sent by the UI.
 			const url = SOURCES.find((s) => s.id === sourceId)?.getKeyUrl;
 			if (!url) return { ok: false, error: "That source has no key page." };
+			shell.openExternal(url);
+			return { ok: true };
+		},
+
+		async openSourcePage(p) {
+			const { workId } = z.object({ workId: z.string() }).parse(p);
+			const url = getWorkRow(db, workId)?.source_url;
+			if (!url || !/^https?:\/\//i.test(url)) return { ok: false, error: "This work has no source page." };
 			shell.openExternal(url);
 			return { ok: true };
 		},
@@ -235,7 +244,7 @@ export function createCore(deps: CoreDeps): CoreApi {
 		// --- home, sources, import, backup, stats ------------------------------------------
 		// Services are wired method by method, so nothing internal is ever exposed over RPC.
 
-		getHome: async () => getHome(db),
+		getHome: async () => getHome(db, deps.clock),
 
 		searchPlan: (p) => sources.searchPlan(p),
 		searchLibrary: (p) => sources.searchLibrary(p),

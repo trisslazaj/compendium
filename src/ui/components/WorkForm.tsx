@@ -4,7 +4,7 @@ import type { CoverInput, Creator, Kind, Status, Unit, WorkInput, WorkView } fro
 import { api } from "../rpc";
 import { useRefreshLibrary } from "../lib/mutations";
 import { KIND_LABEL, KINDS, ROLES, ROLE_LABEL, STATUS_LABEL, STATUS_ORDER, UNIT_LABEL } from "../lib/format";
-import { useUi } from "../state";
+import { useUiActions } from "../state";
 import { Dialog } from "./Dialog";
 
 const UNITS: Unit[] = ["chapter", "episode", "volume", "page", "track", "none"];
@@ -37,14 +37,14 @@ const DEFAULT_ROLE: Record<Kind, string> = {
 	album: "musician",
 };
 
-/** Add a work by hand, or (with `work`) edit a hand-added one. */
-export function WorkForm({ work, onClose }: { work?: WorkView; onClose: () => void }) {
+/** Add a work by hand (optionally prefilled with `initialTitle`), or (with `work`) edit a hand-added one. */
+export function WorkForm({ work, onClose, initialTitle }: { work?: WorkView; onClose: () => void; initialTitle?: string }) {
 	const navigate = useNavigate();
 	const refresh = useRefreshLibrary();
-	const { toast } = useUi();
+	const { toast } = useUiActions();
 	const editing = Boolean(work);
 
-	const [title, setTitle] = useState(work?.title ?? "");
+	const [title, setTitle] = useState(work?.title ?? initialTitle ?? "");
 	const [kind, setKind] = useState<Kind>(work?.kind ?? "manga");
 	const [status, setStatus] = useState<Status>("backlog");
 	const [releaseDate, setReleaseDate] = useState(work?.releaseDate ?? "");
@@ -112,9 +112,9 @@ export function WorkForm({ work, onClose }: { work?: WorkView; onClose: () => vo
 	};
 
 	return (
-		<Dialog title={editing ? "Edit details" : "Add manually"} onClose={onClose} width={620}>
+		<Dialog title={editing ? "Edit Details" : "Add Manually"} onClose={onClose} width={600}>
 			<form
-				className="flex flex-col gap-4"
+				className="flex flex-col gap-3.5"
 				onSubmit={(e) => {
 					e.preventDefault();
 					void submit();
@@ -123,7 +123,7 @@ export function WorkForm({ work, onClose }: { work?: WorkView; onClose: () => vo
 				<Field label="Title">
 					<input className={input} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Berserk" />
 				</Field>
-				<div className="grid grid-cols-2 gap-4">
+				<div className="grid grid-cols-2 gap-3">
 					<Field label="Kind">
 						<select className={input} value={kind} onChange={(e) => changeKind(e.target.value as Kind)}>
 							{KINDS.map((k) => (
@@ -159,13 +159,13 @@ export function WorkForm({ work, onClose }: { work?: WorkView; onClose: () => vo
 						{creators.map((c, i) => (
 							<div key={i} className="flex gap-2">
 								<input
-									className={`${input} flex-1`}
+									className="field min-w-0 flex-1"
 									value={c.name}
 									placeholder="Kentaro Miura"
 									onChange={(e) => setCreators((cs) => cs.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))}
 								/>
 								<select
-									className={`${input} w-36`}
+									className="field w-36 shrink-0"
 									value={c.role}
 									onChange={(e) => setCreators((cs) => cs.map((x, j) => (j === i ? { ...x, role: e.target.value } : x)))}
 								>
@@ -177,7 +177,7 @@ export function WorkForm({ work, onClose }: { work?: WorkView; onClose: () => vo
 								</select>
 							</div>
 						))}
-						<button type="button" className="self-start text-sm text-ash hover:text-bone" onClick={() => setCreators((cs) => [...cs, { name: "", role: "artist" }])}>
+						<button type="button" className="btn-ghost -ml-2 self-start" onClick={() => setCreators((cs) => [...cs, { name: "", role: "artist" }])}>
 							+ Another person or studio
 						</button>
 					</div>
@@ -187,7 +187,7 @@ export function WorkForm({ work, onClose }: { work?: WorkView; onClose: () => vo
 						<input className={input} value={seasons} onChange={(e) => setSeasons(e.target.value)} placeholder="10, 10, 10, 10" />
 					</Field>
 				) : (
-					<div className="grid grid-cols-2 gap-4">
+					<div className="grid grid-cols-2 gap-3">
 						<Field label="Progress in">
 							<select className={input} value={unit} onChange={(e) => setUnit(e.target.value as Unit)}>
 								{UNITS.map((u) => (
@@ -206,7 +206,7 @@ export function WorkForm({ work, onClose }: { work?: WorkView; onClose: () => vo
 					<div className="flex items-center gap-2">
 						<button
 							type="button"
-							className="shrink-0 border border-seam px-3 py-1.5 text-sm text-bone hover:border-steel-hi"
+							className="btn shrink-0"
 							onClick={async () => {
 								const r = await api.pickImageFile({});
 								if (r.path) {
@@ -218,27 +218,27 @@ export function WorkForm({ work, onClose }: { work?: WorkView; onClose: () => vo
 							Choose file…
 						</button>
 						{coverPath ? (
-							<span className="min-w-0 flex-1 truncate font-mono text-xs text-bone" title={coverPath}>
+							<span className="min-w-0 flex-1 truncate text-[12.5px] text-text" title={coverPath}>
 								{coverPath.split("/").pop()}
-								<button type="button" className="ml-2 text-ash hover:text-bone" onClick={() => setCoverPath(null)}>
+								<button type="button" className="ml-2 text-text-3 hover:text-text" onClick={() => setCoverPath(null)}>
 									×
 								</button>
 							</span>
 						) : (
-							<input className={`${input} flex-1`} value={coverUrl} onChange={(e) => setCoverUrl(e.target.value)} placeholder="or paste https://…" />
+							<input className="field min-w-0 flex-1" value={coverUrl} onChange={(e) => setCoverUrl(e.target.value)} placeholder="or paste https://…" />
 						)}
 					</div>
 				</Field>
 				<Field label="Synopsis">
-					<textarea className={`${input} h-20 resize-none`} value={synopsis} onChange={(e) => setSynopsis(e.target.value)} />
+					<textarea className={`${input} h-20 resize-none leading-snug`} value={synopsis} onChange={(e) => setSynopsis(e.target.value)} />
 				</Field>
-				{error && <p className="text-sm text-rust-hot">{error}</p>}
-				<div className="flex justify-end gap-2">
-					<button type="button" onClick={onClose} className="border border-seam px-3 py-1.5 text-sm text-ash hover:text-bone">
+				{error && <p className="text-[12.5px] text-danger">{error}</p>}
+				<div className="-mx-5 -mb-5 mt-1 flex justify-end gap-2 border-t border-line px-5 py-3">
+					<button type="button" onClick={onClose} className="btn">
 						Cancel
 					</button>
-					<button type="submit" disabled={busy} className="border border-rust bg-rust/20 px-4 py-1.5 text-sm text-bone hover:bg-rust/35 disabled:opacity-50">
-						{busy ? "Saving…" : editing ? "Save" : "Add"}
+					<button type="submit" disabled={busy} className="btn-primary">
+						{busy ? "Saving…" : editing ? "Save" : "Add to Library"}
 					</button>
 				</div>
 			</form>
@@ -246,14 +246,14 @@ export function WorkForm({ work, onClose }: { work?: WorkView; onClose: () => vo
 	);
 }
 
-const input = "border border-seam bg-niche px-3 py-1.5 text-sm text-bone placeholder:text-ash-dim outline-none focus:border-steel-hi disabled:opacity-40";
+const input = "field w-full disabled:opacity-40";
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
 	return (
-		<div className="flex flex-col gap-1.5">
-			<span className="text-xs uppercase tracking-[0.2em] text-ash">{label}</span>
+		<div className="flex flex-col gap-1">
+			<span className="text-[12px] font-semibold text-text-2">{label}</span>
 			{children}
-			{hint && <span className="text-xs text-ash-dim">{hint}</span>}
+			{hint && <span className="text-[11.5px] text-text-3">{hint}</span>}
 		</div>
 	);
 }

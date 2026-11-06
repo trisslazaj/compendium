@@ -1,0 +1,407 @@
+{
+  "data": [
+    {
+      "id": "164",
+      "type": "categories",
+      "attributes": {
+        "title": "Romance",
+        "slug": "romance",
+        "totalMediaCount": 27931,
+        "nsfw": false
+      }
+    },
+    {
+      "id": "156",
+      "type": "categories",
+      "attributes": {
+        "title": "Fantasy",
+        "slug": "fantasy",
+        "totalMediaCount": 26632,
+        "nsfw": false
+      }
+    },
+    {
+      "id": "160",
+      "type": "categories",
+      "attributes": {
+        "title": "Comedy",
+        "slug": "comedy",
+        "totalMediaCount": 26004,
+        "nsfw": false
+      }
+    },
+    {
+      "id": "150",
+      "type": "categories",
+      "attributes": {
+        "title": "Action",
+        "slug": "action",
+        "totalMediaCount": 18497,
+        "nsfw": false
+      }
+    },
+    {
+      "id": "184",
+      "type": "categories",
+      "attributes": {
+        "title": "Drama",
+        "slug": "drama",
+        "totalMediaCount": 18141,
+        "nsfw": false
+      }
+    },
+    {
+      "id": "172",
+      "type": "categories",
+      "attributes": {
+        "title": "School Life",
+        "slug": "school-life",
+        "totalMediaCount": 11693,
+        "nsfw": false
+      }
+    },
+    {
+      "id": "157",
+      "type": "categories",
+      "attributes": {
+        "title": "Adventure",
+        "slug": "adventure",
+        "totalMediaCount": 10908,
+        "nsfw": false
+      }
+    },
+    {
+      "id": "169",
+      "type": "categories",
+      "attributes": {
+        "title": "Slice of Life",
+        "slug": "slice-of-life",
+        "totalMediaCount": 10785,
+        "nsfw": false
+      }
+    },
+    {
+      "id": "236",
+      "type": "categories",
+      "attributes": {
+        "title": "Yaoi",
+        "slug": "yaoi",
+        "totalMediaCount": 8430,
+        "nsfw": false
+      }
+    },
+    {
+      "id": "155",
+      "type": "categories",
+      "attributes": {
+        "title": "Science Fiction",
+        "slug": "science-fiction",
+        "totalMediaCount": 6973,
+        "nsfw": false
+      }
+    },
+    {
+      "id": "122",
+      "type": "categories",
+      "attributes": {
+        "title": "Shoujo Ai",
+        "slug": "shoujo-ai",
+        "totalMediaCount": 5886,
+        "nsfw": false
+      }
+    },
+    {
+      "id": "162",
+      "type": "categories",
+      "attributes": {
+        "title": "Ecchi",
+        "slug": "ecchi",
+        "totalMediaCount": 5827,
+        "nsfw": false
+      }
+    },
+    {
+      "id": "233",
+      "type": "categories",
+      "attributes": {
+        "title": "Supernatural",
+        "slug": "supernatural",
+        "totalMediaCount": 4595,
+        "nsfw": false
+      }
+    },
+    {
+      "id": "132",
+      "type": "categories",
+      "attributes": {
+        "title": "Music",
+        "slug": "music",
+        "totalMediaCount": 4514,
+        "nsfw": false
+      }
+    },
+    {
+      "id": "62",
+      "type": "categories",
+      "attributes": {
+        "title": "Historical",
+        "slug": "historical",
+        "totalMediaCount": 4383,
+        "nsfw": false
+      }
+    },
+    {
+      "id": "180",
+      "type": "categories",
+      "attributes": {
+        "title": "Sports",
+        "slug": "sports",
+        "totalMediaCount": 4207,
+        "nsfw": false
+      }
+    },
+    {
+      "id": "25",
+      "type": "categories",
+      "attributes": {
+        "title": "Magic",
+        "slug": "magic",
+        "totalMediaCount": 4078,
+        "nsfw": false
+      }
+    },
+    {
+      "id": "234",
+      "type": "categories",
+      "attributes": {
+        "title": "Mystery",
+        "slug": "mystery",
+        "totalMediaCount": 4000,
+        "nsfw": false
+      }
+    },
+    {
+      "id": "165",
+      "type": "categories",
+      "attributes": {
+        "title": "Harem",
+        "slug": "harem",
+        "totalMediaCount": 3750,
+        "nsfw": false
+      }
+    },
+    {
+      "id": "243",
+      "type": "categories",
+      "attributes": {
+        "title": "Shounen",
+        "slug": "shounen",
+        "totalMediaCount": 3664,
+        "nsfw": false
+      }
+    },
+    {
+      "id": "232",
+      "type": "categories",
+      "attributes": {
+        "title": "Psychological",
+        "slug": "psychological",
+        "totalMediaCount": 3521,
+        "nsfw": false
+      }
+    },
+    {
+      "id": "244",
+      "type": "categories",
+      "attributes": {
+        "title": "Seinen",
+        "slug": "seinen",
+        "totalMediaCount": 3229,
+        "nsfw": false
+      }
+    },
+    {
+      "id": "81",
+      "type": "categories",
+      "attributes": {
+        "title": "Japan",
+        "slug": "japan",
+        "totalMediaCount": 3151,
+        "nsfw": false
+      }
+    },
+    {
+      "id": "158",
+      "type": "categories",
+      "attributes": {
+        "title": "Horror",
+        "slug": "horror",
+        "totalMediaCount": 3039,
+        "nsfw": false
+      }
+    },
+    {
+      "id": "246",
+      "type": "categories",
+      "attributes": {
+        "title": "Isekai",
+        "slug": "isekai",
+        "totalMediaCount": 2813,
+        "nsfw": false
+      }
+    },
+    {
+      "id": "159",
+      "type": "categories",
+      "attributes": {
+        "title": "Thriller",
+        "slug": "thriller",
+        "totalMediaCount": 2787,
+        "nsfw": false
+      }
+    },
+    {
+      "id": "54",
+      "type": "categories",
+      "attributes": {
+        "title": "Earth",
+        "slug": "earth",
+        "totalMediaCount": 2754,
+        "nsfw": false
+      }
+    },
+    {
+      "id": "239",
+      "type": "categories",
+      "attributes": {
+        "title": "Kids",
+        "slug": "kids",
+        "totalMediaCount": 2723,
+        "nsfw": false
+      }
+    },
+    {
+      "id": "242",
+      "type": "categories",
+      "attributes": {
+        "title": "Shoujo",
+        "slug": "shoujo",
+        "totalMediaCount": 2661,
+        "nsfw": false
+      }
+    },
+    {
+      "id": "30",
+      "type": "categories",
+      "attributes": {
+        "title": "Martial Arts",
+        "slug": "martial-arts",
+        "totalMediaCount": 2611,
+        "nsfw": false
+      }
+    },
+    {
+      "id": "123",
+      "type": "categories",
+      "attributes": {
+        "title": "Shounen Ai",
+        "slug": "shounen-ai",
+        "totalMediaCount": 2471,
+        "nsfw": false
+      }
+    },
+    {
+      "id": "48",
+      "type": "categories",
+      "attributes": {
+        "title": "Present",
+        "slug": "present",
+        "totalMediaCount": 2452,
+        "nsfw": false
+      }
+    },
+    {
+      "id": "144",
+      "type": "categories",
+      "attributes": {
+        "title": "Asia",
+        "slug": "asia",
+        "totalMediaCount": 2255,
+        "nsfw": false
+      }
+    },
+    {
+      "id": "59",
+      "type": "categories",
+      "attributes": {
+        "title": "Mecha",
+        "slug": "mecha",
+        "totalMediaCount": 2099,
+        "nsfw": false
+      }
+    },
+    {
+      "id": "67",
+      "type": "categories",
+      "attributes": {
+        "title": "Demon",
+        "slug": "demon",
+        "totalMediaCount": 2021,
+        "nsfw": false
+      }
+    },
+    {
+      "id": "47",
+      "type": "categories",
+      "attributes": {
+        "title": "Super Power",
+        "slug": "super-power",
+        "totalMediaCount": 1965,
+        "nsfw": false
+      }
+    },
+    {
+      "id": "52",
+      "type": "categories",
+      "attributes": {
+        "title": "Fantasy World",
+        "slug": "fantasy-world",
+        "totalMediaCount": 1544,
+        "nsfw": false
+      }
+    },
+    {
+      "id": "245",
+      "type": "categories",
+      "attributes": {
+        "title": "Josei",
+        "slug": "josei",
+        "totalMediaCount": 1515,
+        "nsfw": false
+      }
+    },
+    {
+      "id": "108",
+      "type": "categories",
+      "attributes": {
+        "title": "Violence",
+        "slug": "violence",
+        "totalMediaCount": 1401,
+        "nsfw": false
+      }
+    },
+    {
+      "id": "207",
+      "type": "categories",
+      "attributes": {
+        "title": "Military",
+        "slug": "military",
+        "totalMediaCount": 1349,
+        "nsfw": false
+      }
+    }
+  ],
+  "meta": {
+    "count": 218
+  }
+}

@@ -1,0 +1,10 @@
+{
+	"_note": "synthetic: hand-made from TMDB's documented /3/genre/movie/list response shape, trimmed",
+	"genres": [
+		{ "id": 28, "name": "Action" },
+		{ "id": 16, "name": "Animation" },
+		{ "id": 35, "name": "Comedy" },
+		{ "id": 18, "name": "Drama" },
+		{ "id": 878, "name": "Science Fiction" }
+	]
+}

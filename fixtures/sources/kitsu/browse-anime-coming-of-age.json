@@ -1,0 +1,151 @@
+{
+  "data": [
+    {
+      "id": "10028",
+      "type": "anime",
+      "attributes": {
+        "slug": "koe-no-katachi",
+        "canonicalTitle": "Koe no Katachi",
+        "titles": {
+          "en": "A Silent Voice",
+          "en_jp": "Koe no Katachi",
+          "en_us": "A Silent Voice",
+          "ja_jp": "聲の形"
+        },
+        "abbreviatedTitles": [
+          "The Shape of Voice",
+          "A Silent Voice: The Movie"
+        ],
+        "startDate": "2016-09-17",
+        "subtype": "movie",
+        "status": "finished",
+        "episodeCount": 1,
+        "posterImage": {
+          "tiny": "https://media.kitsu.app/anime/poster_images/10028/tiny.jpg",
+          "small": "https://media.kitsu.app/anime/poster_images/10028/small.jpg",
+          "medium": "https://media.kitsu.app/anime/poster_images/10028/medium.jpg",
+          "large": "https://media.kitsu.app/anime/poster_images/10028/large.jpg",
+          "original": "https://media.kitsu.app/anime/poster_images/10028/original.jpeg"
+        }
+      }
+    },
+    {
+      "id": "176",
+      "type": "anime",
+      "attributes": {
+        "slug": "spirited-away",
+        "canonicalTitle": "Spirited Away",
+        "titles": {
+          "en": "Spirited Away",
+          "en_jp": "Sen to Chihiro no Kamikakushi",
+          "ja_jp": "千と千尋の神隠し"
+        },
+        "abbreviatedTitles": [
+          "Sen and Chihiro's Spiriting Away"
+        ],
+        "startDate": "2001-07-20",
+        "subtype": "movie",
+        "status": "finished",
+        "episodeCount": 1,
+        "posterImage": {
+          "tiny": "https://media.kitsu.app/anime/poster_images/176/tiny.jpg",
+          "small": "https://media.kitsu.app/anime/poster_images/176/small.jpg",
+          "medium": "https://media.kitsu.app/anime/poster_images/176/medium.jpg",
+          "large": "https://media.kitsu.app/anime/poster_images/176/large.jpg",
+          "original": "https://media.kitsu.app/anime/poster_images/176/original.jpg"
+        }
+      }
+    },
+    {
+      "id": "3532",
+      "type": "anime",
+      "attributes": {
+        "slug": "toradora",
+        "canonicalTitle": "Toradora!",
+        "titles": {
+          "en": "Toradora!",
+          "en_jp": "Toradora!",
+          "en_us": "Toradora!",
+          "ja_jp": "とらドラ！"
+        },
+        "abbreviatedTitles": [
+          "Tiger X Dragon"
+        ],
+        "startDate": "2008-10-02",
+        "subtype": "TV",
+        "status": "finished",
+        "episodeCount": 25,
+        "posterImage": {
+          "tiny": "https://media.kitsu.app/anime/poster_images/3532/tiny.jpg",
+          "small": "https://media.kitsu.app/anime/poster_images/3532/small.jpg",
+          "medium": "https://media.kitsu.app/anime/poster_images/3532/medium.jpg",
+          "large": "https://media.kitsu.app/anime/poster_images/3532/large.jpg",
+          "original": "https://media.kitsu.app/anime/poster_images/3532/original.jpg"
+        }
+      }
+    },
+    {
+      "id": "5981",
+      "type": "anime",
+      "attributes": {
+        "slug": "anohana-the-flower-we-saw-that-day",
+        "canonicalTitle": "Ano Hi Mita Hana no Namae wo Bokutachi wa Mada Shiranai.",
+        "titles": {
+          "en": "anohana: The Flower We Saw That Day",
+          "en_jp": "Ano Hi Mita Hana no Namae wo Bokutachi wa Mada Shiranai.",
+          "en_us": "anohana: The Flower We Saw That Day",
+          "ja_jp": "あの日見た花の名前を僕達はまだ知らない。"
+        },
+        "abbreviatedTitles": [
+          "AnoHana",
+          "We Still Don't Know the Name of the Flower We Saw That Day."
+        ],
+        "startDate": "2011-04-15",
+        "subtype": "TV",
+        "status": "finished",
+        "episodeCount": 11,
+        "posterImage": {
+          "tiny": "https://media.kitsu.app/anime/poster_images/5981/tiny.jpg",
+          "small": "https://media.kitsu.app/anime/poster_images/5981/small.jpg",
+          "medium": "https://media.kitsu.app/anime/poster_images/5981/medium.jpg",
+          "large": "https://media.kitsu.app/anime/poster_images/5981/large.jpg",
+          "original": "https://media.kitsu.app/anime/poster_images/5981/original.png"
+        }
+      }
+    },
+    {
+      "id": "6711",
+      "type": "anime",
+      "attributes": {
+        "slug": "wolf-children",
+        "canonicalTitle": "Wolf Children",
+        "titles": {
+          "en": "Wolf Children",
+          "en_jp": "Ookami Kodomo no Ame to Yuki",
+          "en_us": "Wolf Children",
+          "ja_jp": "おおかみこどもの雨と雪"
+        },
+        "abbreviatedTitles": [
+          "The Wolf Children Ame and Yuki"
+        ],
+        "startDate": "2012-07-21",
+        "subtype": "movie",
+        "status": "finished",
+        "episodeCount": 1,
+        "posterImage": {
+          "tiny": "https://media.kitsu.app/anime/poster_images/6711/tiny.jpg",
+          "small": "https://media.kitsu.app/anime/poster_images/6711/small.jpg",
+          "medium": "https://media.kitsu.app/anime/poster_images/6711/medium.jpg",
+          "large": "https://media.kitsu.app/anime/poster_images/6711/large.jpg",
+          "original": "https://media.kitsu.app/anime/poster_images/6711/original.jpg"
+        }
+      }
+    }
+  ],
+  "meta": {
+    "count": 361
+  },
+  "links": {
+    "next": "https://kitsu.app/api/edge/anime?fields%5Banime%5D=canonicalTitle%2Ctitles%2CabbreviatedTitles%2CstartDate%2Csubtype%2Cstatus%2CposterImage%2CepisodeCount%2Cslug&filter%5Bcategories%5D=coming-of-age&page%5Blimit%5D=20&page%5Boffset%5D=20&sort=-userCount"
+  }
+}

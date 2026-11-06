@@ -1,0 +1,281 @@
+{
+  "created": "2026-11-06T22:46:28.262Z",
+  "count": 5,
+  "offset": 0,
+  "release-groups": [
+    {
+      "id": "5d4d0f2d-9be7-4922-bc9a-cbd2880b12c2",
+      "type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+      "score": 100,
+      "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+      "artist-credit-id": "063d6a42-790a-3909-9fe9-4288bcbfa4d4",
+      "count": 9,
+      "title": "Yeezus",
+      "first-release-date": "2013-06-18",
+      "primary-type": "Album",
+      "artist-credit": [
+        {
+          "name": "Kanye West",
+          "artist": {
+            "id": "164f0d73-1234-4e2c-8743-d77bf2191051",
+            "name": "Ye",
+            "sort-name": "Ye",
+            "disambiguation": "formerly Kanye West",
+            "aliases": [
+              {
+                "sort-name": "West, Kanye",
+                "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc",
+                "name": "Kanye West",
+                "locale": "en",
+                "type": "Artist name",
+                "primary": null,
+                "begin-date": null,
+                "end-date": "2024"
+              },
+              {
+                "sort-name": "Ye",
+                "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc",
+                "name": "Ye",
+                "locale": "en",
+                "type": "Artist name",
+                "primary": true,
+                "begin-date": null,
+                "end-date": null
+              },
+              {
+                "sort-name": "KanYeWest",
+                "type-id": "1937e404-b981-3cb7-8151-4c86ebfc8d8e",
+                "name": "KanYeWest",
+                "locale": null,
+                "type": "Search hint",
+                "primary": null,
+                "begin-date": null,
+                "end-date": null
+              },
+              {
+                "sort-name": "Donda",
+                "name": "Donda",
+                "locale": null,
+                "type": null,
+                "primary": null,
+                "begin-date": null,
+                "end-date": null
+              },
+              {
+                "sort-name": "Kanye",
+                "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc",
+                "name": "Kanye",
+                "locale": null,
+                "type": "Artist name",
+                "primary": null,
+                "begin-date": null,
+                "end-date": null
+              },
+              {
+                "sort-name": "K. West",
+                "type-id": "1937e404-b981-3cb7-8151-4c86ebfc8d8e",
+                "name": "K. West",
+                "locale": null,
+                "type": "Search hint",
+                "primary": null,
+                "begin-date": null,
+                "end-date": null
+              },
+              {
+                "sort-name": "Kayne West",
+                "type-id": "1937e404-b981-3cb7-8151-4c86ebfc8d8e",
+                "name": "Kayne West",
+                "locale": null,
+                "type": "Search hint",
+                "primary": null,
+                "begin-date": null,
+                "end-date": null
+              },
+              {
+                "sort-name": "Ye",
+                "type-id": "d4dcd0c0-b341-3612-a332-c0ce797b25cf",
+                "name": "Ye",
+                "locale": null,
+                "type": "Legal name",
+                "primary": null,
+                "begin-date": "2021-10-18",
+                "end-date": null
+              },
+              {
+                "sort-name": "Yeezy",
+                "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc",
+                "name": "Yeezy",
+                "locale": null,
+                "type": "Artist name",
+                "primary": null,
+                "begin-date": null,
+                "end-date": null
+              },
+              {
+                "sort-name": "West, Kanye",
+                "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc",
+                "name": "Kanye West",
+                "locale": "zh",
+                "type": "Artist name",
+                "primary": true,
+                "begin-date": null,
+                "end-date": null
+              },
+              {
+                "sort-name": "West, Kanye Omari",
+                "type-id": "d4dcd0c0-b341-3612-a332-c0ce797b25cf",
+                "name": "Kanye Omari West",
+                "locale": "en",
+                "type": "Legal name",
+                "primary": null,
+                "begin-date": "1977-06-08",
+                "end-date": "2021-10-18"
+              },
+              {
+                "sort-name": "カニエ・ウェスト",
+                "type-id": "894afba6-2816-3c24-8072-eadb66bd04bc",
+                "name": "カニエ・ウェスト",
+                "locale": "ja",
+                "type": "Artist name",
+                "primary": true,
+                "begin-date": null,
+                "end-date": null
+              }
+            ]
+          }
+        }
+      ],
+      "releases": [
+        {
+          "id": "44f67341-2586-4283-bc3f-cf03ae89dc35",
+          "title": "Yeezus",
+          "status": "Official"
+        },
+        {
+          "id": "e524e2e9-3b65-4774-8ddb-20d86c1faff1",
+          "title": "Yeezus",
+          "status": "Official"
+        }
+      ]
+    },
+    {
+      "id": "1945bd6a-9465-4f49-8749-fb26945962a1",
+      "type-id": "0c60f497-ff81-3818-befd-abfc84a4858b",
+      "score": 86,
+      "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+      "artist-credit-id": "d0160289-b72c-412a-a0cf-10389ba54f14",
+      "count": 1,
+      "title": "lorde yeezus",
+      "first-release-date": "2015-04-02",
+      "primary-type": "Album",
+      "secondary-types": [
+        "Remix"
+      ],
+      "secondary-type-ids": [
+        "0c60f497-ff81-3818-befd-abfc84a4858b"
+      ],
+      "artist-credit": [
+        {
+          "name": "wait what",
+          "artist": {
+            "id": "1f8989d1-702b-41eb-b346-ba3397b86306",
+            "name": "wait what",
+            "sort-name": "Wait What"
+          }
+        }
+      ],
+      "releases": [
+        {
+          "id": "271e3e4f-7618-4fdc-ba66-861d01bce193",
+          "title": "lorde yeezus",
+          "status": "Official"
+        }
+      ]
+    },
+    {
+      "id": "83c9aa5b-a044-4c12-9332-f927402acada",
+      "type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+      "score": 75,
+      "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+      "artist-credit-id": "28611c55-3ee0-3ce4-bf25-97b4f8b4d938",
+      "count": 1,
+      "title": "My Crappy Yeezus",
+      "first-release-date": "2013-12-27",
+      "primary-type": "Album",
+      "artist-credit": [
+        {
+          "name": "Girls With Depression",
+          "artist": {
+            "id": "0185e676-a54a-4646-85c4-fd3a1f64d8e0",
+            "name": "Girls With Depression",
+            "sort-name": "Girls With Depression",
+            "disambiguation": "Cy Parker"
+          }
+        }
+      ],
+      "releases": [
+        {
+          "id": "14b0f509-2639-4594-8e80-e9d774482cd4",
+          "title": "My Crappy Yeezus",
+          "status": "Official"
+        }
+      ]
+    },
+    {
+      "id": "a8b8fc75-966c-4a14-8934-b0e7be92f8df",
+      "type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+      "score": 75,
+      "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+      "artist-credit-id": "2f030451-7be5-47e5-b12c-27f47b6c8b01",
+      "count": 1,
+      "title": "Yeezus In Rainbows",
+      "first-release-date": "2026-07-11",
+      "primary-type": "Album",
+      "artist-credit": [
+        {
+          "name": "011668",
+          "artist": {
+            "id": "f16ba334-3ab4-4d4c-85f0-a06e6b66fbea",
+            "name": "011668",
+            "sort-name": "011668"
+          }
+        }
+      ],
+      "releases": [
+        {
+          "id": "bc0eba6c-5715-4510-a52c-7706045d4bb7",
+          "title": "Yeezus In Rainbows",
+          "status": "Official"
+        }
+      ]
+    },
+    {
+      "id": "69fda466-0b5e-4b85-940a-6cc9c8315dd6",
+      "type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+      "score": 56,
+      "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc",
+      "artist-credit-id": "01666631-8aef-4a2c-bf65-788bbf55a2e3",
+      "count": 1,
+      "title": "yeezustour_dreamjams.mp3",
+      "first-release-date": "2020-07-25",
+      "primary-type": "Album",
+      "artist-credit": [
+        {
+          "name": "mlzn",
+          "artist": {
+            "id": "ec2b3e09-68b6-4eb6-bb68-4d4638bd7a0e",
+            "name": "mlzn",
+            "sort-name": "mlzn"
+          }
+        }
+      ],
+      "releases": [
+        {
+          "id": "6277cd46-af2c-41ac-a696-2993a5b2d06a",
+          "title": "yeezustour_dreamjams.mp3",
+          "status": "Official"
+        }
+      ]
+    }
+  ]
+}

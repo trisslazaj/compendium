@@ -22,7 +22,7 @@ export const LibraryQueryZ = z.object({
 	sort: z.enum(["updated", "added", "title", "rating", "year"]),
 });
 
-type CardRow = EntryRow & {
+export type CardRow = EntryRow & {
 	kind: z.infer<typeof Kind>;
 	title: string;
 	year: number | null;
@@ -30,19 +30,22 @@ type CardRow = EntryRow & {
 	cover_file: string | null;
 	cover_color: string | null;
 	work_updated_at: string;
+	total_units: number | null;
 };
 
-const CARD_SELECT = `
-	SELECT e.*, w.kind, w.title, w.year, w.creators, w.cover_file, w.cover_color, w.updated_at AS work_updated_at
+/** The one card query; Stats and Home build cards with it too. */
+export const CARD_SELECT = `
+	SELECT e.*, w.kind, w.title, w.year, w.creators, w.cover_file, w.cover_color, w.updated_at AS work_updated_at,
+	       w.total_units AS total_units
 	FROM entries e JOIN works w ON w.id = e.work_id`;
 
-function groupIndex(groups: MediumGroup[]) {
+export function groupIndex(groups: MediumGroup[]) {
 	const byKind = new Map<string, string>();
 	for (const g of groups) for (const k of g.kinds) byKind.set(k, g.id);
 	return byKind;
 }
 
-function toCard(r: CardRow, groupOf: Map<string, string>): EntryCard {
+export function toCard(r: CardRow, groupOf: Map<string, string>): EntryCard {
 	return {
 		entryId: r.id,
 		workId: r.work_id,
@@ -65,6 +68,9 @@ function toCard(r: CardRow, groupOf: Map<string, string>): EntryCard {
 		rereading: r.times_completed >= 1 && r.status === "in_progress",
 		timesCompleted: r.times_completed,
 		updatedAt: r.updated_at,
+		createdAt: r.created_at,
+		finishedOn: r.finished_on,
+		totalUnits: r.total_units,
 	};
 }
 

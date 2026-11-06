@@ -1,0 +1,27 @@
+{
+	"_note": "synthetic: hand-made from IGDB's documented /v4/games response shape with detail fields (an array, kept under 'response')",
+	"response": [
+		{
+			"id": 119133,
+			"name": "Elden Ring",
+			"first_release_date": 1645747200,
+			"cover": { "id": 175024, "image_id": "co4jni" },
+			"game_type": 0,
+			"platforms": [
+				{ "id": 6, "abbreviation": "PC", "name": "PC (Microsoft Windows)" },
+				{ "id": 167, "abbreviation": "PS5", "name": "PlayStation 5" }
+			],
+			"involved_companies": [
+				{ "id": 1, "company": { "id": 1012, "name": "FromSoftware" }, "developer": true, "publisher": false },
+				{ "id": 2, "company": { "id": 248, "name": "Bandai Namco Entertainment" }, "developer": false, "publisher": true },
+				{ "id": 3, "company": { "id": 1012, "name": "FromSoftware" }, "developer": true, "publisher": true }
+			],
+			"genres": [{ "id": 12, "name": "Role-playing (RPG)" }, { "id": 31, "name": "Adventure" }],
+			"themes": [{ "id": 1, "name": "Action" }, { "id": 17, "name": "Fantasy" }, { "id": 38, "name": "Open world" }],
+			"summary": "Rise, Tarnished, and be guided by grace to brandish the power of the Elden Ring &amp; become an Elden Lord in the Lands Between.",
+			"url": "https://www.igdb.com/games/elden-ring",
+			"total_rating_count": 900,
+			"alternative_names": [{ "id": 1, "name": "ER" }, { "id": 2, "name": "エルデンリング" }, { "id": 3, "name": "Elden Ring" }]
+		}
+	]
+}

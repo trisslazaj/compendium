@@ -8,8 +8,8 @@ export function isTyping(target: EventTarget | null): boolean {
 	return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable;
 }
 
-/** Is a modal dialog open? Page shortcuts stand down while one is. */
-export const dialogOpen = () => document.querySelector("[data-dialog]") !== null;
+/** Is a modal dialog, menu or the palette open? Page shortcuts stand down while one is. */
+export const dialogOpen = () => document.querySelector('[data-dialog], [role="dialog"]') !== null;
 
 /** Registers a keydown handler for the lifetime of the component, skipping typing and open dialogs. */
 export function useKeys(handler: (e: KeyboardEvent) => void, { allowInDialog = false } = {}) {
@@ -27,26 +27,43 @@ export function useKeys(handler: (e: KeyboardEvent) => void, { allowInDialog = f
 	}, [allowInDialog]);
 }
 
-/** Moves focus between [data-card] elements like a grid: left/right in order, up/down to the nearest card in the next row. */
-export function moveCardFocus(dir: "left" | "right" | "up" | "down") {
-	const cards = Array.from(document.querySelectorAll<HTMLElement>("main [data-card]"));
-	if (!cards.length) return;
-	const current = document.activeElement as HTMLElement | null;
-	const i = current ? cards.indexOf(current) : -1;
-	if (i < 0) return cards[0]!.focus();
-	if (dir === "left") return cards[Math.max(0, i - 1)]!.focus();
-	if (dir === "right") return cards[Math.min(cards.length - 1, i + 1)]!.focus();
-	const r = current!.getBoundingClientRect();
-	const cx = r.left + r.width / 2;
-	const candidates = cards
-		.map((el) => ({ el, rect: el.getBoundingClientRect() }))
-		.filter(({ rect }) => (dir === "down" ? rect.top > r.top + 4 : rect.top < r.top - 4));
-	if (!candidates.length) return;
-	const rowTop = dir === "down" ? Math.min(...candidates.map((c) => c.rect.top)) : Math.max(...candidates.map((c) => c.rect.top));
-	const row = candidates.filter((c) => Math.abs(c.rect.top - rowTop) < 4);
-	const best = row.reduce((a, b) =>
-		Math.abs(b.rect.left + b.rect.width / 2 - cx) < Math.abs(a.rect.left + a.rect.width / 2 - cx) ? b : a,
-	);
-	best.el.focus();
-	best.el.scrollIntoView({ block: "nearest" });
+// --- grid geometry (used by lib/selection.ts; kept here, free of React, so it can be tested) ---
+
+export type Dir = "left" | "right" | "up" | "down";
+
+/** Splits cards (in document order) into the rows you see: a row ends where the next card wraps back left or drops below. */
+export function layoutRows<P extends { r: { left: number; top: number; bottom: number } }>(placed: P[]): P[][] {
+	const rows: P[][] = [];
+	let prev: P | null = null;
+	for (const p of placed) {
+		if (!prev || p.r.left <= prev.r.left + 1 || p.r.top >= prev.r.bottom - 1) rows.push([p]);
+		else rows[rows.length - 1]!.push(p);
+		prev = p;
+	}
+	return rows;
 }
+
+export const centerX = (r: { left: number; width: number }) => r.left + r.width / 2;
+
+/** The next card from `current` in a direction, given the rows on screen. goalX keeps the column on ↑ ↓. */
+export function neighbour<P extends { key: string; r: { left: number; width: number; top: number; bottom: number } }>(
+	rows: P[][],
+	current: string,
+	dir: Dir,
+	goalX: number | null,
+	layout: "grid" | "list" = "grid",
+): P | null {
+	const flat = rows.flat();
+	const i = flat.findIndex((p) => p.key === current);
+	if (i < 0) return flat[0] ?? null;
+	if (dir === "left" || dir === "right") {
+		if (layout === "list") return null;
+		return flat[i + (dir === "right" ? 1 : -1)] ?? null;
+	}
+	const ri = rows.findIndex((row) => row.some((p) => p.key === current));
+	const row = rows[ri + (dir === "down" ? 1 : -1)];
+	if (!row) return null;
+	const x = goalX ?? centerX(flat[i]!.r);
+	return row.reduce((best, p) => (Math.abs(centerX(p.r) - x) < Math.abs(centerX(best.r) - x) ? p : best));
+}
+

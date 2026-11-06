@@ -2,10 +2,11 @@ import type { Kind, Status, Unit } from "../../shared/rpc";
 
 export const STATUS_ORDER: Status[] = ["in_progress", "caught_up", "on_hold", "revisit", "hiatus", "dropped", "backlog", "completed"];
 
+// Title Case, like the rest of the Mac: tabs, section headings, menus.
 export const STATUS_LABEL: Record<Status, string> = {
-	in_progress: "In progress",
-	caught_up: "Caught up",
-	on_hold: "On hold",
+	in_progress: "In Progress",
+	caught_up: "Caught Up",
+	on_hold: "On Hold",
 	revisit: "Revisit",
 	hiatus: "Hiatus",
 	dropped: "Dropped",
@@ -20,8 +21,8 @@ export const KIND_LABEL: Record<Kind, string> = {
 	manga: "Manga",
 	manhwa: "Manhwa",
 	manhua: "Manhua",
-	light_novel: "Light novel",
-	web_novel: "Web novel",
+	light_novel: "Light Novel",
+	web_novel: "Web Novel",
 	book: "Book",
 	comic: "Comic",
 	game: "Game",
@@ -90,4 +91,60 @@ export function titleHue(title: string): number {
 	let h = 0;
 	for (const ch of title) h = (h * 31 + ch.codePointAt(0)!) >>> 0;
 	return h % 360;
+}
+
+/** "Manga · 1997", or just "Manga" when the year is unknown. */
+export function kindYear(kind: Kind, year: number | null | undefined): string {
+	return year ? `${KIND_LABEL[kind]} · ${year}` : KIND_LABEL[kind];
+}
+
+/** What you do with a kind: Read, Watched, Played, Listened to. */
+export const VERB: Record<Kind, string> = {
+	manga: "Read",
+	manhwa: "Read",
+	manhua: "Read",
+	light_novel: "Read",
+	web_novel: "Read",
+	book: "Read",
+	comic: "Read",
+	anime: "Watched",
+	show: "Watched",
+	movie: "Watched",
+	game: "Played",
+	album: "Listened to",
+};
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "2026-11-04" or an ISO timestamp → "Nov 4" this year, "Nov 4, 2025" otherwise. */
+export function shortDate(d: string | null | undefined, now = new Date()): string {
+	if (!d) return "";
+	const date = d.length <= 10 ? new Date(`${d}T12:00:00`) : new Date(d);
+	if (Number.isNaN(date.getTime())) return "";
+	const md = `${MONTHS[date.getMonth()]} ${date.getDate()}`;
+	return date.getFullYear() === now.getFullYear() ? md : `${md}, ${date.getFullYear()}`;
+}
+
+/** Capitalised relative day for lists and the status bar: Today, Yesterday, 3 days ago, Last week, Nov 4. */
+export function relDay(iso: string | null | undefined, now = new Date()): string {
+	if (!iso) return "";
+	const then = iso.length <= 10 ? new Date(`${iso}T12:00:00`) : new Date(iso);
+	const startOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+	const days = Math.round((startOf(now) - startOf(then)) / 86_400_000);
+	if (days <= 0) return "Today";
+	if (days === 1) return "Yesterday";
+	if (days < 7) return `${days} days ago`;
+	if (days < 14) return "Last week";
+	if (days < 45) return `${Math.round(days / 7)} weeks ago`;
+	return shortDate(iso, now);
+}
+
+/** "Friday, November 6" */
+export function longToday(now = new Date()): string {
+	return now.toLocaleDateString("en", { weekday: "long", month: "long", day: "numeric" });
+}
+
+/** "1 work", "3 works" */
+export function plural(n: number, one: string, many = `${one}s`): string {
+	return `${n} ${n === 1 ? one : many}`;
 }

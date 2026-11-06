@@ -1,0 +1,47 @@
+[
+  {
+    "score": 1.182534,
+    "show": {
+      "id": 116,
+      "url": "https://www.tvmaze.com/shows/116/the-mentalist",
+      "name": "The Mentalist",
+      "type": "Scripted",
+      "language": "English",
+      "genres": [
+        "Drama",
+        "Crime",
+        "Mystery"
+      ],
+      "status": "Ended",
+      "runtime": 60,
+      "averageRuntime": 60,
+      "premiered": "2008-09-23",
+      "ended": "2015-02-18",
+      "officialSite": null,
+      "rating": {
+        "average": 8.2
+      },
+      "network": {
+        "id": 2,
+        "name": "CBS",
+        "country": {
+          "name": "United States",
+          "code": "US",
+          "timezone": "America/New_York"
+        },
+        "officialSite": "https://www.cbs.com/"
+      },
+      "webChannel": null,
+      "externals": {
+        "tvrage": 18967,
+        "thetvdb": 82459,
+        "imdb": "tt1196946"
+      },
+      "image": {
+        "medium": "https://static.tvmaze.com/uploads/images/medium_portrait/0/1239.jpg",
+        "original": "https://static.tvmaze.com/uploads/images/original_untouched/0/1239.jpg"
+      },
+      "summary": "<p>Patrick Jane, an independent consultant with the California Bureau of Investigation (CBI), has a remarkable track record for solving serious crimes by using his razor sharp skills of observation. Within the Bureau, Jane is notorious for his blatant lack of protocol and his semi-celebrity past as a psychic medium, whose paranormal abilities he now admits he feigned. No-nonsense Senior Agent Teresa Lisbon openly resists having Jane in her unit and alternates between reluctantly acknowledging Jane's usefulness and blasting him for his theatrics, narcissism, and dangerous lack of boundaries. Lisbon's team includes agents Kimball Cho, Wayne Rigsby and rookie member Grace Van Pelt, who all think Jane's a loose cannon but admire his charm and knack for clearing cases.</p>"
+    }
+  }
+]

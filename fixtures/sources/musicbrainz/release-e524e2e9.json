@@ -1,0 +1,174 @@
+{
+  "release-events": [
+    {
+      "date": "2013-06-18",
+      "area": {
+        "iso-3166-1-codes": [
+          "XW"
+        ],
+        "name": "[Worldwide]",
+        "sort-name": "[Worldwide]",
+        "id": "525d4e18-3d00-31b9-a58b-a146a916de8f",
+        "type": null,
+        "disambiguation": "",
+        "type-id": null
+      }
+    }
+  ],
+  "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+  "packaging": "None",
+  "disambiguation": "",
+  "cover-art-archive": {
+    "count": 1,
+    "artwork": true,
+    "darkened": false,
+    "back": false,
+    "front": true
+  },
+  "packaging-id": "119eba76-b343-3e02-a292-f0f00644bb9b",
+  "asin": null,
+  "quality": "normal",
+  "text-representation": {
+    "language": "eng",
+    "script": "Latn"
+  },
+  "date": "2013-06-18",
+  "id": "e524e2e9-3b65-4774-8ddb-20d86c1faff1",
+  "title": "Yeezus",
+  "country": "XW",
+  "media": [
+    {
+      "id": "971b77cf-99ff-376d-9a54-b80e8bd5cfc1",
+      "format-id": "907a28d9-b3b2-3ef6-89a8-7b18d91d4794",
+      "title": "",
+      "position": 1,
+      "track-offset": 0,
+      "tracks": [
+        {
+          "id": "2268b123-66c1-49f2-8eb6-55c4d1aabfbc",
+          "number": "1",
+          "position": 1,
+          "title": "On Sight",
+          "length": 156894,
+          "recording": {
+            "id": "1912fd49-90be-4409-9b98-f5781409e732",
+            "title": "On Sight",
+            "length": 156893
+          }
+        },
+        {
+          "id": "673ddc0b-7c0b-49e4-9e3b-dc9e7b8e72f6",
+          "number": "2",
+          "position": 2,
+          "title": "Black Skinhead",
+          "length": 188313,
+          "recording": {
+            "id": "2e48f30b-7ad2-4fea-97f1-edef65565d7c",
+            "title": "Black Skinhead",
+            "length": 188306
+          }
+        },
+        {
+          "id": "1478e70e-0ebc-4ea2-8136-5863f6da2105",
+          "number": "3",
+          "position": 3,
+          "title": "I Am a God",
+          "length": 231430,
+          "recording": {
+            "id": "fbd22b45-0d7a-4942-bca1-a1c8b5fb4584",
+            "title": "I Am a God",
+            "length": 231520
+          }
+        },
+        {
+          "id": "b0568769-96b6-4753-90dd-29233cd31fea",
+          "number": "4",
+          "position": 4,
+          "title": "New Slaves",
+          "length": 256091,
+          "recording": {
+            "id": "fa20c1c7-4ef7-4638-b7a5-46c3e86a3bc8",
+            "title": "New Slaves",
+            "length": 256093
+          }
+        },
+        {
+          "id": "15f47f6e-0240-48e1-8fc9-09a859ab36f2",
+          "number": "5",
+          "position": 5,
+          "title": "Hold My Liquor",
+          "length": 326919,
+          "recording": {
+            "id": "b57591e9-4849-4d95-a0a4-fbb5563dbb6c",
+            "title": "Hold My Liquor",
+            "length": 326946
+          }
+        },
+        {
+          "id": "0db189b0-15e3-4f5f-839a-08f6cbedd674",
+          "number": "6",
+          "position": 6,
+          "title": "I’m in It",
+          "length": 234853,
+          "recording": {
+            "id": "e1cce612-9f53-42a9-82fc-640411bd518d",
+            "title": "I’m in It",
+            "length": 234853
+          }
+        },
+        {
+          "id": "2bf64fd9-9021-415b-bace-258eaf23fde3",
+          "number": "7",
+          "position": 7,
+          "title": "Blood on the Leaves",
+          "length": 360358,
+          "recording": {
+            "id": "e6795931-6628-4f91-8509-37e74575f80b",
+            "title": "Blood on the Leaves",
+            "length": 360280
+          }
+        },
+        {
+          "id": "a857dad5-83a8-424b-8310-00ef246a0cc0",
+          "number": "8",
+          "position": 8,
+          "title": "Guilt Trip",
+          "length": 243671,
+          "recording": {
+            "id": "a91aa600-0698-41f7-8d98-8d197c3ebb64",
+            "title": "Guilt Trip",
+            "length": 243746
+          }
+        },
+        {
+          "id": "4aa1508f-3578-4932-8d80-2cd10935dfa6",
+          "number": "9",
+          "position": 9,
+          "title": "Send It Up",
+          "length": 178040,
+          "recording": {
+            "id": "0a450e88-492e-4da0-bbd8-d873cf1351ce",
+            "title": "Send It Up",
+            "length": 178040
+          }
+        },
+        {
+          "id": "648efc0d-e2dc-4bd9-a267-f11808e2e5d9",
+          "number": "10",
+          "position": 10,
+          "title": "Bound 2",
+          "length": 229064,
+          "recording": {
+            "id": "d823ad32-96ee-4ff0-9653-b99c4d39310a",
+            "title": "Bound 2",
+            "length": 229253
+          }
+        }
+      ],
+      "track-count": 10,
+      "format": "Digital Media"
+    }
+  ],
+  "barcode": "00602537439263",
+  "status": "Official"
+}
