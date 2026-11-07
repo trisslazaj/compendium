@@ -423,12 +423,13 @@ export function Candidates({ item, onChoose, numbered, extra }: { item: ImportIt
 					<div className="mt-0.5 truncate text-[11px] text-text-3">{c.subtitle || kindYear(c.kind, c.year)}</div>
 				</button>
 			))}
-			<div className="ml-auto flex flex-col items-end gap-1.5 self-center">
+			{/* One column of identical buttons; picking a cover is the main action, these are the alternatives. */}
+			<div className="ml-auto flex w-[120px] flex-col gap-1.5 self-center [&>button]:w-full">
 				{extra}
 				<button type="button" className={`btn ${item.choice && "manual" in item.choice ? "bg-accent! text-white!" : ""}`} onClick={() => onChoose({ manual: true })}>
 					Add by Hand
 				</button>
-				<button type="button" className="btn-ghost" onClick={() => onChoose({ skip: true })}>
+				<button type="button" className="btn" onClick={() => onChoose({ skip: true })}>
 					Skip
 				</button>
 			</div>

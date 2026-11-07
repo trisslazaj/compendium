@@ -10,7 +10,7 @@ import { useEntryKeys } from "../lib/cardKeys";
 import { useKeys } from "../lib/keys";
 import { contentEl, useReflow } from "../lib/motion";
 import { useGridSelection, useOpenWork, type GridSelection } from "../lib/selection";
-import { KIND_LABEL, plural, relDay, STATUS_LABEL, STATUS_ORDER, stars } from "../lib/format";
+import { KIND_LABEL, LIBRARY_TABS, plural, relDay, STATUS_LABEL, STATUS_ORDER, stars, tabForStatus, type LibraryTab } from "../lib/format";
 
 const SORTS: Record<Sort, string> = {
 	updated: "Recently Updated",
@@ -35,7 +35,7 @@ type Item = EntryCard & { key: string };
 
 // Filters survive leaving and coming back to the Library.
 const remembered: {
-	status: Status | "all";
+	status: LibraryTab;
 	group: string | null;
 	kind: Kind | null;
 	sort: Sort;
@@ -45,7 +45,7 @@ const remembered: {
 
 /** Opens the Library on a status tab (Home's "Show All"). */
 export const showLibraryTab = (status: Status | "all") => {
-	remembered.status = status;
+	remembered.status = status === "all" ? "all" : tabForStatus(status);
 };
 
 export function LibraryPage() {
@@ -78,13 +78,15 @@ export function LibraryPage() {
 	const all = useMemo<Item[]>(() => (lib.data?.cards ?? []).map((c) => ({ ...c, key: c.workId })), [lib.data]);
 
 	// An emptied tab falls back to All, and zero-count tabs aren't shown.
-	const shownTab = tab !== "all" && counts && !counts[tab] ? "all" : tab;
+	const tabCount = (id: LibraryTab) =>
+		id === "all" ? (counts?.all ?? 0) : (LIBRARY_TABS.find((x) => x.id === id)?.statuses ?? []).reduce((n, s) => n + (counts?.[s] ?? 0), 0);
+	const shownTab: LibraryTab = tab !== "all" && counts && !tabCount(tab) ? "all" : tab;
+	const tabStatuses = shownTab === "all" ? STATUS_ORDER : LIBRARY_TABS.find((x) => x.id === shownTab)!.statuses;
 	const ordered = useMemo(() => {
-		const inTab = shownTab === "all" ? all : all.filter((c) => c.status === shownTab);
+		const inTab = all.filter((c) => tabStatuses.includes(c.status));
 		if (view === "list") return sortList(inTab, listSort.key, listSort.dir);
-		if (shownTab !== "all") return inTab;
-		return STATUS_ORDER.flatMap((s) => inTab.filter((c) => c.status === s));
-	}, [all, shownTab, view, listSort]);
+		return tabStatuses.flatMap((s) => inTab.filter((c) => c.status === s));
+	}, [all, tabStatuses, view, listSort]);
 
 	// Typing in the filter swaps results at once; tabs, sort, media and status changes slide.
 	const dataQ = useRef(debouncedQ);
@@ -182,20 +184,20 @@ export function LibraryPage() {
 					counts && (total > 0 || filtered) ? (
 						<>
 							<div className="tabs">
-								{(["all", ...STATUS_ORDER] as const)
-									.filter((s) => s === "all" || counts[s] > 0)
-									.map((s) => (
+								{[{ id: "all" as const, label: "All" }, ...LIBRARY_TABS]
+									.filter((x) => x.id === "all" || tabCount(x.id) > 0)
+									.map((x) => (
 										<button
-											key={s}
+											key={x.id}
 											type="button"
-											className={`tab${shownTab === s ? " on" : ""}`}
+											className={`tab${shownTab === x.id ? " on" : ""}`}
 											onClick={() => {
 												toTop();
-												setTab(s);
+												setTab(x.id);
 											}}
 										>
-											{s === "all" ? "All" : STATUS_LABEL[s]}
-											<span>{counts[s]}</span>
+											{x.label}
+											<span>{tabCount(x.id)}</span>
 										</button>
 									))}
 							</div>
@@ -266,8 +268,9 @@ export function LibraryPage() {
 								setListSort((s) => (s.key === k ? { key: k, dir: s.dir === 1 ? -1 : 1 } : { key: k, dir: k === "title" || k === "kind" || k === "status" ? 1 : -1 }))
 							}
 						/>
-					) : shownTab === "all" ? (
-						STATUS_ORDER.map((s) => {
+					) : tabStatuses.filter((s) => shown.some((c) => c.status === s)).length > 1 ? (
+						// A tab holding several statuses (All; In Progress with Caught Up and Hiatus) gets a heading per status.
+						tabStatuses.map((s) => {
 							const list = shown.filter((c) => c.status === s);
 							if (!list.length) return null;
 							return (

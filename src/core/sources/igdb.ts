@@ -23,7 +23,10 @@ const PAGE = 30;
 const GAME_TYPES = "(0,8,9,10,11)";
 /** Collector's, Deluxe and GOTY editions point at the base game through version_parent; only the base game is listed. */
 const BASE_GAMES = `game_type = ${GAME_TYPES} & version_parent = null`;
-const TYPE_LABEL: Record<number, string> = { 8: "Remake", 9: "Remaster", 10: "Expanded", 11: "Port" };
+const TYPE_LABEL: Record<number, string> = { 1: "DLC", 2: "Expansion", 4: "Standalone expansion", 8: "Remake", 9: "Remaster", 10: "Expanded", 11: "Port" };
+/** Search also finds DLC and expansions (people log Phantom Liberty or Separate Ways), listed after the games. */
+const SEARCH_TYPES = "(0,1,2,4,8,9,10,11)";
+const ADD_ON = new Set([1, 2, 4]);
 
 const HIT_FIELDS =
 	"name, first_release_date, cover.image_id, game_type, platforms.abbreviation, platforms.name, " +
@@ -202,11 +205,25 @@ export function createIgdb(ctx: SourceContext, opts: IgdbOptions = {}): SourceAd
 			const text = q.replace(/["\\]/g, " ").trim();
 			if (!text) return [];
 			const limit = Math.min(o?.limit ?? 10, 50);
-			const body = `search ${quote(text)}; fields ${HIT_FIELDS}; where ${BASE_GAMES}; limit ${limit};`;
-			const hits = (await query<IgdbGame[]>("games", body, "search", o)).map(toHit);
-			// IGDB's own order can put "Elden Ring Nightreign" above "Elden Ring"; an exact title goes first.
-			const exact = (h: CatalogHit) => h.title.toLowerCase() === text.toLowerCase();
-			return [...hits.filter(exact), ...hits.filter((h) => !exact(h))];
+			const where = `game_type = ${SEARCH_TYPES} & version_parent = null`;
+			// IGDB's text search misses some exact titles (it never returns Control or The Forest for those
+			// words), so an exact-name lookup runs alongside it. A wider batch leaves room for the base game
+			// when DLC packs crowd the results (Rainbow Six Siege has dozens).
+			const [named, found] = await Promise.all([
+				query<IgdbGame[]>("games", `fields ${HIT_FIELDS}; where name ~ ${quote(text)} & ${where}; sort total_rating_count desc; limit 5;`, "search", o).catch(
+					() => [] as IgdbGame[],
+				),
+				query<IgdbGame[]>("games", `search ${quote(text)}; fields ${HIT_FIELDS}; where ${where}; limit ${Math.min(limit * 3, 50)};`, "search", o),
+			]);
+			const seen = new Set<number>();
+			const games = [...named, ...found].filter((g) => !seen.has(g.id) && seen.add(g.id));
+			// Exact titles first, then games, then DLC and expansions ("Elden Ring" above "Elden Ring Nightreign").
+			const rank = (g: IgdbGame) => (g.name?.toLowerCase() === text.toLowerCase() ? 0 : ADD_ON.has(g.game_type ?? 0) ? 2 : 1);
+			return games
+				.map((g, i) => ({ g, i }))
+				.sort((a, b) => rank(a.g) - rank(b.g) || a.i - b.i)
+				.slice(0, limit)
+				.map(({ g }) => toHit(g));
 		},
 
 		async details(sourceId, _kind, o) {

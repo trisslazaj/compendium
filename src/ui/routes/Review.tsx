@@ -210,7 +210,7 @@ function ReviewRow(p: { item: ReviewItemView; onChoose: (c: ImportChoice) => voi
 							<button type="button" className="btn" onClick={p.onSearch}>
 								Search…
 							</button>
-							<button type="button" className="btn-ghost" onClick={p.onRematch} title="Search the sources again for this line">
+							<button type="button" className="btn" onClick={p.onRematch} title="Search the sources again for this line">
 								Re-match
 							</button>
 						</>

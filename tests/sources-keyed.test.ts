@@ -229,10 +229,12 @@ describe("IGDB", () => {
 		expect(qs.get("client_secret")).toBe("csecret");
 		expect(qs.get("grant_type")).toBe("client_credentials");
 		expect(stored.igdb_access_token).toBe(`tok-1|${T0 + 5184000 * 1000}`);
-		const games = requests.find((q) => q.url.endsWith("/v4/games"))!;
+		const games = requests.find((q) => q.url.endsWith("/v4/games") && String(q.body).includes('search "elden ring";'))!;
 		expect(games.headers).toMatchObject({ "Client-ID": "cid", Authorization: "Bearer tok-1" });
-		expect(games.body).toContain('search "elden ring";');
-		expect(games.body).toContain("where game_type = (0,8,9,10,11) & version_parent = null;");
+		expect(games.body).toContain("where game_type = (0,1,2,4,8,9,10,11) & version_parent = null; limit 30;");
+		// Alongside the text search, an exact-name lookup (IGDB's search misses some exact titles).
+		const named = requests.find((q) => q.url.endsWith("/v4/games") && String(q.body).includes('where name ~ "elden ring"'))!;
+		expect(named.body).toContain("sort total_rating_count desc; limit 5;");
 	});
 
 	test("hits: covers at cover_big_2x / cover_small_2x, developer and publisher, short subtitle", async () => {
