@@ -1,15 +1,14 @@
 import type { Kind, Status, Unit } from "../../shared/rpc";
 
-export const STATUS_ORDER: Status[] = ["in_progress", "caught_up", "hiatus", "on_hold", "revisit", "backlog", "completed", "dropped"];
+export const STATUS_ORDER: Status[] = ["in_progress", "caught_up", "hiatus", "on_hold", "revisit", "dropped", "backlog", "completed"];
 
-/** The Library's tabs. Eight statuses fold into five: caught up and hiatus count as in progress, revisit as on hold. */
-export type LibraryTab = "all" | "active" | "paused" | "backlog" | "completed" | "dropped";
+/** The Library's tabs. Eight statuses fold into four: caught up and hiatus count as in progress; revisit and dropped as on hold. */
+export type LibraryTab = "all" | "active" | "paused" | "backlog" | "completed";
 export const LIBRARY_TABS: { id: Exclude<LibraryTab, "all">; label: string; statuses: Status[] }[] = [
 	{ id: "active", label: "In Progress", statuses: ["in_progress", "caught_up", "hiatus"] },
-	{ id: "paused", label: "On Hold", statuses: ["on_hold", "revisit"] },
+	{ id: "paused", label: "On Hold", statuses: ["on_hold", "revisit", "dropped"] },
 	{ id: "backlog", label: "Backlog", statuses: ["backlog"] },
 	{ id: "completed", label: "Completed", statuses: ["completed"] },
-	{ id: "dropped", label: "Dropped", statuses: ["dropped"] },
 ];
 export const tabForStatus = (s: Status): LibraryTab => LIBRARY_TABS.find((t) => t.statuses.includes(s))?.id ?? "all";
 
