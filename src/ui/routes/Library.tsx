@@ -178,7 +178,8 @@ export function LibraryPage() {
 					</>
 				}
 				scope={
-					counts && total > 0 ? (
+					// Stays up while a filter shows nothing, so you can always switch back.
+					counts && (total > 0 || filtered) ? (
 						<>
 							<div className="tabs">
 								{(["all", ...STATUS_ORDER] as const)
@@ -237,7 +238,21 @@ export function LibraryPage() {
 				{lib.data && !shown.length && (total > 0 || filtered) && (
 					<div className="empty">
 						<b>No results</b>
-						{debouncedQ ? `Nothing in your library matches “${debouncedQ}”.` : "Nothing here with these filters."}
+						{debouncedQ ? `Nothing in your library matches “${debouncedQ}”.` : group || kind ? `No ${mediaLabel.toLowerCase()} in your library yet.` : "Nothing here with these filters."}
+						{(group || kind) && (
+							<div className="actions">
+								<button
+									type="button"
+									className="btn"
+									onClick={() => {
+										setGroup(null);
+										setKind(null);
+									}}
+								>
+									Show All Media
+								</button>
+							</div>
+						)}
 					</div>
 				)}
 				{shown.length > 0 &&
