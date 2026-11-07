@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Compendium app icon, small sizes</title>
+  <!--
+    Hand-tuned for 16 and 32 px: flat fills, no shadows, a wider side face and a much bigger door,
+    so the door still reads when the whole icon is a few pixels across.
+  -->
+  <defs>
+    <clipPath id="shape">
+      <rect width="1024" height="1024" rx="230"/>
+    </clipPath>
+  </defs>
+  <g transform="translate(100 100) scale(0.8046875)">
+    <rect width="1024" height="1024" rx="230" fill="#25282A"/>
+    <g clip-path="url(#shape)">
+      <polygon points="648,152 760,224 760,880 648,880" fill="#8E8D89"/>
+      <rect x="272" y="152" width="384" height="728" rx="6" fill="#ECEAE5"/>
+      <rect x="384" y="600" width="160" height="280" rx="6" fill="#D2693E"/>
+    </g>
+  </g>
+</svg>

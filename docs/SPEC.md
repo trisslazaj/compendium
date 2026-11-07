@@ -2,7 +2,7 @@
 
 Revision 6 · Nov 6, 2026 · trisslazaj · v1 first state built
 
-Revision 2 folds in a research pass over the Nov 5 draft. Tauri plugin source was read, keyless APIs were called live, image encoding was tested in a real WebKit view on the target Mac, and the whole spec was reviewed for gaps. **Items marked [Open] are undecided.** See [Open decisions](#open-decisions). [Changes from the Nov 5 draft](#changes-from-the-nov-5-draft) lists what moved and why. Revision 3 records the decisions made after that review: the app identifier, one group for light and web novels, one entry per work, a lossless COMPENDIUM export, and the native-layer language constraint. Revision 4 replaces Tauri with Electrobun, so the whole app is TypeScript, after a hands-on test; see [Platform layer](#platform-layer). Revision 5 keeps the toolchain inside the repo folder, makes the repo private until v1, and adds moving to a new Mac (see [Moving to a new Mac](#moving-to-a-new-mac)). Revision 6 settles the visual direction (decision 7): clean and Mac-native, with a clickable reference in `docs/design/`.
+Revision 2 folds in a research pass over the Nov 5 draft. Tauri plugin source was read, keyless APIs were called live, image encoding was tested in a real WebKit view on the target Mac, and the whole spec was reviewed for gaps. **Items marked [Open] are undecided.** See [Open decisions](#open-decisions). [Changes from the Nov 5 draft](#changes-from-the-nov-5-draft) lists what moved and why. Revision 3 records the decisions made after that review: the app identifier, one group for light and web novels, one entry per work, a lossless COMPENDIUM export, and the native-layer language constraint. Revision 4 replaces Tauri with Electrobun, so the whole app is TypeScript, after a hands-on test; see [Platform layer](#platform-layer). Revision 5 keeps the toolchain inside the repo folder, makes the repo private until v1, and adds moving to a new Mac (see [Moving to a new Mac](#moving-to-a-new-mac)). Revision 6 settles the visual direction (decision 7): clean and Mac-native, with a clickable reference in `docs/design/`, and the doorway app icon in `assets/icon/`.
 
 ## Overview
 
@@ -1357,7 +1357,8 @@ compendium/
 ├─ tests/
 ├─ .githooks/pre-commit            # gitleaks
 ├─ docs/SPEC.md                    # this document
-├─ docs/design/                    # UI reference: clickable mock, tokens, icon brief (not app code)
+├─ docs/design/                    # UI reference: clickable mock and tokens (not app code)
+├─ assets/icon/                    # app icon: SVG sources, Icon Composer layers, generated AppIcon.iconset
 ├─ .env.example
 ├─ ATTRIBUTION.md
 └─ README.md
@@ -1500,7 +1501,7 @@ Eight milestones, each one usable on its own. The app replaces Apple Notes at M3
      - Browse → Manga & Anime → Trending → a genre returns 30 results with in-library badges.
      - "More" loads the next 30.
 8. **M7, finish.**
-   - **Build:** CSV export, the About screen and attribution, the README, an app icon and the signed build.
+   - **Build:** CSV export, the About screen and attribution, the README and the signed build. (The app icon is done: the doorway, in `assets/icon/`.)
    - **Done when:**
      - The build from `./hutch run build` runs from /Applications.
      - Moving to a new Mac works end to end, rehearsed in a fresh macOS user account: clone, `scripts/setup.sh`, build, restore an export.

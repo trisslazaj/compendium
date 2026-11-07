@@ -1,3 +1,5 @@
+<img src="assets/icon/icon-1024.png" width="96" alt="">
+
 # Compendium
 
 One library for every medium: manga, manhwa, light and web novels, anime, shows, movies, books, games and albums, with covers, half-star tiers and ♥ as its own axis. A native macOS app; your data stays on your Mac.

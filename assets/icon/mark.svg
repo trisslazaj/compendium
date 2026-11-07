@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="152 152 728 728" width="64" height="64">
+  <title>Compendium</title>
+  <!-- The mark on its own, for README headers and the app's sidebar. Follows light and dark mode. -->
+  <style>
+    .front { fill: #1E1F20 } .side { fill: #6A6D6C } .door { fill: #C45A2F }
+    @media (prefers-color-scheme: dark) {
+      .front { fill: #ECEAE5 } .side { fill: #8E8D89 } .door { fill: #D2693E }
+    }
+  </style>
+  <polygon class="side" points="648,152 760,224 760,880 648,880"/>
+  <rect class="front" x="272" y="152" width="384" height="728" rx="6"/>
+  <rect class="door" x="384" y="600" width="160" height="280" rx="6"/>
+</svg>

@@ -20,6 +20,8 @@ export default {
 		mac: {
 			bundleCEF: false,
 			createDmg: false,
+			// The doorway icon; rebuild the set with assets/icon/build.sh.
+			icons: "assets/icon/AppIcon.iconset",
 		},
 		linux: {
 			bundleCEF: false,

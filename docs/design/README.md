@@ -23,7 +23,6 @@ Then open <http://localhost:4517/app/>. In Claude Code's desktop app, the `desig
 | `app/app.js` | Routing, one `render…()` function per screen, selection, keys, motion, Quick Look and the ⌘K palette |
 | `app/data.js` | Mock library (32 works with entries and history), the Browse catalogue, series, "more from" and adaptations |
 | `app/covers.js` | Placeholder cover art and `coverBox()`, the one cover component used at every size |
-| `icon-brief.md` | Brief and paste-ready prompt for generating the app icon |
 
 ## Direction
 
@@ -68,7 +67,7 @@ These map one to one onto the `@theme` block in `src/ui/theme.css`. Dark is the 
 
 ## Shell
 
-- **Sidebar:** full height, traffic lights over it, and the mark plus "Compendium".
+- **Sidebar:** full height, traffic lights over it, and the mark (the doorway, see [assets/icon/](../../assets/icon/README.md)) plus "Compendium".
   - Items: Home, Library, Tiers, Browse, Stats; Import and Settings pinned to the bottom.
   - Selection is a rounded fill with an accent icon.
 - **Toolbar:**

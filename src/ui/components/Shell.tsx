@@ -149,10 +149,10 @@ export function Shell() {
 			<div className="app-shell">
 				<aside className="side">
 					<div className="side-brand">
-						<svg viewBox="0 0 24 24" aria-hidden="true">
-							<rect x="6" y="2" width="12" height="5" rx="1" fill="currentColor" />
-							<rect x="3.5" y="9" width="17" height="5" rx="1" fill="currentColor" opacity=".7" />
-							<rect x="1" y="16" width="22" height="6" rx="1" fill="var(--color-accent)" />
+						<svg viewBox="152 152 728 728" aria-hidden="true">
+							<polygon points="648,152 760,224 760,880 648,880" fill="currentColor" opacity=".45" />
+							<rect x="272" y="152" width="384" height="728" rx="6" fill="currentColor" />
+							<rect x="384" y="600" width="160" height="280" rx="6" fill="var(--color-accent)" />
 						</svg>
 						Compendium
 					</div>

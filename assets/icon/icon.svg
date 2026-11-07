@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Compendium app icon</title>
+  <!--
+    The doorway: a tall slab with a small lit door at its base.
+    Art is drawn on a full-bleed 1024 canvas, then placed on the macOS icon grid:
+    an 824 px body inset 100 px, with a soft drop shadow.
+  -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2E3133"/>
+      <stop offset="1" stop-color="#1C1E1F"/>
+    </linearGradient>
+    <linearGradient id="front" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F3F1EC"/>
+      <stop offset="1" stop-color="#DFDCD5"/>
+    </linearGradient>
+    <linearGradient id="side" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#9D9B96"/>
+      <stop offset="1" stop-color="#75746F"/>
+    </linearGradient>
+    <linearGradient id="door" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#E4804F"/>
+      <stop offset="1" stop-color="#C75C31"/>
+    </linearGradient>
+    <filter id="drop" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#000" flood-opacity=".35"/>
+    </filter>
+    <filter id="soft" x="-50%" y="-200%" width="200%" height="500%">
+      <feGaussianBlur stdDeviation="14"/>
+    </filter>
+    <clipPath id="shape">
+      <rect width="1024" height="1024" rx="230"/>
+    </clipPath>
+  </defs>
+  <g transform="translate(100 100) scale(0.8046875)">
+    <rect width="1024" height="1024" rx="230" fill="url(#bg)" filter="url(#drop)"/>
+    <g clip-path="url(#shape)">
+      <ellipse cx="516" cy="884" rx="250" ry="20" fill="#000" opacity=".5" filter="url(#soft)"/>
+      <polygon points="668,144 744,200 744,880 668,880" fill="url(#side)"/>
+      <rect x="288" y="144" width="384" height="736" rx="6" fill="url(#front)"/>
+      <rect x="440" y="728" width="80" height="152" rx="4" fill="url(#door)"/>
+    </g>
+    <rect x="2" y="2" width="1020" height="1020" rx="228" fill="none" stroke="#FFFFFF" stroke-opacity=".07" stroke-width="4"/>
+  </g>
+</svg>
