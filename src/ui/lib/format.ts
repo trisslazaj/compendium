@@ -159,3 +159,22 @@ export function longToday(now = new Date()): string {
 export function plural(n: number, one: string, many = `${one}s`): string {
 	return `${n} ${n === 1 ? one : many}`;
 }
+
+/** The unit a new work of this kind counts in. */
+export const DEFAULT_UNIT: Record<Kind, Unit> = {
+	movie: "none",
+	show: "episode",
+	anime: "episode",
+	manga: "chapter",
+	manhwa: "chapter",
+	manhua: "chapter",
+	web_novel: "chapter",
+	light_novel: "volume",
+	comic: "volume",
+	book: "none",
+	game: "none",
+	album: "none",
+};
+
+/** "Start Reread", "Start Rewatch"… for a finished entry. */
+export const AGAIN: Record<string, string> = { Read: "Reread", Watched: "Rewatch", Played: "Replay", "Listened to": "Relisten" };

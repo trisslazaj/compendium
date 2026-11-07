@@ -12,7 +12,7 @@ import { WorkForm } from "../components/WorkForm";
 import { useKeys } from "../lib/keys";
 import { useEntryActions, useRefreshLibrary } from "../lib/mutations";
 import { bump as bumpAnim, EASE, pop, reducedMotion } from "../lib/motion";
-import { formatDate, KIND_LABEL, ROLE_LABEL, shortDate, STATUS_LABEL, STATUS_ORDER, stars, UNIT_LABEL, UNIT_PLURAL, VERB } from "../lib/format";
+import { AGAIN, DEFAULT_UNIT, formatDate, KIND_LABEL, KINDS, ROLE_LABEL, shortDate, STATUS_LABEL, STATUS_ORDER, stars, UNIT_LABEL, UNIT_PLURAL, VERB } from "../lib/format";
 
 // The work page (/work/$workId). The layout pieces (DetailLayout, Hero, WorkSections) are shared
 // with the catalogue page for hits that aren't in the library yet.
@@ -22,6 +22,8 @@ export function WorkPage() {
 	const data = useQuery({ queryKey: ["work", workId], queryFn: () => api.getWork({ workId }) });
 	const meta = useQuery({ queryKey: ["libraryMeta"], queryFn: () => api.getLibraryMeta({}) });
 	const goBack = useBack();
+	const refresh = useRefreshLibrary();
+	const { toast } = useUiActions();
 	const [editing, setEditing] = useState(false);
 	const [finding, setFinding] = useState(false);
 
@@ -35,6 +37,16 @@ export function WorkPage() {
 	if (!data.data) return <p className="px-7 py-6 text-text-2">This work isn't in your library any more.</p>;
 	const { work, entry, history } = data.data;
 	const findable = work.source === "manual" || !work.cover.full;
+	// Sources sometimes file things oddly (TVmaze lists Vinland Saga as a show). Your pick sticks:
+	// it's saved as a hand edit, so a refresh from the source won't undo it.
+	const changeKind = async (k: Kind) => {
+		if (k === work.kind) return;
+		const unit = work.unit === DEFAULT_UNIT[work.kind] && DEFAULT_UNIT[k] !== work.unit ? { unit: DEFAULT_UNIT[k] } : {};
+		const r = await api.updateWork({ workId: work.id, patch: { kind: k, ...unit } });
+		if (!r.ok) return toast(r.error, "error");
+		refresh();
+		toast(`${work.title} is now filed under ${KIND_LABEL[k]}.`);
+	};
 
 	return (
 		<DetailLayout
@@ -54,7 +66,7 @@ export function WorkPage() {
 				)
 			}
 		>
-			<Hero work={work} />
+			<Hero work={work} onKind={entry ? changeKind : undefined} />
 			{entry ? (
 				<EntryPanel
 					key={entry.id}
@@ -128,16 +140,43 @@ export function DetailLayout({
 	);
 }
 
-export function Hero({ work }: { work: WorkView }) {
+export function Hero({ work, onKind }: { work: WorkView; onKind?: (k: Kind) => void }) {
 	const sourceName = useSourceName(work.source);
 	const creator = work.creators[0]?.name;
 	const alt = work.altTitles.find((t) => t !== work.title);
-	const eyebrow = [KIND_LABEL[work.kind], work.year, work.releaseStatus && work.releaseStatus !== "finished" ? RELEASE_LABEL[work.releaseStatus] : null]
-		.filter(Boolean)
-		.join(" · ");
+	const [kindMenu, setKindMenu] = useState<HTMLElement | null>(null);
+	const rest = [work.year, work.releaseStatus && work.releaseStatus !== "finished" ? RELEASE_LABEL[work.releaseStatus] : null].filter(Boolean);
 	return (
 		<header>
-			<div className="text-[11.5px] font-semibold uppercase tracking-[0.04em] text-text-2">{eyebrow}</div>
+			<div className="flex items-center text-[11.5px] font-semibold uppercase tracking-[0.04em] text-text-2">
+				{onKind ? (
+					<button
+						type="button"
+						title="Change which medium this is"
+						className={`-ml-1.5 flex items-center gap-1 rounded-md px-1.5 py-0.5 uppercase tracking-[0.04em] hover:bg-fill hover:text-text ${kindMenu ? "bg-fill text-text" : ""}`}
+						onClick={(e) => setKindMenu(kindMenu ? null : e.currentTarget)}
+					>
+						{KIND_LABEL[work.kind]}
+						<Chevron />
+					</button>
+				) : (
+					KIND_LABEL[work.kind]
+				)}
+				{rest.map((x) => (
+					<span key={String(x)} className="whitespace-pre">
+						{" · "}
+						{x}
+					</span>
+				))}
+			</div>
+			{kindMenu && onKind && (
+				<Menu
+					anchor={kindMenu}
+					items={KINDS.map((k) => ({ label: KIND_LABEL[k], value: k, on: k === work.kind }))}
+					onPick={(v) => onKind(v as Kind)}
+					onClose={() => setKindMenu(null)}
+				/>
+			)}
 			<h1 className="serif mb-1 mt-1.5 text-[36px] font-semibold leading-[1.08] tracking-[-0.005em] text-text">{work.title}</h1>
 			{(creator || alt) && (
 				<div className="text-[14px] text-text-2">
@@ -271,6 +310,7 @@ function EntryPanel({
 	const [prompt, setPrompt] = useState<"rating" | "end" | null>(null);
 	const [menu, setMenu] = useState<{ which: "status" | "more"; anchor: HTMLElement } | null>(null);
 	const [confirmDelete, setConfirmDelete] = useState(false);
+	const [showDates, setShowDates] = useState(false);
 	const actions = useEntryActions({ onConfirmRating: () => setPrompt("rating"), onReachedEnd: () => setPrompt("end") });
 	const set = (patch: Parameters<typeof actions.update>[1]) => actions.update(entry.id, patch);
 	const label = entry.rating ? (tiers.find((t) => t.rating === entry.rating)?.label ?? null) : null;
@@ -330,19 +370,48 @@ function EntryPanel({
 		}
 	});
 
+	// Everything you don't need every day lives in the ⋯ menu.
 	const moreItems: MenuItem[] = [
+		...(entry.status === "completed" ? [{ label: `Start ${AGAIN[VERB[work.kind]] ?? "Reread"}`, value: "reread" }] : []),
+		...(!entry.startedOn || !entry.finishedOn ? [{ label: "Set Dates…", value: "dates" }] : []),
+		...(entry.rating !== null ? [{ label: "Rating Might Change", value: "provisional", on: entry.provisional, hint: "p" }] : []),
+		{ label: "I Own a Copy", value: "owned", on: entry.owned },
+		"-",
 		...(onEdit ? [{ label: "Edit Details…", value: "edit" }] : []),
 		{ label: "Find on Sources…", value: "find" },
 		"-",
 		{ label: "Remove from Library…", value: "delete", danger: true },
 	];
-	const dates = (
-		<span className="mr-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1">
-			Started <DateInput value={entry.startedOn} onChange={(v) => set({ startedOn: v })} />
-			<span aria-hidden>·</span> Finished <DateInput value={entry.finishedOn} onChange={(v) => set({ finishedOn: v })} />
-			<span aria-hidden>·</span> Added {formatDate(localDay(new Date(entry.createdAt)))}
-		</span>
-	);
+	const pickMore = (v: string) => {
+		if (v === "reread") actions.reread(entry.id);
+		else if (v === "dates") setShowDates(true);
+		else if (v === "provisional") set({ provisional: !entry.provisional });
+		else if (v === "owned") set({ owned: !entry.owned });
+		else if (v === "edit") onEdit?.();
+		else if (v === "find") onFind();
+		else if (v === "delete") setConfirmDelete(true);
+	};
+	// Only dates you've set are shown; Set Dates… in the menu brings up the empty ones.
+	const meta: ReactNode[] = [];
+	if (entry.startedOn || showDates)
+		meta.push(
+			<span key="s" className="flex items-center gap-1.5">
+				Started <DateInput value={entry.startedOn} onChange={(v) => set({ startedOn: v })} />
+			</span>,
+		);
+	if (entry.finishedOn || showDates)
+		meta.push(
+			<span key="f" className="flex items-center gap-1.5">
+				Finished <DateInput value={entry.finishedOn} onChange={(v) => set({ finishedOn: v })} />
+			</span>,
+		);
+	meta.push(<span key="a">Added {formatDate(localDay(new Date(entry.createdAt)))}</span>);
+	if (entry.status === "in_progress" && entry.timesCompleted > 0) meta.push(<Tag key="r">{AGAIN[VERB[work.kind]] ?? "Reread"}</Tag>);
+	if (entry.timesCompleted > 1) meta.push(<Tag key="x">×{entry.timesCompleted}</Tag>);
+	if (entry.owned) meta.push(<Tag key="o">Owned</Tag>);
+	// "Not started" next to something finished or not begun is noise.
+	const showProgress =
+		tracksProgress && !(entry.progress.value === null && !entry.progress.text && (entry.status === "completed" || entry.status === "backlog"));
 
 	return (
 		<section>
@@ -378,34 +447,20 @@ function EntryPanel({
 					{STATUS_LABEL[entry.status]}
 					<Chevron />
 				</button>
-				{tracksProgress && <ProgressStepper work={work} entry={entry} plusRef={plus} onBump={() => bump(1)} onBack={back} onSet={(p) => set({ progress: p })} />}
+				{showProgress && <ProgressStepper work={work} entry={entry} plusRef={plus} onBump={() => bump(1)} onBack={back} onSet={(p) => set({ progress: p })} />}
 				<RatingPicker ref={rating} value={entry.rating} provisional={entry.provisional} label={label} tiers={tiers} onChange={(r) => set({ rating: r })} />
-				<button
-					type="button"
-					title="Love (l)"
-					aria-pressed={entry.loved}
-					onClick={toggleLove}
-					className={`ml-auto grid h-7 w-8 place-items-center rounded-[7px] bg-fill-2 text-[16px] shadow-[inset_0_0_0_0.5px_var(--color-line)] transition-colors duration-150 ${entry.loved ? "text-accent" : "text-text-2 hover:text-text"}`}
-				>
-					<span ref={heart} className="inline-block">
-						{entry.loved ? "♥" : "♡"}
-					</span>
-				</button>
-			</div>
-			{entry.rating === 9 && <p className="serif mt-2.5 text-[13.5px] italic text-text-2">Would you hand this to someone who doesn't like the genre?</p>}
-
-			<div className="mt-3 flex max-w-[720px] flex-wrap items-center gap-x-2.5 gap-y-2 text-[12px] text-text-3">
-				{dates}
-				{entry.rating !== null && <Toggle on={entry.provisional} label="Provisional" title="Not finished yet; left out of stats averages (p)" onClick={() => set({ provisional: !entry.provisional })} />}
-				<Toggle on={entry.owned} label="Owned" title="You own a copy" onClick={() => set({ owned: !entry.owned })} />
-				{entry.status === "in_progress" && entry.timesCompleted > 0 && <Tag>Reread</Tag>}
-				{entry.timesCompleted > 1 && <Tag>×{entry.timesCompleted}</Tag>}
-				<span className="ml-auto flex items-center gap-1.5">
-					{entry.status === "completed" && (
-						<button type="button" className="btn !h-6 !px-2.5 !text-[12px]" onClick={() => actions.reread(entry.id)}>
-							Start Reread
-						</button>
-					)}
+				<span className="ml-auto flex items-center gap-1">
+					<button
+						type="button"
+						title="Love (l)"
+						aria-pressed={entry.loved}
+						onClick={toggleLove}
+						className={`grid h-7 w-8 place-items-center rounded-[7px] bg-fill-2 text-[16px] shadow-[inset_0_0_0_0.5px_var(--color-line)] transition-colors duration-150 ${entry.loved ? "text-accent" : "text-text-2 hover:text-text"}`}
+					>
+						<span ref={heart} className="inline-block">
+							{entry.loved ? "♥" : "♡"}
+						</span>
+					</button>
 					<button
 						type="button"
 						title="More"
@@ -421,6 +476,16 @@ function EntryPanel({
 					</button>
 				</span>
 			</div>
+			{entry.rating === 9 && <p className="serif mt-2.5 text-[13.5px] italic text-text-2">Would you hand this to someone who doesn't like the genre?</p>}
+
+			<div className="mt-2.5 flex max-w-[720px] flex-wrap items-center gap-x-1.5 gap-y-1 text-[12px] text-text-3">
+				{meta.map((m, i) => (
+					<span key={i} className="flex items-center gap-1.5">
+						{i > 0 && <span aria-hidden>·</span>}
+						{m}
+					</span>
+				))}
+			</div>
 
 			{entry.rating === 10 && (
 				<JournalField
@@ -428,7 +493,7 @@ function EntryPanel({
 					label="What did it change?"
 					why
 					value={entry.why}
-					placeholder="Optional. The cover shows “Why?” until you write something."
+					placeholder="Optional"
 					onSave={(v) => set({ why: v })}
 				/>
 			)}
@@ -447,7 +512,7 @@ function EntryPanel({
 					anchor={menu.anchor}
 					align="right"
 					items={moreItems}
-					onPick={(v) => (v === "edit" ? onEdit?.() : v === "find" ? onFind() : setConfirmDelete(true))}
+					onPick={pickMore}
 					onClose={() => setMenu(null)}
 				/>
 			)}
@@ -484,21 +549,6 @@ const Chevron = () => (
 		<path d="m2 3.5 3 3 3-3" />
 	</svg>
 );
-
-function Toggle({ on, label, title, onClick }: { on: boolean; label: string; title?: string; onClick: () => void }) {
-	return (
-		<button
-			type="button"
-			title={title}
-			aria-pressed={on}
-			onClick={onClick}
-			className={`h-[22px] rounded-full px-2.5 text-[11.5px] transition-colors duration-150 ${on ? "bg-accent/15 text-accent" : "bg-fill text-text-2 hover:bg-fill-2"}`}
-		>
-			{on ? "✓ " : ""}
-			{label}
-		</button>
-	);
-}
 
 const Tag = ({ children }: { children: ReactNode }) => (
 	<span className="rounded bg-fill-2 px-1.5 py-px text-[10px] font-semibold text-text-2">{children}</span>
@@ -850,7 +900,7 @@ export function WorkSections({ work, onFind }: { work: WorkView; onFind?: () => 
 
 	return (
 		<>
-			<Section title="Who Made It">
+			{(byRole.size > 0 || work.editable) && <Section title="Who Made It">
 				{byRole.size ? (
 					<Rows rows={[...byRole].map(([role, names]) => [ROLE_LABEL[role] ?? role.charAt(0).toUpperCase() + role.slice(1), names.join(", ")])} />
 				) : (
@@ -863,7 +913,7 @@ export function WorkSections({ work, onFind }: { work: WorkView; onFind?: () => 
 						)}
 					</p>
 				)}
-			</Section>
+			</Section>}
 			{d.cast?.length ? <Cast cast={d.cast} title={work.kind === "anime" ? "Voice Cast" : "Cast"} /> : null}
 			{work.kind === "show" && work.seasonEpisodes?.length ? (
 				<Section title="Seasons" count={work.seasonEpisodes.length}>

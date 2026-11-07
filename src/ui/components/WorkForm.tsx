@@ -3,25 +3,12 @@ import { useNavigate } from "@tanstack/react-router";
 import type { CoverInput, Creator, Kind, Status, Unit, WorkInput, WorkView } from "../../shared/rpc";
 import { api } from "../rpc";
 import { useRefreshLibrary } from "../lib/mutations";
-import { KIND_LABEL, KINDS, ROLES, ROLE_LABEL, STATUS_LABEL, STATUS_ORDER, UNIT_LABEL } from "../lib/format";
+import { DEFAULT_UNIT, KIND_LABEL, KINDS, ROLES, ROLE_LABEL, STATUS_LABEL, STATUS_ORDER, UNIT_LABEL } from "../lib/format";
 import { useUiActions } from "../state";
 import { Dialog } from "./Dialog";
 
 const UNITS: Unit[] = ["chapter", "episode", "volume", "page", "track", "none"];
-const DEFAULT_UNIT: Record<Kind, Unit> = {
-	movie: "none",
-	show: "episode",
-	anime: "episode",
-	manga: "chapter",
-	manhwa: "chapter",
-	manhua: "chapter",
-	web_novel: "chapter",
-	light_novel: "volume",
-	comic: "volume",
-	book: "none",
-	game: "none",
-	album: "none",
-};
+
 const DEFAULT_ROLE: Record<Kind, string> = {
 	movie: "director",
 	show: "creator",
