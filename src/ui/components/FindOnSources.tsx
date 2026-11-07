@@ -88,22 +88,53 @@ export function useSourceSearch(text: string, kinds: Kind[] | null, { delay = 25
 export function FindOnSources({ work, onClose }: { work: WorkView; onClose: () => void }) {
 	const refresh = useRefreshLibrary();
 	const { toast } = useUiActions();
-	const [q, setQ] = useState(work.title);
+	return (
+		<SourcePicker
+			title="Find on Sources"
+			intro="Pick the matching title. Its cover and details replace these; your status, rating, notes and history stay."
+			query={work.title}
+			kind={work.kind}
+			selfWorkId={work.id}
+			busyLabel="Matching…"
+			onClose={onClose}
+			onPick={async (hit, sourceName) => {
+				const r = await api.rematchWork({ workId: work.id, source: hit.source, sourceId: hit.sourceId, kind: hit.kind });
+				if (!r.ok) return r.error;
+				refresh();
+				toast(`Matched to ${hit.title} on ${sourceName}.`);
+				return null;
+			}}
+		/>
+	);
+}
+
+/** Search every source for a title and pick one hit. onPick returns an error message, or null when done. */
+export function SourcePicker(p: {
+	title: string;
+	intro: string;
+	query: string;
+	kind: Kind;
+	selfWorkId?: string;
+	busyLabel: string;
+	onPick: (hit: CatalogHit, sourceName: string) => Promise<string | null>;
+	onClose: () => void;
+}) {
+	const { onClose } = p;
+	const [q, setQ] = useState(p.query);
 	const [anyKind, setAnyKind] = useState(false);
 	const [busy, setBusy] = useState<string | null>(null);
 	const [error, setError] = useState<string | null>(null);
-	const { groups, searching } = useSourceSearch(q, anyKind ? null : [work.kind], { delay: 300 });
+	const { groups, searching } = useSourceSearch(q, anyKind ? null : [p.kind], { delay: 300 });
 	const total = groups.reduce((n, g) => n + g.hits.length, 0);
+	const work = { id: p.selfWorkId, kind: p.kind };
 
 	const choose = async (hit: CatalogHit, sourceName: string) => {
 		const key = `${hit.source}:${hit.sourceId}`;
 		setBusy(key);
 		setError(null);
 		try {
-			const r = await api.rematchWork({ workId: work.id, source: hit.source, sourceId: hit.sourceId, kind: hit.kind });
-			if (!r.ok) return setError(r.error);
-			refresh();
-			toast(`Matched to ${hit.title} on ${sourceName}.`);
+			const err = await p.onPick(hit, sourceName);
+			if (err) return setError(err);
 			onClose();
 		} catch (e) {
 			setError(e instanceof Error ? e.message : String(e));
@@ -113,10 +144,8 @@ export function FindOnSources({ work, onClose }: { work: WorkView; onClose: () =
 	};
 
 	return (
-		<Dialog title="Find on Sources" onClose={onClose} width={620}>
-			<p className="-mt-1 mb-3 text-[12.5px] text-text-2">
-				Pick the matching title. Its cover and details replace these; your status, rating, notes and history stay.
-			</p>
+		<Dialog title={p.title} onClose={onClose} width={620}>
+			<p className="-mt-1 mb-3 text-[12.5px] text-text-2">{p.intro}</p>
 			<div className="flex items-center gap-2">
 				<input
 					className="field min-w-0 flex-1"
@@ -159,7 +188,7 @@ export function FindOnSources({ work, onClose }: { work: WorkView; onClose: () =
 										</span>
 									</span>
 									{busy === key ? (
-										<span className="text-[11.5px] text-text-3">Matching…</span>
+										<span className="text-[11.5px] text-text-3">{p.busyLabel}</span>
 									) : (
 										hit.inLibrary && hit.inLibrary.workId !== work.id && <span className="text-[11.5px] text-text-3">Already in library</span>
 									)}

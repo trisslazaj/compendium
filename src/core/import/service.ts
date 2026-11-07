@@ -39,7 +39,8 @@ export interface ImportServiceDeps {
 	concurrency?: number;
 }
 
-export interface ImportService extends Pick<CoreApi, "startImport" | "getImportSession" | "listImportSessions" | "resolveImportItem" | "commitImport"> {
+export interface ImportService
+	extends Pick<CoreApi, "startImport" | "getImportSession" | "listImportSessions" | "resolveImportItem" | "commitImport" | "listReview" | "decideReviewItem" | "rematchReview"> {
 	/** Resolves when background matching for a session (or every session) is done. Used by tests. */
 	idle(sessionId?: string): Promise<void>;
 }
@@ -104,6 +105,27 @@ export function createImportService(deps: ImportServiceDeps): ImportService {
 	const concurrency = deps.concurrency ?? 3;
 	const running = new Map<string, Promise<void>>();
 	const committing = new Set<string>();
+	/** One commit per session at a time; Review clicks queue up behind each other instead of failing. */
+	const locks = new Map<string, Promise<unknown>>();
+	function withLock<T>(sessionId: string, fn: () => Promise<T>): Promise<T> {
+		const prev = locks.get(sessionId) ?? Promise.resolve();
+		const next = prev.catch(() => undefined).then(fn);
+		const tail = next.catch(() => undefined);
+		locks.set(sessionId, tail);
+		void tail.then(() => locks.get(sessionId) === tail && locks.delete(sessionId));
+		return next;
+	}
+	/** Review decides one item at a time, so its backup waits for a quiet minute instead of running per click. */
+	let backupTimer: ReturnType<typeof setTimeout> | null = null;
+	function scheduleBackup() {
+		if (!deps.afterCommit) return;
+		if (backupTimer) clearTimeout(backupTimer);
+		backupTimer = setTimeout(() => {
+			backupTimer = null;
+			Promise.resolve(deps.afterCommit?.()).catch((e) => console.error("[import] backup after review failed:", e));
+		}, 60_000);
+		(backupTimer as { unref?: () => void }).unref?.();
+	}
 
 	// --- reading rows ------------------------------------------------------------------
 
@@ -258,11 +280,15 @@ export function createImportService(deps: ImportServiceDeps): ImportService {
 		await Promise.all(Array.from({ length: Math.max(1, concurrency) }, worker));
 	}
 
-	function startMatching(sessionId: string) {
+	function startMatching(sessionId: string, after?: () => Promise<unknown>) {
 		if (running.has(sessionId)) return;
 		const p = matchSession(sessionId)
+			.then(async () => {
+				running.delete(sessionId); // Review stops showing "Searching…" before the clear matches are added
+				if (after) await after();
+			})
 			.catch((e) => console.error("[import] matching stopped:", e))
-			.finally(() => running.delete(sessionId));
+			.finally(() => running.get(sessionId) === p && running.delete(sessionId));
 		running.set(sessionId, p);
 	}
 
@@ -314,7 +340,7 @@ export function createImportService(deps: ImportServiceDeps): ImportService {
 		updateEntry(ctx, entry.id, patch);
 	}
 
-	return {
+	const service: ImportService = {
 		async startImport(p) {
 			const parsedP = StartZ.safeParse(p);
 			if (!parsedP.success) return { ok: false, error: parsedP.error.issues.map((i) => i.message).join("; ") };
@@ -390,25 +416,95 @@ export function createImportService(deps: ImportServiceDeps): ImportService {
 			if (committing.has(sessionId)) return { ok: false, error: "Already committing." };
 			committing.add(sessionId);
 			try {
-				return await commit(session);
+				return await withLock(sessionId, () => commit(session));
 			} finally {
 				committing.delete(sessionId);
 			}
 		},
 
+		async listReview() {
+			const rows = db
+				.query(
+					`SELECT i.*, s.origin AS origin FROM import_items i JOIN import_sessions s ON s.id = i.session_id
+					 WHERE i.entry_id IS NULL AND i.state = 'needs_review' ORDER BY s.created_at, s.id, i.line_no, i.rowid`,
+				)
+				.all() as (ItemRow & { origin: ImportOrigin })[];
+			const index = buildLibraryIndex(db);
+			return {
+				items: rows.map((r) => ({
+					...itemView(r, index),
+					sessionId: r.session_id,
+					origin: r.origin,
+					searching: r.candidates === null && running.has(r.session_id),
+				})),
+			};
+		},
+
+		async decideReviewItem(p) {
+			const parsed = z.object({ itemId: z.string(), choice: ChoiceZ }).safeParse(p);
+			if (!parsed.success) return { ok: false, error: "That choice isn't valid." };
+			const { itemId, choice } = parsed.data;
+			const r = await service.resolveImportItem({ itemId, choice: choice as Choice });
+			if (!r.ok) return r;
+			if ("skip" in choice) return { ok: true, workId: null };
+			const row = getItem(itemId)!;
+			const session = getSession(row.session_id);
+			if (!session) return { ok: false, error: "That import no longer exists." };
+			await withLock(session.id, () => commit(session, new Set([itemId]), { quietBackup: true }));
+			const after = getItem(itemId)!;
+			if (after.entry_id) return { ok: true, workId: resolutionOf(after).committed?.workId ?? null };
+			const warnings = (JSON.parse(after.parsed) as ImportDraft).warnings;
+			return { ok: false, error: warnings.at(-1) ?? "Couldn't add it." };
+		},
+
+		async rematchReview(p) {
+			const parsed = z.object({ itemIds: z.array(z.string()).max(5000).optional() }).safeParse(p ?? {});
+			if (!parsed.success) return { ok: false, error: "That request isn't valid." };
+			const wanted = parsed.data.itemIds ? new Set(parsed.data.itemIds) : null;
+			const rows = db.query("SELECT * FROM import_items WHERE entry_id IS NULL AND state = 'needs_review'").all() as ItemRow[];
+			const bySession = new Map<string, string[]>();
+			transaction(db, () => {
+				for (const row of rows) {
+					if (wanted && !wanted.has(row.id)) continue;
+					if (running.has(row.session_id)) continue; // still matching anyway
+					const res = resolutionOf(row);
+					if (res.choice) continue; // your own pick stays
+					const draft = JSON.parse(row.parsed) as ImportDraft;
+					draft.warnings = draft.warnings.filter((w) => !w.startsWith("Search failed") && !w.startsWith("Couldn't fetch"));
+					res.auto = null;
+					db.query("UPDATE import_items SET candidates = NULL, resolution = ?, parsed = ? WHERE id = ?").run(JSON.stringify(res), JSON.stringify(draft), row.id);
+					bySession.set(row.session_id, [...(bySession.get(row.session_id) ?? []), row.id]);
+				}
+			});
+			for (const [sessionId, ids] of bySession) {
+				// Lines that now match clearly go straight into the library; the rest wait on Review.
+				startMatching(sessionId, async () => {
+					const session = getSession(sessionId);
+					if (session) await withLock(sessionId, () => commit(session, new Set(ids), { quietBackup: true }));
+				});
+			}
+			let count = 0;
+			for (const ids of bySession.values()) count += ids.length;
+			return { ok: true, count };
+		},
+
 		async idle(sessionId) {
 			if (sessionId) await running.get(sessionId);
 			else await Promise.all([...running.values()]);
+			await Promise.all([...locks.values()]);
 		},
 	};
+	return service;
 
-	async function commit(session: SessionRow) {
+	/** Commits a session's decided items; `only` limits it to some items (Review, re-match). */
+	async function commit(session: SessionRow, only?: Set<string>, opts: { quietBackup?: boolean } = {}) {
 		type Plan = { row: ItemRow; draft: ImportDraft; res: Resolution; choice: Choice | null; library: string | null; workId?: string };
 		const index = buildLibraryIndex(db);
 		const plans: Plan[] = [];
 		const problems = new Map<string, string>();
 		for (const row of sessionItems(session.id)) {
 			if (row.entry_id || row.state === "skipped") continue;
+			if (only && !only.has(row.id)) continue;
 			const draft = JSON.parse(row.parsed) as ImportDraft;
 			const res = resolutionOf(row);
 			const candidates = row.candidates ? (JSON.parse(row.candidates) as CatalogHit[]) : [];
@@ -504,7 +600,8 @@ export function createImportService(deps: ImportServiceDeps): ImportService {
 		};
 		const skipped = db.query("SELECT COUNT(*) AS n FROM import_items WHERE session_id = ? AND state = 'skipped'").get(session.id) as { n: number };
 		if (left.n === 0) db.query("UPDATE import_sessions SET committed_at = ? WHERE id = ?").run(nowIso(deps.clock), session.id);
-		if (created + updated > 0 && deps.afterCommit) {
+		if (created + updated > 0 && opts.quietBackup) scheduleBackup();
+		else if (created + updated > 0 && deps.afterCommit) {
 			try {
 				await deps.afterCommit();
 			} catch (e) {

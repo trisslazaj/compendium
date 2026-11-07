@@ -5,6 +5,7 @@ import { BrowsePage } from "./routes/Browse";
 import { CataloguePage } from "./routes/Catalogue";
 import { HomePage } from "./routes/Home";
 import { ImportPage } from "./routes/Import";
+import { ReviewPage } from "./routes/Review";
 import { LibraryPage } from "./routes/Library";
 import { SettingsPage } from "./routes/Settings";
 import { StatsPage } from "./routes/Stats";
@@ -23,6 +24,7 @@ const routeTree = rootRoute.addChildren([
 	route("/tiers", TiersPage),
 	route("/browse", BrowsePage),
 	route("/stats", StatsPage),
+	route("/review", ReviewPage),
 	route("/import", ImportPage),
 	route("/settings", SettingsPage),
 	// Detail pages load their data before they render, so the view transition captures the finished

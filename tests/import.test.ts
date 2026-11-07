@@ -445,6 +445,60 @@ describe("import service", () => {
 
 // --- export round trip -----------------------------------------------------------------------
 
+describe("Review", () => {
+	test("lists undecided lines from every import; a pick adds just that line, straight away", async () => {
+		const s = setup(CATALOG);
+		const id = await s.run("compendium", { text: NOTE });
+		const second = await s.run("backloggd", { text: "Played\nSome Game Nobody Has — 4" });
+		const { items } = await s.svc.listReview({});
+		expect(items.map((i) => [i.title, i.origin])).toEqual([
+			["Boruto", "compendium"],
+			["Boruto", "compendium"],
+			["Unfindable Book", "compendium"],
+			["Some Game Nobody Has", "backloggd"],
+		]);
+		expect(items.every((i) => !i.searching)).toBe(true);
+		expect(items[3]!.sessionId).toBe(second);
+
+		const boruto = items.find((i) => i.title === "Boruto" && i.kind === "anime")!;
+		const r = await s.svc.decideReviewItem({ itemId: boruto.id, choice: { hit: { source: "kitsu", sourceId: "a-boruto", kind: "anime" } } });
+		expect(r.ok && r.workId).toBeTruthy();
+		expect(s.entryOf("Boruto: Naruto Next Generations")).toMatchObject({ status: "dropped", kind: "anime" });
+		// Only that line: the auto-matched ones still wait for the import's own Commit.
+		expect(s.entryOf("Monster")).toBeNull();
+		expect((await s.view(id)).items.find((i) => i.id === boruto.id)!.committed).toBe(true);
+
+		const book = items.find((i) => i.title === "Unfindable Book")!;
+		expect(await s.svc.decideReviewItem({ itemId: book.id, choice: { manual: true } })).toMatchObject({ ok: true });
+		expect(s.entryOf("Unfindable Book")).toMatchObject({ source: "manual", rating: 9 });
+		const game = items.find((i) => i.origin === "backloggd")!;
+		expect(await s.svc.decideReviewItem({ itemId: game.id, choice: { skip: true } })).toEqual({ ok: true, workId: null });
+		expect((await s.svc.listReview({})).items.map((i) => i.title)).toEqual(["Boruto"]);
+		expect(await s.svc.decideReviewItem({ itemId: boruto.id, choice: { manual: true } })).toMatchObject({ ok: false });
+	});
+
+	test("re-match searches again and adds lines that now match clearly; your picks and one-line-two-entries stay", async () => {
+		const catalog = [...CATALOG];
+		const s = setup(catalog);
+		await s.run("compendium", { text: NOTE });
+		const before = await s.svc.listReview({});
+		expect(before.items.map((i) => i.title)).toContain("Unfindable Book");
+		catalog.push(hit("openlibrary", "ol-1", "book", "Unfindable Book")); // say, a key was added in Settings
+		const r = await s.svc.rematchReview({});
+		expect(r).toEqual({ ok: true, count: 3 });
+		await s.svc.idle();
+		expect(s.entryOf("Unfindable Book")).toMatchObject({ source: "openlibrary", source_id: "ol-1", rating: 9 });
+		expect(s.entryOf("Monster")).toBeNull(); // not part of the re-match
+		const after = await s.svc.listReview({});
+		expect(after.items.map((i) => i.title)).toEqual(["Boruto", "Boruto"]);
+		expect(after.items.every((i) => i.candidates.length > 0)).toBe(true);
+		// Just one line, by id.
+		expect(await s.svc.rematchReview({ itemIds: [after.items[0]!.id] })).toEqual({ ok: true, count: 1 });
+		await s.svc.idle();
+		expect((await s.svc.listReview({})).items).toHaveLength(2);
+	});
+});
+
 describe("COMPENDIUM export round trip", () => {
 	type Seed = { title: string; kind: Kind; source?: string; sourceId?: string; entry: entries.EntryInit };
 	const SEEDS: Seed[] = [

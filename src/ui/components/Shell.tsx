@@ -130,13 +130,17 @@ export function Shell() {
 		};
 	}, [navigate, router, setAddOpen, setPaletteOpen]);
 
-	const top = NAV.filter((n) => n.action !== "import" && n.action !== "settings");
-	const bottom = NAV.filter((n) => n.action === "import" || n.action === "settings");
+	// Import lines waiting for a decision; the badge shows only when there are some.
+	const review = useQuery({ queryKey: ["review"], queryFn: () => api.listReview({}), select: (d) => d.items.length });
+	const BOTTOM = new Set<string>(["review", "import", "settings"]);
+	const top = NAV.filter((n) => !BOTTOM.has(n.action));
+	const bottom = NAV.filter((n) => BOTTOM.has(n.action));
 	const item = (n: (typeof NAV)[number]) => (
 		<Link key={n.to} to={n.to} className={`side-item${navPath === n.to ? " on" : ""}`} title={`${n.label} (⌘${n.key})`}>
 			{ICONS[n.action]}
 			{n.label}
 			{n.action === "library" && total !== undefined && <span className="n">{total}</span>}
+			{n.action === "review" && review.data ? <span className="n due">{review.data}</span> : null}
 		</Link>
 	);
 
@@ -350,6 +354,12 @@ const ICONS: Record<MenuAction, ReactNode> = {
 		</>,
 	),
 	stats: icon(<path d="M3 13V9M6.3 13V5M9.6 13V7.5M13 13V3" />),
+	review: icon(
+		<>
+			<circle cx="8" cy="8" r="5.8" />
+			<path d="m5.4 8.2 1.8 1.8 3.5-3.7" />
+		</>,
+	),
 	import: icon(
 		<>
 			<path d="M8 2.5v7.5M5 7l3 3 3-3" />

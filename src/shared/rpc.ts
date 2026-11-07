@@ -336,6 +336,16 @@ export interface ImportItemView {
 	committed: boolean;
 }
 
+/** An item on the Review screen: an import line Compendium wasn't sure about, from any import. */
+export interface ReviewItemView extends ImportItemView {
+	sessionId: string;
+	origin: ImportOrigin;
+	/** Sources are being searched for it right now (a re-match or an import still matching). */
+	searching: boolean;
+}
+
+export type ImportChoice = { hit: HitRef } | { manual: true } | { skip: true };
+
 export interface BackupInfo {
 	path: string;
 	at: string;
@@ -453,6 +463,12 @@ export interface CoreApi {
 	getImportSession(p: { sessionId: string }): Promise<{ session: ImportSessionView; items: ImportItemView[] } | null>;
 	listImportSessions(p: Record<string, never>): Promise<ImportSessionView[]>;
 	resolveImportItem(p: { itemId: string; choice: { hit: HitRef } | { manual: true } | { skip: true } }): Promise<Result>;
+	/** Every import line still waiting for a decision, across all imports. */
+	listReview(p: Record<string, never>): Promise<{ items: ReviewItemView[] }>;
+	/** Decides one review item and adds it to the library straight away (skip just drops it). */
+	decideReviewItem(p: { itemId: string; choice: ImportChoice }): Promise<{ ok: true; workId: string | null } | { ok: false; error: string }>;
+	/** Searches the sources again for undecided items (all of them, or the ones given). Clear matches are added. */
+	rematchReview(p: { itemIds?: string[] }): Promise<{ ok: true; count: number } | { ok: false; error: string }>;
 	commitImport(p: { sessionId: string }): Promise<
 		{ ok: true; created: number; updated: number; skipped: number; pending: number } | { ok: false; error: string }
 	>;
@@ -475,7 +491,7 @@ export type ResultOf<M extends CoreMethod> = Awaited<ReturnType<CoreApi[M]>>;
 export type CoreRequests = { [M in CoreMethod]: { params: ParamsOf<M>; response: ResultOf<M> } };
 
 /** Menu bar shortcuts, sent from the main process to the UI. */
-export const MENU_ACTIONS = ["palette", "home", "library", "tiers", "browse", "stats", "import", "settings", "add", "back", "forward"] as const;
+export const MENU_ACTIONS = ["palette", "home", "library", "tiers", "browse", "stats", "review", "import", "settings", "add", "back", "forward"] as const;
 export type MenuAction = (typeof MENU_ACTIONS)[number];
 
 export interface UiMessages {

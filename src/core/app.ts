@@ -264,6 +264,9 @@ export function createCore(deps: CoreDeps): CoreApi {
 		listImportSessions: (p) => imports.listImportSessions(p),
 		resolveImportItem: (p) => imports.resolveImportItem(p),
 		commitImport: (p) => imports.commitImport(p),
+		listReview: (p) => imports.listReview(p),
+		decideReviewItem: (p) => imports.decideReviewItem(p),
+		rematchReview: (p) => imports.rematchReview(p),
 
 		exportCompendium: (p) => backups.exportCompendium(p),
 		backupNow: (p) => backups.backupNow(p),

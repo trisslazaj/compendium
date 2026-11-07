@@ -242,6 +242,11 @@ function SessionPanel({ id, onClose }: { id: string; onClose: () => void }) {
 
 			{review.length > 0 && (
 				<Section title="Needs review" count={review.length} hint="1–5 pick · m add by hand · x skip · ↑↓ move">
+					{session.committedAt === null && ready === 0 && (
+						<p className="-mt-1 mb-3 text-[12.5px] text-text-2">
+							These also wait on <Link to="/review" className="text-accent">Review</Link>, where a pick goes straight into your library.
+						</p>
+					)}
 					<div className="flex flex-col gap-3">
 						{review.map((item) => (
 							<ReviewCard key={item.id} item={item} onChoose={(c) => choose(item, c)} />
@@ -362,7 +367,7 @@ function useReviewKeys(review: ImportItemView[], choose: (item: ImportItemView, 
 	});
 }
 
-function ParsedLine({ item }: { item: ImportItemView }) {
+export function ParsedLine({ item }: { item: ImportItemView }) {
 	const bits = [KIND_LABEL[item.kind], STATUS_LABEL[item.status], item.progressLabel, item.rating ? stars(item.rating) : null, item.note ? `“${item.note}”` : null];
 	return (
 		<>
@@ -398,7 +403,7 @@ function ReviewCard({ item, onChoose }: { item: ImportItemView; onChoose: (c: Ch
 
 const sameHit = (c: CatalogHit, choice: Choice | null) => Boolean(choice && "hit" in choice && choice.hit.source === c.source && choice.hit.sourceId === c.sourceId);
 
-function Candidates({ item, onChoose, numbered }: { item: ImportItemView; onChoose: (c: Choice) => void; numbered?: boolean }) {
+export function Candidates({ item, onChoose, numbered, extra }: { item: ImportItemView; onChoose: (c: Choice) => void; numbered?: boolean; extra?: ReactNode }) {
 	return (
 		<div className="mt-3 flex flex-wrap items-end gap-4">
 			{item.candidates.length === 0 && <p className="self-center text-[12.5px] text-text-3">No matches from the sources.</p>}
@@ -419,6 +424,7 @@ function Candidates({ item, onChoose, numbered }: { item: ImportItemView; onChoo
 				</button>
 			))}
 			<div className="ml-auto flex flex-col items-end gap-1.5 self-center">
+				{extra}
 				<button type="button" className={`btn ${item.choice && "manual" in item.choice ? "bg-accent! text-white!" : ""}`} onClick={() => onChoose({ manual: true })}>
 					Add by Hand
 				</button>

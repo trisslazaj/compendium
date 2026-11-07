@@ -875,7 +875,7 @@ The app has six views in a left sidebar (Library, Tiers, Browse, Stats, Import, 
 
 - Cmd+K and Cmd+1–6 are items in the app's menu bar, the standard Mac pattern. Electrobun menu shortcuts are a single key with ⌘ implied (`accelerator: "k"`):
   - View → Command Palette ⌘K
-  - View → Library ⌘1 … Settings ⌘6
+  - View → Home ⌘1, Library ⌘2, Tiers ⌘3, Browse ⌘4, Stats ⌘5, Review ⌘6, Import ⌘7, Settings ⌘8
 - Electrobun forwards menu clicks to the UI. In the spike, Cmd+1 didn't reach the page without a menu item.
 - The menu also carries Quit and the standard Edit items (undo, cut, copy, paste, select all), which text fields need.
 - Single-letter keys are handled in the page.

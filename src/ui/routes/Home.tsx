@@ -24,6 +24,7 @@ export function HomePage() {
 	// Keyed under "library" so every entry change (which refreshes the library) refreshes Home too.
 	const home = useQuery({ queryKey: ["library", "home"], queryFn: () => api.getHome({}) });
 	const d = home.data;
+	const review = useQuery({ queryKey: ["review"], queryFn: () => api.listReview({}), select: (r) => r.items.length });
 
 	const data = useMemo(() => {
 		const keyed = (cards: EntryCard[] = []): Item[] => cards.map((c) => ({ ...c, key: c.workId }));
@@ -65,6 +66,18 @@ export function HomePage() {
 						</div>
 					</div>
 				)}
+				{review.data ? (
+					<Link
+						to="/review"
+						className="mb-6 flex items-center gap-3 rounded-lg border border-accent/30 bg-accent/10 px-4 py-2.5 text-[13px] text-text transition-colors hover:bg-accent/15"
+					>
+						<span className="grid h-5 min-w-5 place-items-center rounded-full px-1.5 bg-accent text-[11px] font-semibold text-white">{review.data}</span>
+						<span className="flex-1">
+							{review.data === 1 ? "1 imported line needs" : `${review.data} imported lines need`} your call: pick the right match and they're in.
+						</span>
+						<span className="text-accent">Review ›</span>
+					</Link>
+				) : null}
 				{d && !empty && (
 					<>
 						<section className="section">
