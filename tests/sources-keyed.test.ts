@@ -232,7 +232,7 @@ describe("IGDB", () => {
 		const games = requests.find((q) => q.url.endsWith("/v4/games"))!;
 		expect(games.headers).toMatchObject({ "Client-ID": "cid", Authorization: "Bearer tok-1" });
 		expect(games.body).toContain('search "elden ring";');
-		expect(games.body).toContain("where game_type = (0,8,9,10,11);");
+		expect(games.body).toContain("where game_type = (0,8,9,10,11) & version_parent = null;");
 	});
 
 	test("hits: covers at cover_big_2x / cover_small_2x, developer and publisher, short subtitle", async () => {

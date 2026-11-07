@@ -21,6 +21,8 @@ const PAGE = 30;
 
 /** game_type ids: main game, remake, remaster, expanded game, port. DLC, bundles, mods and episodes are left out. */
 const GAME_TYPES = "(0,8,9,10,11)";
+/** Collector's, Deluxe and GOTY editions point at the base game through version_parent; only the base game is listed. */
+const BASE_GAMES = `game_type = ${GAME_TYPES} & version_parent = null`;
 const TYPE_LABEL: Record<number, string> = { 8: "Remake", 9: "Remaster", 10: "Expanded", 11: "Port" };
 
 const HIT_FIELDS =
@@ -200,8 +202,11 @@ export function createIgdb(ctx: SourceContext, opts: IgdbOptions = {}): SourceAd
 			const text = q.replace(/["\\]/g, " ").trim();
 			if (!text) return [];
 			const limit = Math.min(o?.limit ?? 10, 50);
-			const body = `search ${quote(text)}; fields ${HIT_FIELDS}; where game_type = ${GAME_TYPES}; limit ${limit};`;
-			return (await query<IgdbGame[]>("games", body, "search", o)).map(toHit);
+			const body = `search ${quote(text)}; fields ${HIT_FIELDS}; where ${BASE_GAMES}; limit ${limit};`;
+			const hits = (await query<IgdbGame[]>("games", body, "search", o)).map(toHit);
+			// IGDB's own order can put "Elden Ring Nightreign" above "Elden Ring"; an exact title goes first.
+			const exact = (h: CatalogHit) => h.title.toLowerCase() === text.toLowerCase();
+			return [...hits.filter(exact), ...hits.filter((h) => !exact(h))];
 		},
 
 		async details(sourceId, _kind, o) {
@@ -212,7 +217,7 @@ export function createIgdb(ctx: SourceContext, opts: IgdbOptions = {}): SourceAd
 		},
 
 		async browse(q, o) {
-			const where = [`game_type = ${GAME_TYPES}`];
+			const where = [BASE_GAMES];
 			let sort = "total_rating_count desc";
 			const nowSec = Math.floor(now() / 1000);
 			if (q.sort === "new") {

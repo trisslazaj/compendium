@@ -275,6 +275,17 @@ export function createOpenlibrary(ctx: SourceContext): SourceAdapter {
 
 		async browse(q: SourceBrowseQuery, o) {
 			const comicsOnly = q.kinds.includes("comic") && !q.kinds.includes("book");
+			// Plain "trending" uses Open Library's weekly trending list: what people are reading now.
+			// Searching a subject sorted by trending gave odd picks (an 1848 novel, mostly untranslated titles).
+			if (q.sort === "trending" && !q.genre && !q.yearFrom && !q.yearTo && !comicsOnly) {
+				const qs = new URLSearchParams({ limit: String(BROWSE_PAGE), page: String(q.page) });
+				const res = await ctx.http.json<{ works?: Doc[] }>({
+					source: "openlibrary", url: `${SITE}/trending/weekly.json?${qs}`, cache: "browse", signal: o?.signal, priority: o?.priority,
+				});
+				if (!res || !Array.isArray(res.works)) throw new SourceError("openlibrary", "bad_response", "Open Library sent an unexpected response.");
+				const hits = res.works.filter((d) => d.key && d.title && d.cover_i).map((d) => toHit(d, "book"));
+				return { hits, hasMore: res.works.length === BROWSE_PAGE };
+			}
 			const subject = q.genre ? (GENRES[q.genre] ?? q.genre.toLowerCase()) : comicsOnly ? "graphic novels" : "fiction";
 			const parts = [`subject:${quote(subject)}`];
 			if (comicsOnly && q.genre) parts.push(`subject:${quote("graphic novels")}`);
