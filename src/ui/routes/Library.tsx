@@ -10,7 +10,8 @@ import { useEntryKeys } from "../lib/cardKeys";
 import { useKeys } from "../lib/keys";
 import { contentEl, useReflow } from "../lib/motion";
 import { useGridSelection, useOpenWork, type GridSelection } from "../lib/selection";
-import { KIND_LABEL, LIBRARY_TABS, plural, relDay, STATUS_LABEL, STATUS_ORDER, stars, tabForStatus, type LibraryTab } from "../lib/format";
+import { KIND_LABEL, LIBRARY_TABS, plural, relDay, STATUS_LABEL, STATUS_ORDER, tabForStatus, type LibraryTab } from "../lib/format";
+import { Stars } from "../components/Stars";
 
 const SORTS: Record<Sort, string> = {
 	updated: "Recently Updated",
@@ -336,7 +337,7 @@ function ListView({ cards, bind, sortKey, dir, onSort }: { cards: Item[]; bind: 
 					<div className="muted">{KIND_LABEL[c.kind]}</div>
 					<div className="muted">{STATUS_LABEL[c.status]}</div>
 					<div className="muted">{c.progressLabel ?? "—"}</div>
-					<div className="muted">{c.rating ? `${c.provisional ? "~" : ""}${stars(c.rating)}` : "—"}</div>
+					<div className="muted">{c.rating ? <Stars rating={c.rating} provisional={c.provisional} /> : "—"}</div>
 					<div>
 						<span className="love">{c.loved ? "♥" : ""}</span>
 					</div>

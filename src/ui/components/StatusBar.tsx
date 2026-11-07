@@ -3,7 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
 import { api } from "../rpc";
 import { useUiActions, useUiValues, type QueueStatus } from "../state";
-import { STATUS_LABEL, stars } from "../lib/format";
+import { STATUS_LABEL } from "../lib/format";
+import { Stars } from "./Stars";
 
 const HINTS: Record<string, string[]> = {
 	"/": ["Space Quick Look", "↩ Open", "+ Progress"],
@@ -55,8 +56,7 @@ export function StatusBar() {
 		parts.push(
 			c.rating ? (
 				<span key="r">
-					{c.provisional ? "~" : ""}
-					{stars(c.rating)}
+					<Stars rating={c.rating} provisional={c.provisional} />
 					{label && <span className="label"> {label}</span>}
 				</span>
 			) : (

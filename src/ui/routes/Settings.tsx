@@ -2,7 +2,8 @@ import { useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../rpc";
 import type { KeyFieldStatus, Result, SourceStatus } from "../../shared/rpc";
-import { KIND_LABEL, stars } from "../lib/format";
+import { KIND_LABEL } from "../lib/format";
+import { Stars } from "../components/Stars";
 
 // --- appearance --------------------------------------------------------------------------
 
@@ -246,7 +247,7 @@ function TierLabels() {
 			<Heading hint="How each rating reads across the app. Editing them comes later.">Tier Labels</Heading>
 			<Group>
 				{tiers.map((t) => (
-					<GroupRow key={t.rating} label={<span className="tracking-[0.03em] text-accent">{stars(t.rating)}</span>}>
+					<GroupRow key={t.rating} label={<span className="tracking-[0.03em] text-accent"><Stars rating={t.rating} /></span>}>
 						<span className="serif text-[14px] italic text-text-2">{t.label}</span>
 					</GroupRow>
 				))}

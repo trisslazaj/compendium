@@ -7,7 +7,7 @@ import { PageChrome } from "../components/Shell";
 import { Cover, coverHeight, placeholderColor } from "../components/Cover";
 import { useGridSelection, useOpenWork } from "../lib/selection";
 import { viewTransition } from "../lib/motion";
-import { stars } from "../lib/format";
+import { Stars } from "../components/Stars";
 
 // Stats as "a year in covers" (docs/design/README.md, "Stats"): year tabs, a big serif year, a
 // written lede, the covers finished each month (newest first), an all-time line and a few notes.
@@ -161,7 +161,7 @@ const StatCard = memo(function StatCard({ card, ...sel }: CardProps) {
 			</div>
 			<div className="card-t">{card.title}</div>
 			<div className="card-s">
-				<span>{card.rating ? <span className="stars-s">{`${card.provisional ? "~" : ""}${stars(card.rating)}`}</span> : "Unrated"}</span>
+				<span>{card.rating ? <Stars className="stars-s" rating={card.rating} provisional={card.provisional} /> : "Unrated"}</span>
 				{card.loved && <span className="love">♥</span>}
 			</div>
 		</div>

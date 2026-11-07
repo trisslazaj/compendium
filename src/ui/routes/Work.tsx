@@ -13,6 +13,7 @@ import { useKeys } from "../lib/keys";
 import { useEntryActions, useRefreshLibrary } from "../lib/mutations";
 import { bump as bumpAnim, EASE, pop, reducedMotion } from "../lib/motion";
 import { AGAIN, DEFAULT_UNIT, formatDate, KIND_LABEL, KINDS, ROLE_LABEL, shortDate, STATUS_LABEL, STATUS_ORDER, stars, UNIT_LABEL, UNIT_PLURAL, VERB } from "../lib/format";
+import { StarText, Stars } from "../components/Stars";
 
 // The work page (/work/$workId). The layout pieces (DetailLayout, Hero, WorkSections) are shared
 // with the catalogue page for hits that aren't in the library yet.
@@ -417,7 +418,7 @@ function EntryPanel({
 		<section>
 			{prompt === "rating" && (
 				<Banner>
-					Finished. Keep {entry.rating ? <span className="text-accent">{stars(entry.rating)}</span> : "the rating"}, or change it?
+					Finished. Keep {entry.rating ? <Stars className="text-accent" rating={entry.rating} /> : "the rating"}, or change it?
 					<button type="button" className="btn ml-auto !h-6 !px-2.5 !text-[12px]" onClick={() => setPrompt(null)}>
 						Keep
 					</button>
@@ -1115,7 +1116,7 @@ function HistoryDiary({ events, work }: { events: HistoryEvent[]; work: WorkView
 				{shown.map((r) => (
 					<div key={r.day} className="flex gap-4 border-line py-2 text-[12.5px] [&+&]:border-t">
 						<span className="w-[110px] shrink-0 text-text-3">{r.label}</span>
-						<span className="min-w-0 flex-1">{r.text}</span>
+						<span className="min-w-0 flex-1"><StarText text={r.text} starClass="text-accent" /></span>
 					</div>
 				))}
 			</div>

@@ -7,7 +7,7 @@ import { PageChrome, PopButton, type PopOption } from "../components/Shell";
 import { useEntryKeys } from "../lib/cardKeys";
 import { useReflow } from "../lib/motion";
 import { useGridSelection, useOpenWork, type GridSelection } from "../lib/selection";
-import { stars } from "../lib/format";
+import { Stars } from "../components/Stars";
 
 type Item = EntryCard & { key: string };
 
@@ -90,7 +90,7 @@ export function TiersPage() {
 						<h2 className="sh">
 							{s.rating !== null ? (
 								<>
-									<span className="stars-t">{stars(s.rating)}</span>
+									<Stars className="stars-t" rating={s.rating} />
 									<em>{s.label}</em>
 								</>
 							) : (

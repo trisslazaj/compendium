@@ -4,6 +4,7 @@ import type { EntryCard, Kind, Tier } from "../../shared/rpc";
 import { api } from "../rpc";
 import { KIND_LABEL, relDay, STATUS_LABEL, shortDate, stars } from "../lib/format";
 import { Cover, HitCover } from "./Cover";
+import { StarText } from "./Stars";
 
 // Quick Look (Space): a frosted preview of the selected work that opens only when asked. The grid
 // that owns the selection drives it (lib/selection.ts): arrows keep moving the selection and the
@@ -155,7 +156,7 @@ function Fact({ label, value }: { label: string; value: string }) {
 			<span>{label}</span>
 			{m ? (
 				<span>
-					<span className="text-accent">{m[1]}</span>
+					<span className="text-accent"><StarText text={m[1]!} /></span>
 					{m[2] && <span className="tlabel ml-2">{m[2]}</span>}
 				</span>
 			) : (

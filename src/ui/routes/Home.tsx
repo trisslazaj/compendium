@@ -10,8 +10,9 @@ import { PageChrome } from "../components/Shell";
 import { useEntryKeys } from "../lib/cardKeys";
 import { useReflow } from "../lib/motion";
 import { useGridSelection, useOpenWork, type GridSelection } from "../lib/selection";
-import { KIND_LABEL, kindYear, longToday, stars } from "../lib/format";
+import { KIND_LABEL, kindYear, longToday } from "../lib/format";
 import { showLibraryTab } from "./Library";
+import { StarText, Stars } from "../components/Stars";
 
 type Item = EntryCard & { key: string };
 
@@ -109,7 +110,7 @@ export function HomePage() {
 									sub={(c) =>
 										c.rating ? (
 											<>
-												<span className="stars-s">{stars(c.rating)}</span> · {KIND_LABEL[c.kind]}
+												<Stars className="stars-s" rating={c.rating} /> · {KIND_LABEL[c.kind]}
 											</>
 										) : (
 											kindYear(c.kind, c.year)
@@ -158,22 +159,6 @@ function Shelf({
 }
 
 /** "Read Ch. 42 · Loved · Rated ~★★★★½", with the stars in the accent. */
-function DiaryText({ text }: { text: string }) {
-	return (
-		<>
-			{text.split(/(~?[★½]+)/).map((part, i) =>
-				/^~?[★½]+$/.test(part) ? (
-					<span key={i} className="st">
-						{part}
-					</span>
-				) : (
-					part
-				),
-			)}
-		</>
-	);
-}
-
 function Diary({ days, onOpen }: { days: DiaryDay[]; onOpen: (workId: string) => void }) {
 	return (
 		<div className="diary">
@@ -183,12 +168,14 @@ function Diary({ days, onOpen }: { days: DiaryDay[]; onOpen: (workId: string) =>
 					<div>
 						{day.lines.map((l) => (
 							<button key={l.entryId} type="button" className="drow" onClick={() => onOpen(l.workId)}>
-								<Cover title={l.title} kind={l.kind} src={l.thumb} width={l.kind === "album" ? 30 : 22} className="flat" />
-								<b>{l.title}</b>
-								<span className="what">
-									<DiaryText text={l.text} />
+								<Cover title={l.title} kind={l.kind} src={l.thumb} width={l.kind === "album" ? 26 : 20} className="flat" />
+								<span className="title">
+									<b>{l.title}</b>
+									<span className="kind">{KIND_LABEL[l.kind]}</span>
 								</span>
-								<span className="kind">{KIND_LABEL[l.kind]}</span>
+								<span className="what">
+									<StarText text={l.text} starClass="st" />
+								</span>
 							</button>
 						))}
 					</div>
