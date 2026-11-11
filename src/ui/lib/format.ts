@@ -37,14 +37,8 @@ export const UNIT_LABEL: Record<Unit, string> = {
 	none: "No progress",
 };
 
-export const UNIT_PLURAL: Record<Unit, string> = {
-	episode: "episodes",
-	chapter: "chapters",
-	volume: "volumes",
-	page: "pages",
-	track: "tracks",
-	none: "",
-};
+/** "episodes", "chapters"… shared with the core, which counts them in the diary. */
+export { UNIT_PLURAL } from "../../shared/kinds";
 
 export const ROLES = ["author", "artist", "writer", "director", "creator", "studio", "developer", "publisher", "musician"] as const;
 

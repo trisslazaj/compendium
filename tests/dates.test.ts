@@ -292,10 +292,10 @@ describe("roughly when?", () => {
 			setRoughDate(ctx, { entryId, finishedOn: i % 3 ? "2019" : "2019-06" });
 		}
 		expect(getDiary(db, { before: null, group: null }, clock, Infinity)).toEqual(before);
-		expect(getHome(db, clock).lately.flatMap((d) => d.lines.map((l) => l.title))).toEqual(["Read today"]);
+		expect(getHome(db, clock).lately.flatMap((d) => d.cards.map((c) => c.title))).toEqual(["Read today"]);
 		// A real change on a dated entry still shows, without the date in its words.
 		entries.updateEntry(ctx, ids[0]!, { loved: true, finishedOn: "2018" });
-		expect(getHome(db, clock).lately[0]!.lines.map((l) => [l.title, l.text])).toEqual([["Imported 0", "Loved"], ["Read today", "Started"]]);
+		expect(getHome(db, clock).lately[0]!.cards.map((c) => [c.title, c.text])).toEqual([["Imported 0", "Loved"], ["Read today", "Started"]]);
 		expect(entries.getEntryRow(db, real.entryId)!.finished_on).toBeNull();
 	});
 

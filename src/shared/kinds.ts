@@ -5,7 +5,17 @@
 //
 // An id the registry doesn't know (a custom kind that was removed, a kind from an old backup) never
 // throws: it gets plain info made from the id, so "board_game" still reads as "Board Game".
-import type { BuiltinKind, CustomKind, Kind, KindInfo } from "./rpc";
+import type { BuiltinKind, CustomKind, Kind, KindInfo, Unit } from "./rpc";
+
+/** Progress units counted in a sentence: "3 episodes", "12 chapters". */
+export const UNIT_PLURAL: Record<Unit, string> = {
+	episode: "episodes",
+	chapter: "chapters",
+	volume: "volumes",
+	page: "pages",
+	track: "tracks",
+	none: "",
+};
 
 /** The built-in kinds, in the order menus list them. */
 export const BUILTIN_KINDS = [

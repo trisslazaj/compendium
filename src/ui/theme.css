@@ -1028,8 +1028,28 @@ textarea,
 	.shelf::-webkit-scrollbar {
 		display: none;
 	}
-	.shelf > .card {
+	.shelf > .card,
+	.shelf-day-cards > .card {
 		flex: none;
+	}
+	/* Lately: one shelf, its cards grouped by day under the diary's day label (.dday). A little more
+	   room between days than between cards, so each day reads as a group; the label clears the
+	   selection ring. */
+	.shelf-day {
+		display: flex;
+		flex: none;
+		flex-direction: column;
+		gap: 12px;
+	}
+	.shelf-day + .shelf-day {
+		margin-left: 12px;
+	}
+	.shelf-day > .dday {
+		align-self: flex-start;
+	}
+	.shelf-day-cards {
+		display: flex;
+		gap: 22px;
 	}
 	.waiting {
 		margin: 16px 0 0;
@@ -1042,7 +1062,7 @@ textarea,
 	.waiting button:hover {
 		color: var(--color-accent);
 	}
-	/* Lately: date | cover, title and medium | what happened, right-aligned so the events line up. */
+	/* The Diary page: date | cover, title and medium | what happened, right-aligned so the events line up. */
 	.diary {
 		max-width: 680px;
 	}
@@ -1055,11 +1075,14 @@ textarea,
 	.dgroup + .dgroup {
 		border-top: 1px solid var(--color-line);
 	}
+	/* A day label ("Today", "Monday"), here and over Home's Lately shelf. */
 	.dday {
-		padding-top: 10px;
 		font-size: 12px;
 		font-weight: 600;
 		color: var(--color-text-2);
+	}
+	.dgroup > .dday {
+		padding-top: 10px;
 	}
 	.drow {
 		display: grid;

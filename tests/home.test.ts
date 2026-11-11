@@ -11,7 +11,7 @@ import type { DiaryDay, DiaryPage, Kind, Status } from "../src/shared/rpc";
 function makeClock(start = new Date(2026, 10, 5, 9, 0)) {
 	let t = start.getTime();
 	const clock = () => new Date(t);
-	return Object.assign(clock, { advance: (ms: number) => (t += ms) });
+	return Object.assign(clock, { advance: (ms: number) => (t += ms), set: (d: Date) => (t = d.getTime()) });
 }
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -69,7 +69,7 @@ describe("home", () => {
 		expect(home.upNext.map((c) => c.workId)).toEqual([first.workId, second.workId]);
 	});
 
-	test("lately: one line per work per day, events merged in order, verbs by kind", () => {
+	test("lately: one card per work per day, events merged in order, verbs by kind", () => {
 		const { db, clock, add, update, bump } = setup();
 		const blame = add("BLAME!", "manga", "in_progress", { progress: { value: 40 } });
 		const matrix = add("The Matrix", "movie", "backlog");
@@ -83,15 +83,17 @@ describe("home", () => {
 		const home = getHome(db, clock);
 		expect(home.lately.map((d) => d.label)).toEqual(["Today", "Yesterday"]);
 		const [today, yesterday] = home.lately;
-		expect(today!.lines.map((l) => [l.title, l.text])).toEqual([
+		expect(today!.cards.map((c) => [c.title, c.text])).toEqual([
 			["The Matrix", "Watched"],
-			["BLAME!", "Read Ch. 42 · Loved · Rated ~★★★★½"],
+			["BLAME!", "Read 2 chapters, up to Ch. 42 · Loved · Rated ~★★★★½"],
 		]);
-		expect(yesterday!.lines.map((l) => [l.title, l.text])).toEqual([
+		expect(yesterday!.cards.map((c) => [c.title, c.text])).toEqual([
 			["The Matrix", "Added to Backlog"],
 			["BLAME!", "Started"],
 		]);
-		expect(today!.lines[1]!.workId).toBe(blame.workId);
+		// Each card is the entry as it is now, so its cover has the usual pills.
+		expect(today!.cards[1]).toMatchObject({ workId: blame.workId, status: "in_progress", progressLabel: "Ch. 42", loved: true, rating: 9 });
+		expect(yesterday!.cards[1]).toMatchObject({ workId: blame.workId, progressLabel: "Ch. 42" });
 	});
 
 	test("lately: rereads, finishing and imported rows", () => {
@@ -104,16 +106,171 @@ describe("home", () => {
 		entries.startReread({ db, clock, origin: "app" }, show.entryId);
 		update(dune.entryId, { why: "It changed how I read." });
 
-		const lines = getHome(db, clock).lately.flatMap((d) => d.lines.map((l) => `${l.title}: ${l.text}`));
+		const lines = getHome(db, clock).lately.flatMap((d) => d.cards.map((c) => `${c.title}: ${c.text}`));
 		expect(lines).toEqual(["Dune: Wrote what it changed", "Severance: Started a rewatch", "Severance: Finished", "Dune: Finished"]);
 	});
 
-	test("lately stops at 8 lines", () => {
+	test("lately stops at a shelf's worth of cards, newest first", () => {
 		const { db, clock, add } = setup();
-		for (let i = 0; i < 12; i++) add(`Work ${i}`, "manga", "backlog");
-		const lines = getHome(db, clock).lately.flatMap((d) => d.lines);
-		expect(lines).toHaveLength(8);
-		expect(lines[0]!.title).toBe("Work 11");
+		for (let i = 0; i < 30; i++) add(`Work ${i}`, "manga", "backlog");
+		const cards = getHome(db, clock).lately.flatMap((d) => d.cards);
+		expect(cards).toHaveLength(24);
+		expect(cards[0]!.title).toBe("Work 29");
+	});
+
+	test("lately is the last 7 local days, today included, split at local midnight", () => {
+		const { db, clock, ctx } = setup();
+		const addAt = (title: string, when: Date) => {
+			clock.set(when);
+			transaction(db, () => entries.insertEntry(ctx, insertManualWork(db, { title, kind: "book" }, clock), { status: "backlog" }));
+		};
+		addAt("Last Thursday, late", new Date(2026, 10, 5, 23, 59)); // Thu Nov 5: seven days back, one too many
+		addAt("Last Friday, early", new Date(2026, 10, 6, 0, 1)); // Fri Nov 6: six days back
+		addAt("Yesterday", new Date(2026, 10, 11, 12, 0)); // Wed Nov 11
+		addAt("Midnight", new Date(2026, 10, 12, 0, 0)); // Thu Nov 12: midnight starts the day
+		addAt("Tomorrow", new Date(2026, 10, 13, 9, 0)); // stamped ahead (the Mac's clock was moved): not shown as today
+		clock.set(new Date(2026, 10, 12, 9, 0));
+		addAt("Today", new Date(2026, 10, 12, 9, 0));
+
+		const shelf = () => getHome(db, clock).lately.map((d) => [d.day, d.label, d.cards.map((c) => c.title)]);
+		expect(shelf()).toEqual([
+			["2026-11-12", "Today", ["Today", "Midnight"]],
+			["2026-11-11", "Yesterday", ["Yesterday"]],
+			["2026-11-06", "Friday", ["Last Friday, early"]],
+		]);
+		// Still the same week at 23:59; a minute past midnight Friday drops out and the labels move on.
+		clock.set(new Date(2026, 10, 12, 23, 59));
+		expect(shelf().map((d) => d[0])).toEqual(["2026-11-12", "2026-11-11", "2026-11-06"]);
+		clock.set(new Date(2026, 10, 13, 0, 1));
+		expect(shelf()).toEqual([
+			["2026-11-13", "Today", ["Tomorrow"]],
+			["2026-11-12", "Yesterday", ["Today", "Midnight"]],
+			["2026-11-11", "Wednesday", ["Yesterday"]],
+		]);
+		// The Diary keeps all of it.
+		expect(getDiary(db, { before: null, group: null }, clock, Infinity).days.map((d) => d.day)).toEqual([
+			"2026-11-13",
+			"2026-11-12",
+			"2026-11-11",
+			"2026-11-06",
+			"2026-11-05",
+		]);
+	});
+
+	test("lately: a work is on every day you did something with it, and on its shelf too", () => {
+		const { db, clock, add, update, bump } = setup(); // Thu Nov 5
+		const show = add("Severance", "show", "in_progress", { progress: { season: 2, value: 1 } });
+		clock.set(new Date(2026, 10, 9, 20, 0)); // Monday
+		bump(show.entryId);
+		bump(show.entryId);
+		clock.set(new Date(2026, 10, 11, 21, 0)); // Wednesday, today
+		bump(show.entryId);
+		update(show.entryId, { loved: true });
+
+		const home = getHome(db, clock);
+		expect(home.lately.map((d) => [d.label, d.cards.map((c) => [c.title, c.short])])).toEqual([
+			["Today", [["Severance", "Watched S2 E4"]]],
+			["Monday", [["Severance", "Watched 2 episodes"]]],
+			["Thursday", [["Severance", "Started"]]],
+		]);
+		// Every copy is the entry as it is now; it's on Continue as well.
+		expect(home.lately.flatMap((d) => d.cards.map((c) => c.progressLabel))).toEqual(["S2 E4", "S2 E4", "S2 E4"]);
+		expect(home.continue.map((c) => c.workId)).toEqual([show.workId]);
+	});
+
+	test("progress adds up per day, or says where it got to", () => {
+		const { db, clock, ctx, add, update, bump } = setup();
+		const counted = add("Counted", "show", "in_progress", { progress: { season: 2, value: 3 } });
+		const anime = add("Anime", "anime", "in_progress", { progress: { value: 10 } });
+		const volumes = add("Volumes", "light_novel", "in_progress", { progress: { value: 2 } });
+		const jumped = add("Jumped", "manga", "in_progress", { progress: { value: 40 } });
+		const one = add("One step", "manga", "in_progress", { progress: { value: 40 } });
+		const half = add("Half", "manga", "in_progress", { progress: { value: 40 } });
+		const season = add("New season", "show", "in_progress", { progress: { season: 1, value: 5 } });
+		const unit = add("New unit", "manga", "in_progress", { progress: { value: 40 } });
+		const fresh = add("From nothing", "manga", "in_progress");
+		const back = add("Back", "manga", "in_progress", { progress: { value: 40 } });
+		clock.advance(DAY);
+
+		for (let i = 0; i < 3; i++) bump(counted.entryId); // S2 E3 → E6
+		bump(anime.entryId);
+		bump(anime.entryId); // Ep. 10 → 12, no seasons
+		bump(volumes.entryId);
+		bump(volumes.entryId); // Vol. 2 → 4
+		update(jumped.entryId, { progress: { value: 52 } }); // one edit, twelve chapters
+		bump(one.entryId); // a count of 1
+		bump(half.entryId);
+		bump(half.entryId);
+		clock.advance(60_000);
+		entries.bumpProgress(ctx, half.entryId, 0.5); // 2.5 isn't a whole count
+		bump(season.entryId); // S1 E6
+		update(season.entryId, { progress: { season: 2, value: 2 } }); // crosses into season 2
+		update(unit.entryId, { progress: { unit: "volume", value: 5 } }); // chapters → volumes
+		for (let i = 0; i < 3; i++) bump(fresh.entryId); // from nothing known
+		update(back.entryId, { progress: { value: 38 } }); // went back
+
+		const diary = getDiary(db, { before: null, group: null }, clock).days[0]!;
+		const said = Object.fromEntries(diary.lines.map((l) => [l.title, [l.short, l.text]]));
+		expect(said).toEqual({
+			Counted: ["Watched 3 episodes", "Watched 3 episodes, up to S2 E6"],
+			Anime: ["Watched 2 episodes", "Watched 2 episodes, up to Ep. 12"],
+			Volumes: ["Read 2 volumes", "Read 2 volumes, up to Vol. 4"],
+			Jumped: ["Read 12 chapters", "Read 12 chapters, up to Ch. 52"],
+			"One step": ["Read Ch. 41", "Read Ch. 41"],
+			Half: ["Read Ch. 42.5", "Read Ch. 42.5"],
+			"New season": ["Watched S2 E2", "Watched S2 E2"],
+			"New unit": ["Read Vol. 5", "Read Vol. 5"],
+			"From nothing": ["Read Ch. 3", "Read Ch. 3"],
+			Back: ["Read Ch. 38", "Read Ch. 38"],
+		});
+		// Lately's cards say the same day the same way.
+		const today = getHome(db, clock).lately[0]!;
+		expect(today.cards.map((c) => [c.title, c.short, c.text])).toEqual(diary.lines.map((l) => [l.title, l.short, l.text]));
+	});
+
+	test("a card's line is what mattered most that day; a rating rides along as stars", () => {
+		const { db, clock, add, update, bump } = setup();
+		const finished = add("Finished", "book", "in_progress");
+		const movie = add("Movie", "movie", "backlog");
+		const rated = add("Rated while reading", "manga", "in_progress", { progress: { value: 10 } });
+		const dropped = add("Dropped", "manga", "in_progress");
+		const read = add("Read and loved", "manga", "in_progress", { progress: { value: 1 } });
+		const loved = add("Loved", "book", "in_progress");
+		const noted = add("Noted", "book", "in_progress");
+		const cleared = add("Cleared", "book", "completed", { rating: 8 });
+		clock.advance(DAY);
+
+		update(finished.entryId, { status: "completed" });
+		update(finished.entryId, { rating: 9 });
+		update(movie.entryId, { status: "completed" });
+		update(movie.entryId, { rating: 8 });
+		for (let i = 0; i < 3; i++) bump(rated.entryId);
+		update(rated.entryId, { rating: 7 }); // provisional: still reading
+		update(dropped.entryId, { rating: 4 });
+		update(dropped.entryId, { status: "dropped" });
+		bump(read.entryId);
+		bump(read.entryId);
+		update(read.entryId, { loved: true });
+		update(read.entryId, { note: "Wow" });
+		update(loved.entryId, { note: "Lovely" });
+		update(loved.entryId, { loved: true });
+		update(noted.entryId, { note: "Hm" });
+		update(cleared.entryId, { rating: null });
+		const started = add("Added, then started", "game", "backlog");
+		update(started.entryId, { status: "in_progress" });
+
+		const cards = Object.fromEntries(getHome(db, clock).lately[0]!.cards.map((c) => [c.title, [c.short, c.text]]));
+		expect(cards).toEqual({
+			Finished: ["Finished · ★★★★½", "Finished · Rated ★★★★½"],
+			Movie: ["Watched · ★★★★", "Watched · Rated ★★★★"],
+			"Rated while reading": ["Rated ~★★★½", "Read 3 chapters, up to Ch. 13 · Rated ~★★★½"],
+			Dropped: ["Dropped · ~★★", "Rated ~★★ · Dropped"],
+			"Read and loved": ["Read 2 chapters", "Read 2 chapters, up to Ch. 3 · Loved · Added a note"],
+			Loved: ["Loved", "Added a note · Loved"],
+			Noted: ["Added a note", "Added a note"],
+			Cleared: ["Cleared the rating", "Cleared the rating"],
+			"Added, then started": ["Started", "Added to Backlog · Started"],
+		});
 	});
 
 	test("the diary pages through whole days: none split, no line lost or repeated", () => {
@@ -156,8 +313,14 @@ describe("home", () => {
 		}
 		expect(lineCount(pages.flatMap((p) => p.days))).toBe(lineCount(all.days));
 
-		// Home's Lately is the diary's first 8 lines.
-		expect(getHome(db, clock).lately.flatMap((d) => d.lines)).toEqual(all.days.flatMap((d) => d.lines).slice(0, 8));
+		// Home's Lately is the diary's last 7 days (today included), said the same way, as cards.
+		const now = clock();
+		const weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
+		const week = all.days.filter((d) => new Date(`${d.day}T00:00`) >= weekStart);
+		expect(week.length).toBe(5); // two of the seven were quiet or wordless
+		expect(getHome(db, clock).lately.map((d) => [d.day, d.label, d.cards.map((c) => [c.entryId, c.short, c.text])])).toEqual(
+			week.map((d) => [d.day, d.label, d.lines.map((l) => [l.entryId, l.short, l.text])]),
+		);
 
 		// One medium group: the same days and lines, only that group's, still paged by whole days.
 		const books = all.days.map((d) => ({ ...d, lines: d.lines.filter((l) => l.kind === "book") })).filter((d) => d.lines.length);

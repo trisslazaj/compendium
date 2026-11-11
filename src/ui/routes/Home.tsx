@@ -1,22 +1,23 @@
 import { Fragment, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import type { DiaryDay, EntryCard, Status } from "../../shared/rpc";
+import type { EntryCard, LatelyCard, LatelyDay, Status } from "../../shared/rpc";
 import { api } from "../rpc";
 import { useUiActions } from "../state";
-import { Cover } from "../components/Cover";
 import { CoverCard } from "../components/CoverCard";
 import { PageChrome } from "../components/Shell";
 import { useEntryKeys } from "../lib/cardKeys";
 import { useReflow } from "../lib/motion";
 import { useGridSelection, useOpenWork, type GridSelection } from "../lib/selection";
 import { kindYear, longToday } from "../lib/format";
-import { isSquare, kindLabel } from "../lib/kinds";
+import { kindLabel } from "../lib/kinds";
 import { showLibraryTab } from "./Library";
 import { StarText, Stars } from "../components/Stars";
 import { WelcomePresets, WelcomeRestore } from "../components/Welcome";
 
 type Item = EntryCard & { key: string };
+type LatelyItem = LatelyCard & { key: string };
+type LatelyGroup = Omit<LatelyDay, "cards"> & { cards: LatelyItem[] };
 
 /** Home: what you're in the middle of, what you did lately, what's next. */
 export function HomePage() {
@@ -30,16 +31,30 @@ export function HomePage() {
 
 	const data = useMemo(() => {
 		const keyed = (cards: EntryCard[] = []): Item[] => cards.map((c) => ({ ...c, key: c.workId }));
-		return { cont: keyed(d?.continue), finished: keyed(d?.finished), upNext: keyed(d?.upNext) };
+		// Lately repeats works (one may also be on a shelf, and in several days), so its keys add the
+		// day: selection, Quick Look and opening then find this card, not another copy of the work.
+		const lately: LatelyGroup[] = (d?.lately ?? []).map((day) => ({
+			...day,
+			cards: day.cards.map((c) => ({ ...c, key: `lately-${day.day}-${c.workId}` })),
+		}));
+		return { cont: keyed(d?.continue), lately, finished: keyed(d?.finished), upNext: keyed(d?.upNext) };
 	}, [d]);
 	// A card that changes shelf (finished, started) slides to its new place.
 	const order = (xs: Item[]) => xs.map((c) => c.key).join(",");
 	const loaded = useRef(false);
-	const [shelves] = useReflow([data], `${order(data.cont)}|${order(data.finished)}|${order(data.upNext)}`, loaded.current);
+	const [shelves] = useReflow(
+		[data],
+		`${order(data.cont)}|${order(data.lately.flatMap((g) => g.cards))}|${order(data.finished)}|${order(data.upNext)}`,
+		loaded.current,
+	);
 	useEffect(() => {
 		if (d) loaded.current = true;
 	}, [d]);
-	const items = useMemo(() => [...shelves.cont, ...shelves.finished, ...shelves.upNext], [shelves]);
+	// In the order they sit on the page.
+	const items = useMemo(
+		() => [...shelves.cont, ...shelves.lately.flatMap((g) => g.cards), ...shelves.finished, ...shelves.upNext],
+		[shelves],
+	);
 	// Shelves open on a single click; arrows and Space still work on the selection.
 	const sel = useGridSelection(items, { onOpen: (c) => void openWork(c.workId), onKey: entryKeys.onKey, openOnClick: true });
 
@@ -95,17 +110,17 @@ export function HomePage() {
 							)}
 						</section>
 
-						<section className="section">
-							<h2 className="sh">
-								Lately
-								{d.lately.length > 0 && (
+						{shelves.lately.length > 0 && (
+							<section className="section">
+								<h2 className="sh">
+									Lately
 									<button type="button" className="sh-link" onClick={() => void navigate({ to: "/diary" })}>
 										Show All
 									</button>
-								)}
-							</h2>
-							{d.lately.length ? <Diary days={d.lately} onOpen={(id) => void openWork(id)} /> : <p className="quiet">Your diary fills in as you read, watch and play.</p>}
-						</section>
+								</h2>
+								<LatelyShelf days={shelves.lately} bind={sel.bind} />
+							</section>
+						)}
 
 						{shelves.finished.length > 0 && (
 							<section className="section">
@@ -169,25 +184,27 @@ function Shelf({
 	);
 }
 
-/** "Read Ch. 42 · Loved · Rated ~★★★★½", with the stars in the accent. The Diary page shows the same rows. */
-export function Diary({ days, onOpen }: { days: DiaryDay[]; onOpen: (workId: string) => void }) {
+/**
+ * Lately: one shelf, its cards grouped by day under the diary's day labels. Each card says what
+ * happened that day ("Watched 3 episodes", "Finished · ★★★★½"); when that leaves something out,
+ * hovering shows the whole day. No round +: that belongs to Continue. data-vt-repeat tells
+ * lib/motion that these covers give way to the same work on another shelf.
+ */
+function LatelyShelf({ days, bind }: { days: LatelyGroup[]; bind: GridSelection["bind"] }) {
 	return (
-		<div className="diary">
+		<div className="shelf" data-vt-repeat>
 			{days.map((day) => (
-				<div key={day.day} className="dgroup">
+				<div key={day.day} className="shelf-day">
 					<div className="dday">{day.label}</div>
-					<div>
-						{day.lines.map((l) => (
-							<button key={l.entryId} type="button" className="drow" onClick={() => onOpen(l.workId)}>
-								<Cover title={l.title} kind={l.kind} src={l.thumb} width={isSquare(l.kind) ? 26 : 20} className="flat" />
-								<span className="title">
-									<b>{l.title}</b>
-									<span className="kind">{kindLabel(l.kind)}</span>
-								</span>
-								<span className="what">
-									<StarText text={l.text} starClass="st" />
-								</span>
-							</button>
+					<div className="shelf-day-cards">
+						{day.cards.map((c) => (
+							<CoverCard
+								key={c.key}
+								card={c}
+								bind={bind(c.key)}
+								sub={<StarText text={c.short} starClass="stars-s" />}
+								tip={c.text !== c.short ? c.text : undefined}
+							/>
 						))}
 					</div>
 				</div>

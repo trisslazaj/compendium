@@ -1,20 +1,21 @@
 // The Home view: what you're in the middle of, what you did lately, what's next.
 // Shelves reuse the library's cards; the diary reads the events table (only changes made in the
 // app: an import's hundreds of "added" rows aren't something you did that day). Home's "Lately" is
-// the diary's first few lines; the Diary page pages through all of it (getDiary).
+// the diary's last 7 days as a shelf of cards; the Diary page pages through all of it (getDiary).
 import { z } from "zod";
 import { compareDates } from "../shared/dates";
-import type { KindRegistry } from "../shared/kinds";
-import type { DiaryDay, DiaryLine, DiaryPage, HomeView, Kind, KindInfo, Progress, Status } from "../shared/rpc";
+import { UNIT_PLURAL, type KindRegistry } from "../shared/kinds";
+import type { DiaryDay, DiaryLine, DiaryPage, HomeView, Kind, KindInfo, LatelyDay, Progress, Status } from "../shared/rpc";
 import { getKinds } from "./customKinds";
 import type { Db } from "./db/database";
 import { systemClock, todayLocal, type Clock } from "./db/time";
 import { formatProgress } from "./entries";
-import { listLibrary, mediumGroups } from "./library";
+import { CARD_SELECT, cardContext, listLibrary, mediumGroups, toCard, type CardRow } from "./library";
 import { coverUrls } from "./works";
 
 const SHELF = 24;
-const DIARY_LINES = 8;
+/** Lately covers this many local calendar days, today included. */
+const LATELY_DAYS = 7;
 /** A Diary page is whole days, at least this many lines (fewer only at the very start of your history). */
 const DIARY_PAGE_LINES = 40;
 
@@ -84,10 +85,14 @@ function createdPhrase(status: Status, kind: KindInfo): string {
 const stars = (r: number) => "★".repeat(Math.floor(r / 2)) + (r % 2 ? "½" : "");
 
 const pad = (n: number) => String(n).padStart(2, "0");
+/** A moment as its local calendar day: "2026-11-06". */
+const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 /** An event's timestamp (UTC) as your local calendar day. */
-const localDay = (iso: string) => {
-	const d = new Date(iso);
-	return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const localDay = (iso: string) => ymd(new Date(iso));
+/** The calendar day `n` days after `day` (before, when n is negative). Date does the month ends and clock changes. */
+const shiftDay = (day: string, n: number) => {
+	const [y, m, d] = day.split("-").map(Number);
+	return ymd(new Date(y!, m! - 1, d! + n));
 };
 /** The UTC timestamp where a local calendar day begins, in the same format as events.at, so the two compare as strings. */
 const dayStartIso = (day: string) => {
@@ -133,60 +138,120 @@ interface EventRow {
 
 const parse = (v: string | null): unknown => (v === null ? null : JSON.parse(v));
 
-/** What a day's events (oldest first) for one entry add up to. Empty when nothing worth saying happened. */
-function linePhrases(events: EventRow[], kinds: KindRegistry): string[] {
+/**
+ * When several things happened to a work in a day, a card names the one that matters most: the
+ * lowest rank here. Finishing beats any other change of status, which beats a rating, then
+ * progress, then ♥, then notes.
+ */
+const RANK = { finish: 0, status: 1, rating: 2, progress: 3, loved: 4, note: 5 } as const;
+
+interface Phrase {
+	/** The diary's words: "Watched 3 episodes, up to S2 E6". */
+	text: string;
+	/** The card's words, where they're shorter: "Watched 3 episodes". */
+	short?: string;
+	rank: number;
+}
+
+/**
+ * A day's progress steps for one entry (oldest first) as one phrase. When every step is a plain
+ * number in one unit (and one season), it counts how far you got, from where the first step started
+ * to where the last one ended: "Watched 3 episodes". The diary has no progress chip, so its version
+ * adds where that was: "Watched 3 episodes, up to S2 E6". A count of 1, a count that isn't a whole
+ * number, a change of season or unit, or a start from nothing says where you got to instead:
+ * "Watched S2 E4".
+ */
+function progressPhrase(steps: EventRow[], kind: KindInfo): Omit<Phrase, "rank"> | null {
+	const points = steps.flatMap((e) => [parse(e.from_value), parse(e.to_value)] as (Progress | null)[]);
+	const start = points[0] ?? null;
+	const end = points[points.length - 1] ?? null;
+	const label = end ? formatProgress(end, kind.unit) : null;
+	if (!end || !label) return null;
+	const where = { text: `${kind.verb} ${label}` };
+
+	if (!start) return where;
+	const unit = start.unit ?? kind.unit;
+	const plain = (p: Progress | null) => p !== null && p.value !== null && !p.text && (p.unit ?? kind.unit) === unit && p.season === start.season;
+	if (!points.every(plain)) return where;
+	const n = end.value! - start.value!; // both numbers: plain() checked
+	if (!Number.isInteger(n) || n < 2) return where;
+	const count = `${kind.verb} ${n} ${UNIT_PLURAL[unit]}`;
+	return { text: `${count}, up to ${label}`, short: count };
+}
+
+/**
+ * What a day's events (oldest first) for one entry add up to. `text` is the diary's line, every
+ * phrase in order ("Read 2 chapters, up to Ch. 42 · Loved · Rated ~★★★★½"); `short` is the card's:
+ * the phrase that matters most (RANK), with the day's rating beside it as stars when that isn't
+ * already it ("Finished · ★★★★½"). Null when nothing worth saying happened.
+ */
+function describeDay(events: EventRow[], kinds: KindRegistry): { text: string; short: string } | null {
 	const kind = kinds.info(events[0]!.kind);
 	const rereadAt = new Set(events.filter((e) => e.type === "reread").map((e) => e.at));
 	const provisionalAt = new Set(events.filter((e) => e.type === "provisional" && parse(e.to_value) === true).map((e) => e.at));
-	// Several bumps in a day read as one: only the furthest progress counts.
-	const lastProgress = [...events].reverse().find((e) => e.type === "progress" && parse(e.to_value) !== null);
-	const out: string[] = [];
+	const steps = events.filter((e) => e.type === "progress");
+	const phrases: Phrase[] = [];
+	const say = (rank: number, text: string, short?: string) => {
+		if (!phrases.some((p) => p.text === text)) phrases.push({ text, short, rank });
+	};
+	let rated: string | null = null; // the day's rating as it ended up, "~★★★★½"
 	for (const e of events) {
 		const to = parse(e.to_value);
 		const from = parse(e.from_value);
-		let p: string | null = null;
 		switch (e.type) {
-			case "created":
-				p = createdPhrase((to as { status: Status }).status, kind);
+			case "created": {
+				const status = (to as { status: Status }).status;
+				say(status === "completed" ? RANK.finish : RANK.status, createdPhrase(status, kind));
 				break;
+			}
 			case "status":
-				if (!rereadAt.has(e.at)) p = statusPhrase(to as Status, from as Status | null, kind);
+				if (!rereadAt.has(e.at)) say(to === "completed" ? RANK.finish : RANK.status, statusPhrase(to as Status, from as Status | null, kind));
 				break;
 			case "progress": {
-				if (e !== lastProgress) break;
-				const label = formatProgress(to as Progress, kind.unit);
-				if (label) p = `${kind.verb} ${label}`;
+				// All the day's steps make one phrase, said where the last one happened.
+				if (e !== steps[steps.length - 1]) break;
+				const p = progressPhrase(steps, kind);
+				if (p) say(RANK.progress, p.text, p.short);
 				break;
 			}
 			case "rating": {
-				if (to === null) p = "Cleared the rating";
-				else {
+				if (to === null) {
+					rated = null;
+					say(RANK.rating, "Cleared the rating");
+				} else {
 					const r = to as number;
 					const tilde = provisionalAt.has(e.at) || (r === e.rating && e.rating_provisional === 1);
-					p = `Rated ${tilde ? "~" : ""}${stars(r)}`;
+					rated = `${tilde ? "~" : ""}${stars(r)}`;
+					say(RANK.rating, `Rated ${rated}`);
 				}
 				break;
 			}
 			case "loved":
-				if (to === true) p = "Loved";
+				if (to === true) say(RANK.loved, "Loved");
 				break;
 			case "why":
-				if (to) p = "Wrote what it changed";
+				if (to) say(RANK.note, "Wrote what it changed");
 				break;
 			case "note":
-				if (to) p = "Added a note";
+				if (to) say(RANK.note, "Added a note");
 				break;
 			case "reread":
-				p = kind.rereadPhrase;
+				say(RANK.status, kind.rereadPhrase);
 				break;
 			case "dates":
 				// No words on purpose: giving old entries a rough finish date ("Roughly when?") isn't
 				// something you did today, and two hundred of them would bury the real lines.
 				break;
 		}
-		if (p && !out.includes(p)) out.push(p);
 	}
-	return out;
+	if (!phrases.length) return null;
+	// Of equal ranks the latest wins: "Added to Backlog", then "Started", is a start.
+	const top = phrases.reduce((best, p) => (p.rank <= best.rank ? p : best));
+	const short = top.short ?? top.text;
+	return {
+		text: phrases.map((p) => p.text).join(" · "),
+		short: rated && top.rank !== RANK.rating ? `${short} · ${rated}` : short,
+	};
 }
 
 /** One day's events (newest first) as lines: one per entry, in order of each line's latest event. */
@@ -195,8 +260,8 @@ function dayLines(events: EventRow[], kinds: KindRegistry): DiaryLine[] {
 	for (const r of events) byEntry.set(r.entry_id, [...(byEntry.get(r.entry_id) ?? []), r]);
 	const lines: DiaryLine[] = [];
 	for (const evs of byEntry.values()) {
-		const phrases = linePhrases([...evs].reverse(), kinds);
-		if (!phrases.length) continue;
+		const said = describeDay([...evs].reverse(), kinds);
+		if (!said) continue;
 		const e = evs[0]!;
 		lines.push({
 			entryId: e.entry_id,
@@ -205,7 +270,8 @@ function dayLines(events: EventRow[], kinds: KindRegistry): DiaryLine[] {
 			kind: e.kind,
 			thumb: coverUrls({ id: e.work_id, cover_file: e.cover_file, updated_at: e.work_updated_at }).thumb,
 			coverColor: e.cover_color,
-			text: phrases.join(" · "),
+			text: said.text,
+			short: said.short,
 		});
 	}
 	return lines;
@@ -216,10 +282,11 @@ const END_OF_TIME = "9999-12-31T23:59:59.999Z";
 
 /**
  * Walks back through your history one local day at a time, newest first, starting with the day
- * before `before` (or today). Each step finds the newest in-app event left, then reads that whole
- * day, so a day is never split. Days where nothing worth saying happened are skipped.
+ * before `before` (or the newest day there is). Each step finds the newest in-app event left, then
+ * reads that whole day, so a day is never split. Days where nothing worth saying happened are
+ * skipped. With `since`, the walk stops at days older than that one.
  */
-function* diaryDays(db: Db, before: string | null, group: string | null, clock: Clock): Generator<DiaryDay> {
+function* diaryDays(db: Db, before: string | null, group: string | null, clock: Clock, since: string | null = null): Generator<DiaryDay> {
 	const today = todayLocal(clock);
 	const kinds = getKinds(db);
 	// The medium filter: the group's kinds (its "Other" group included), as bound parameters.
@@ -246,6 +313,7 @@ function* diaryDays(db: Db, before: string | null, group: string | null, clock: 
 		const latest = newest.get({ ...params, end }) as { at: string } | null;
 		if (!latest) return;
 		const day = localDay(latest.at);
+		if (since && day < since) return;
 		const start = dayStartIso(day);
 		const lines = dayLines(ofDay.all({ ...params, start, end }) as EventRow[], kinds);
 		end = start;
@@ -253,16 +321,38 @@ function* diaryDays(db: Db, before: string | null, group: string | null, clock: 
 	}
 }
 
-/** Home's "Lately": the newest few lines. */
-function lately(db: Db, clock: Clock): DiaryDay[] {
+/**
+ * Home's "Lately": the diary's last 7 days (today included), newest first, as cards: one per work
+ * per day, each the entry as it is now (cover, progress chip) plus what happened that day. At most
+ * a shelf's worth; a busy week loses its oldest cards.
+ */
+function lately(db: Db, clock: Clock): LatelyDay[] {
+	const today = todayLocal(clock);
 	const days: DiaryDay[] = [];
-	let left = DIARY_LINES;
-	for (const day of diaryDays(db, null, null, clock)) {
+	let left = SHELF;
+	// Walking back from tomorrow starts with today, so an event stamped in the future (the Mac's
+	// clock was moved) can't add a second "Today".
+	for (const day of diaryDays(db, shiftDay(today, 1), null, clock, shiftDay(today, 1 - LATELY_DAYS))) {
 		days.push({ ...day, lines: day.lines.slice(0, left) });
 		left -= day.lines.length;
 		if (left <= 0) break;
 	}
-	return days;
+
+	// The cards, in one query for every entry the week mentions.
+	const ids = [...new Set(days.flatMap((d) => d.lines.map((l) => l.entryId)))];
+	if (!ids.length) return [];
+	const params = Object.fromEntries(ids.map((id, i) => [`e${i}`, id]));
+	const rows = db.query(`${CARD_SELECT} WHERE e.id IN (${ids.map((_, i) => `$e${i}`).join(", ")})`).all(params) as CardRow[];
+	const ctx = cardContext(db);
+	const cards = new Map(rows.map((r) => [r.id, toCard(r, ctx)]));
+	return days.map((d) => ({
+		day: d.day,
+		label: d.label,
+		cards: d.lines.flatMap((l) => {
+			const card = cards.get(l.entryId);
+			return card ? [{ ...card, short: l.short, text: l.text }] : [];
+		}),
+	}));
 }
 
 const DiaryQueryZ = z.object({

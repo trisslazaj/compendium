@@ -23,6 +23,8 @@ interface Props {
 	onPlus?: (card: EntryCard) => void;
 	/** "✓ In Library" in the top-right corner. */
 	inLibrary?: boolean;
+	/** Hover text, when the line under the title is a summary of something longer (Home's Lately). */
+	tip?: string;
 }
 
 /**
@@ -30,7 +32,7 @@ interface Props {
  * status bar and on the work page. Selection (lift, accent ring, tinted glow) is styled from
  * aria-selected in theme.css.
  */
-export const CoverCard = memo(function CoverCard({ card, width = 150, bind, variant = "grid", sub, onPlus, inLibrary }: Props) {
+export const CoverCard = memo(function CoverCard({ card, width = 150, bind, variant = "grid", sub, onPlus, inLibrary, tip }: Props) {
 	const { setFocused } = useUiActions();
 	const openWork = useOpenWork();
 	const pills = variant === "grid" && width >= 120;
@@ -57,7 +59,7 @@ export const CoverCard = memo(function CoverCard({ card, width = 150, bind, vari
 			};
 
 	return (
-		<div className={`card ${variant}`} style={{ width, ["--c" as string]: glow }} {...bind} {...standalone}>
+		<div className={`card ${variant}`} style={{ width, ["--c" as string]: glow }} title={tip} {...bind} {...standalone}>
 			<div className="card-art" style={{ height: Math.round(width * 1.5) }}>
 				<Cover
 					title={card.title}
@@ -128,6 +130,7 @@ function sameCard(a: Props, b: Props) {
 		a.sub === b.sub &&
 		a.onPlus === b.onPlus &&
 		a.inLibrary === b.inLibrary &&
+		a.tip === b.tip &&
 		a.bind?.["aria-selected"] === b.bind?.["aria-selected"] &&
 		a.bind?.onClick === b.bind?.onClick
 	);

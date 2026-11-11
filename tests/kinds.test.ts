@@ -292,8 +292,9 @@ describe("custom kinds through the core API", () => {
 		expect(bumped).toMatchObject({ ok: true, entry: { progressLabel: "Ep. 1" } });
 		await core.updateEntry({ entryId, patch: { status: "completed", rating: 9 } });
 		const home = await core.getHome({});
-		expect(home.lately[0]!.lines[0]!.text).toContain("Listened to Ep. 1");
-		expect(home.lately[0]!.lines[0]!.text).toContain("Finished");
+		expect(home.lately[0]!.cards[0]!.text).toContain("Listened to Ep. 1");
+		expect(home.lately[0]!.cards[0]!.text).toContain("Finished");
+		expect(home.lately[0]!.cards[0]!.short).toBe("Finished · ★★★★½");
 
 		// Tiers and Stats keep it (in Other), and Stats talks about it in plain words.
 		const t = await core.tiers({ lovedOnly: false });
@@ -377,7 +378,7 @@ describe("custom kinds through the core API", () => {
 		expect((await core.getLibraryMeta({})).groups.at(-1)!.kinds).toEqual(["visual_novel"]);
 		expect((await core.tiers({ lovedOnly: false })).tiers[0]!.groups.at(-1)!.cards).toHaveLength(1);
 		expect((await core.getStats({ year: 2026, includeProvisional: true })).lede).toContain("1 visual novel");
-		expect((await core.getHome({})).lately[0]!.lines[0]!.text).toContain("Finished");
+		expect((await core.getHome({})).lately[0]!.cards[0]!.text).toContain("Finished");
 		expect((await core.getWork({ workId }))!.work.kind).toBe("visual_novel");
 		// Editing other fields is fine; moving to another unknown kind isn't.
 		expect(await core.updateWork({ workId, patch: { title: "Steins;Gate", kind: "visual_novel" } })).toEqual({ ok: true });

@@ -315,8 +315,10 @@ export interface DiaryLine {
 	kind: Kind;
 	thumb: string | null;
 	coverColor: string | null;
-	/** "Read Ch. 42 · Loved · Rated ~★★★★½" */
+	/** Everything that happened that day, in order: "Read 2 chapters, up to Ch. 42 · Loved · Rated ~★★★★½" */
 	text: string;
+	/** The same day, short enough for a cover card: what mattered most. "Rated ~★★★★½", "Finished · ★★★★½" */
+	short: string;
 }
 
 export interface DiaryDay {
@@ -325,10 +327,25 @@ export interface DiaryDay {
 	lines: DiaryLine[];
 }
 
+/** A card on Home's Lately shelf: the entry as it is now (cover, pills), and what you did with it that day. */
+export interface LatelyCard extends EntryCard {
+	/** The card's second line: "Watched 3 episodes", "Finished · ★★★★½" */
+	short: string;
+	/** The whole day, as the Diary says it (the card's tooltip). */
+	text: string;
+}
+
+/** One day of Lately: one card per work you did something with. */
+export interface LatelyDay {
+	day: string; // YYYY-MM-DD local
+	label: string; // "Today", "Yesterday", "Monday"
+	cards: LatelyCard[];
+}
+
 export interface HomeView {
 	continue: EntryCard[]; // in progress, most recently updated first
 	waiting: EntryCard[]; // caught up
-	lately: DiaryDay[]; // the last 8 lines
+	lately: LatelyDay[]; // the last 7 days (today included), newest first; at most 24 cards
 	finished: EntryCard[]; // recently completed
 	upNext: EntryCard[]; // backlog, oldest first
 }

@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import type { DiaryDay } from "../../shared/rpc";
 import { api } from "../rpc";
+import { Cover } from "../components/Cover";
 import { PageChrome, PopButton, type PopOption } from "../components/Shell";
+import { StarText } from "../components/Stars";
+import { isSquare, kindLabel } from "../lib/kinds";
 import { useOpenWork } from "../lib/selection";
-import { Diary } from "./Home";
 
 // The full diary: everything you've done in the app, day by day, newest first. Home's "Lately" is
-// its first few lines. Older days load a page at a time, and a page is always whole days
+// its last 7 days as cards. Older days load a page at a time, and a page is always whole days
 // (getDiary in src/core/home.ts). Imports aren't in it: an import's hundreds of rows aren't
 // something you did that day.
 
@@ -59,7 +62,7 @@ export function DiaryPage() {
 				)}
 				{days.length > 0 && (
 					<>
-						<Diary days={days} onOpen={(id) => void openWork(id)} />
+						<DiaryRows days={days} onOpen={(id) => void openWork(id)} />
 						{/* Lined up with the rows, under the day column. */}
 						<div className="mt-4 grid max-w-[680px] grid-cols-[76px_minmax(0,1fr)] gap-2.5">
 							<span />
@@ -77,5 +80,32 @@ export function DiaryPage() {
 				)}
 			</div>
 		</>
+	);
+}
+
+/** A day label, then one row per work: "Watched 3 episodes, up to S2 E6 · Loved", with the stars in the accent. */
+function DiaryRows({ days, onOpen }: { days: DiaryDay[]; onOpen: (workId: string) => void }) {
+	return (
+		<div className="diary">
+			{days.map((day) => (
+				<div key={day.day} className="dgroup">
+					<div className="dday">{day.label}</div>
+					<div>
+						{day.lines.map((l) => (
+							<button key={l.entryId} type="button" className="drow" onClick={() => onOpen(l.workId)}>
+								<Cover title={l.title} kind={l.kind} src={l.thumb} width={isSquare(l.kind) ? 26 : 20} className="flat" />
+								<span className="title">
+									<b>{l.title}</b>
+									<span className="kind">{kindLabel(l.kind)}</span>
+								</span>
+								<span className="what">
+									<StarText text={l.text} starClass="st" />
+								</span>
+							</button>
+						))}
+					</div>
+				</div>
+			))}
+		</div>
 	);
 }

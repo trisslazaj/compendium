@@ -8,7 +8,8 @@ import { flushSync } from "react-dom";
 // Names are applied on demand rather than to every cover: each named element is snapshotted, and a
 // library has hundreds of covers. Covers say what they would be called with data-vt="cv-<workId>";
 // a reflow names only the ones on screen (plus wherever those land), and the selected card's cover
-// is kept named so it morphs into its detail page and back.
+// is kept named so it morphs into its detail page and back. A work can be on a page twice (Home's
+// Lately repeats shelf works), so two covers may want one name: only one ever gets it.
 
 export const EASE = "cubic-bezier(.2,.8,.2,1)";
 
@@ -30,10 +31,16 @@ function onScreen(el: HTMLElement, margin = 160): boolean {
 	return r.bottom > -margin && r.top < window.innerHeight + margin && r.right > -margin && r.left < window.innerWidth + margin;
 }
 
+/** Inside a [data-vt-repeat] container: a second copy of a work that may also be elsewhere on the page (Home's Lately). */
+const isRepeat = (el: HTMLElement) => el.closest("[data-vt-repeat]") !== null;
+
 /** Names [data-vt] elements that are on screen, or whose name is in `also`. Returns the names used. */
 function nameElements(also: Set<string>): Set<string> {
 	const used = new Set<string>();
-	const els = document.querySelectorAll<HTMLElement>("[data-vt]");
+	// Repeats go last, so when a work is on a shelf and in Lately, the shelf's copy takes the name:
+	// a card that changes shelf slides to its new shelf, not to Lately.
+	const all = [...document.querySelectorAll<HTMLElement>("[data-vt]")];
+	const els = [...all.filter((el) => !isRepeat(el)), ...all.filter(isRepeat)];
 	// Names something already carries (the morph target, a detail page cover) are taken.
 	for (const el of els) if (el.style.viewTransitionName) used.add(el.style.viewTransitionName);
 	for (const el of els) {
