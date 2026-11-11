@@ -4,6 +4,7 @@ import m001 from "./migrations/001_init.sql" with { type: "text" };
 import m002 from "./migrations/002_defaults.sql" with { type: "text" };
 import m003 from "./migrations/003_work_details.sql" with { type: "text" };
 import m004 from "./migrations/004_open_kinds.sql" with { type: "text" };
+import m005 from "./migrations/005_tier_rank.sql" with { type: "text" };
 import { type Db, transaction } from "./database";
 import { nowIso, stampLocal, type Clock, systemClock } from "./time";
 
@@ -24,6 +25,7 @@ export const MIGRATIONS: Migration[] = [
 	{ version: 2, name: "002_defaults", sql: m002 },
 	{ version: 3, name: "003_work_details", sql: m003 },
 	{ version: 4, name: "004_open_kinds", sql: m004, foreignKeysOff: true },
+	{ version: 5, name: "005_tier_rank", sql: m005 },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

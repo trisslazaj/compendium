@@ -27,6 +27,8 @@ export interface ImportDraft {
 	timesCompleted: number | null;
 	startedOn: string | null;
 	finishedOn: string | null;
+	/** From an exported COMPENDIUM line's hidden comment: your order inside the tier. */
+	tierRank?: number | null;
 	warnings: string[];
 	/** From an exported line's hidden comment: this work exactly, no search and no review. */
 	ref: { source: SourceId; sourceId: string } | { manual: true } | null;

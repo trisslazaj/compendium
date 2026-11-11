@@ -9,7 +9,7 @@ import { Stars } from "./Stars";
 const HINTS: Record<string, string[]> = {
 	"/": ["Space Quick Look", "↩ Open", "+ Progress"],
 	"/library": ["Space Quick Look", "↩ Open", "+ Progress", "b s c Status"],
-	"/tiers": ["Space Quick Look", "↩ Open", "⇧L ♥"],
+	"/tiers": ["Space Quick Look", "↩ Open", "⇧L ♥", "⌥← → Move"],
 	"/browse": ["Space Quick Look", "↩ Open", "b s c Add"],
 	"/stats": ["↩ Open"],
 	work: ["Esc Back", "r Rate", "l ♥", "+ Progress", "b s c Status"],

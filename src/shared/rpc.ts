@@ -333,6 +333,15 @@ export interface HomeView {
 	upNext: EntryCard[]; // backlog, oldest first
 }
 
+// --- the full diary (src/core/home.ts, getDiary) ---
+
+/** One page of the Diary: whole days, newest first (a day is never split across pages). */
+export interface DiaryPage {
+	days: DiaryDay[];
+	/** Pass back as `before` for the days before these; null when there's nothing older. */
+	next: string | null;
+}
+
 export interface StatsMonth {
 	month: string; // YYYY-MM
 	label: string; // "November"
@@ -440,6 +449,31 @@ export interface SettingsView {
 	theme: "dark" | "light";
 }
 
+// --- settings editors, presets and key needs (src/core/settings.ts, presets.ts, keyNeeds.ts) ---
+
+/** A named starting point (src/core/presets.ts). Applying it overwrites exactly these three settings. */
+export interface Preset {
+	id: string;
+	name: string;
+	/** One line, for the chooser. */
+	description: string;
+	values: { tiers: Tier[]; medium_groups: MediumGroup[]; aliases: Record<string, string> };
+}
+
+/** One import abbreviation: "JJK" expands to "Jujutsu Kaisen" before searching. */
+export interface AliasRow {
+	short: string;
+	full: string;
+}
+
+/** A built-in kind only keyed sources can search (movies: TMDB). */
+export interface KeyNeed {
+	kind: BuiltinKind;
+	sources: { id: string; name: string }[];
+	/** None of those sources has its key saved, so a search for this kind finds nothing. */
+	missing: boolean;
+}
+
 export type Result = { ok: true } | { ok: false; error: string };
 
 export interface LibraryQuery {
@@ -448,6 +482,79 @@ export interface LibraryQuery {
 	kind?: Kind | null;
 	q?: string;
 	sort: Sort;
+}
+
+// --- work relations: series, links, link suggestions, "more from" ------------------------
+// What the work page shows around a work. Queries live in src/core/relations.ts.
+
+/** adaptation_of: same story, another format. sequel_of: comes after. Both read "from_work is <relation> to_work". */
+export type Relation = "adaptation_of" | "sequel_of";
+
+/** Another work shown on a work page (a series member, a linked work, "more from"), with your entry if it has one. */
+export interface RelatedWork {
+	workId: string;
+	kind: Kind;
+	title: string;
+	year: number | null;
+	creator: string | null;
+	thumb: string | null; // appdata:// URL, or null for a placeholder
+	coverColor: string | null;
+	/** Null when the work is stored but not in your library. */
+	status: Status | null;
+	rating: number | null;
+	provisional: boolean;
+}
+
+export interface SeriesView {
+	id: string;
+	name: string;
+	/** Made by you (no source), so it can be edited here. */
+	mine: boolean;
+	/** Reading order, the work itself included. Positions can be fractional (1.5) or missing. */
+	members: (RelatedWork & { position: number | null })[];
+}
+
+export interface WorkLinkView {
+	relation: Relation;
+	/** "out": this work is the adaptation / sequel of `work`. "in": `work` is the adaptation / sequel of this one. */
+	direction: "out" | "in";
+	work: RelatedWork;
+}
+
+/** Identifies one link_suggestions row: what confirm and dismiss send back. */
+export interface SuggestionKey {
+	workId: string;
+	relation: Relation;
+	source: string;
+	sourceId: string;
+}
+
+export interface LinkSuggestionView {
+	relation: Relation;
+	/** The suggested title as a hit, so the catalogue page can preview it. The kind is a best guess until it's fetched. */
+	target: HitRef;
+	title: string | null;
+	/** The target, when it's already stored (in your library or not). */
+	known: RelatedWork | null;
+}
+
+export interface MoreFromView {
+	creator: string;
+	works: RelatedWork[];
+}
+
+export interface WorkRelations {
+	series: SeriesView[];
+	moreFrom: MoreFromView[];
+	links: WorkLinkView[];
+	suggestions: LinkSuggestionView[];
+}
+
+export interface SeriesSummary {
+	id: string;
+	name: string;
+	mine: boolean;
+	size: number;
 }
 
 export interface CoreApi {
@@ -471,6 +578,23 @@ export interface CoreApi {
 	listKinds(p: Record<string, never>): Promise<{ kinds: KindInfo[]; custom: CustomKind[]; works: Record<Kind, number> }>;
 	/** Replaces the custom kinds list. Refuses to remove a kind that works in your library still use. */
 	saveCustomKinds(p: { kinds: CustomKind[] }): Promise<Result>;
+
+	// settings editors and presets. Tiers, groups and prefixes are read through getLibraryMeta.
+	/** The presets, the one applied last (null if none yet), and whether Home should offer them (a new, empty library). */
+	getPresets(p: Record<string, never>): Promise<{ presets: Preset[]; chosen: string | null; offer: boolean }>;
+	/** Overwrites tier labels, medium groups and aliases with the preset's. Your custom kinds keep their groups. */
+	applyPreset(p: { presetId: string }): Promise<Result>;
+	/** All nine tier labels, one per rating from 2 to 10. */
+	saveTiers(p: { tiers: Tier[] }): Promise<Result>;
+	/** The whole medium_groups list, in order. Never includes the trailing "Other" group. A kind may be in one group at most. */
+	saveMediumGroups(p: { groups: MediumGroup[] }): Promise<Result>;
+	getAliases(p: Record<string, never>): Promise<AliasRow[]>;
+	/** The whole list, in order. Abbreviations must be unique. */
+	saveAliases(p: { aliases: AliasRow[] }): Promise<Result>;
+	/** Every prefix (1 to 3 letters) and its kind. A prefix can mean only one kind. */
+	savePalettePrefixes(p: { prefixes: { prefix: string; kind: Kind }[] }): Promise<Result>;
+	/** Kinds no keyless source searches, and whether their key is still missing. */
+	keyNeeds(p: Record<string, never>): Promise<KeyNeed[]>;
 
 	// library (M1)
 	/**
@@ -520,6 +644,28 @@ export interface CoreApi {
 	/** The Settings "Test" button. */
 	testSource(p: { sourceId: string }): Promise<Result>;
 
+	// work relations: series, links, link suggestions, "more from" (src/core/relations.ts)
+	/** Everything the work page shows around a work: its series, more from its creators, confirmed links both ways, the source's suggestions. */
+	getWorkRelations(p: { workId: string }): Promise<WorkRelations>;
+	/** Library works by any of these creators (a catalogue page, where the work isn't stored yet). */
+	getMoreFrom(p: { creators: string[]; excludeWorkId?: string | null }): Promise<MoreFromView[]>;
+	/** Confirms a suggested link: fetches and stores the target work if it isn't stored yet, then links the two. */
+	confirmLinkSuggestion(p: SuggestionKey): Promise<{ ok: true; workId: string } | { ok: false; error: string }>;
+	/** Dismisses a suggestion. The row stays, marked dismissed, so a metadata refresh never brings it back. */
+	dismissLinkSuggestion(p: SuggestionKey): Promise<Result>;
+	/** Removes a confirmed link between two works, whichever way it points. */
+	unlinkWorks(p: { workId: string; otherWorkId: string; relation: Relation }): Promise<Result>;
+	/** Every series, for the "Add to Series" picker. */
+	listSeries(p: Record<string, never>): Promise<SeriesSummary[]>;
+	/** Puts a work in a series at a position, or moves it there. A name that matches no series of yours makes a new one. */
+	addToSeries(p: { workId: string; series: { id: string } | { name: string }; position: number | null }): Promise<
+		{ ok: true; seriesId: string } | { ok: false; error: string }
+	>;
+	/** Takes a work out of a series. A series you made that ends up empty is deleted. */
+	removeFromSeries(p: { workId: string; seriesId: string }): Promise<Result>;
+	/** Adds a stored work (a linked work you opened) to the library, or changes its status if it's already there. */
+	addWorkToLibrary(p: { workId: string; status: Status }): Promise<{ ok: true; entryId: string } | { ok: false; error: string }>;
+
 	// import (M3, M4)
 	pickImportFile(p: { origin: ImportOrigin }): Promise<{ path: string | null }>;
 	startImport(p: { origin: ImportOrigin; text?: string; path?: string }): Promise<{ ok: true; sessionId: string } | { ok: false; error: string }>;
@@ -544,6 +690,12 @@ export interface CoreApi {
 
 	// stats (M5)
 	getStats(p: { year: number | null; includeProvisional: boolean }): Promise<StatsView>;
+
+	// the full diary and the order inside a tier
+	/** A page of in-app history, before the local day `before` (null: from the newest), optionally one medium group. */
+	getDiary(p: { before: string | null; group: string | null }): Promise<DiaryPage>;
+	/** Moves a rated entry within its tier row (same rating, same medium group): just before `beforeId`, or to the end when null. */
+	moveInTier(p: { entryId: string; beforeId: string | null }): Promise<Result>;
 }
 
 export type CoreMethod = keyof CoreApi;

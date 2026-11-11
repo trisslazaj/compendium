@@ -7,17 +7,20 @@ import { currentSchemaVersion } from "./db/migrate";
 import type { Clock } from "./db/time";
 import * as entries from "./entries";
 import { Status, UnknownKindError } from "./kinds";
-import { listLibrary, mediumGroups, tiers } from "./library";
+import { listLibrary, mediumGroups, moveInTier, tiers } from "./library";
 import type { FetchFn } from "./net/http";
 import { InvalidSecretError, isSecretAccount, type SecretStore } from "./secrets";
-import { getSetting, setSetting } from "./settings";
+import { getAliases, getSetting, saveAliases, saveMediumGroups, savePalettePrefixes, saveTiers, setSetting } from "./settings";
+import { applyPreset, offerPreset, PRESETS } from "./presets";
+import { keyNeeds } from "./keyNeeds";
 import { SOURCES } from "./sources/catalog";
 import { getWorkRow, insertManualWork, toWorkView, updateWorkFields } from "./works";
 import { createBackupService, type BackupService } from "./backup";
-import { getHome } from "./home";
+import { getDiary, getHome } from "./home";
 import { createImportService } from "./import/service";
 import { createSourceService, type SourceServiceDeps } from "./sources/service";
 import { getStats } from "./stats";
+import * as relations from "./relations";
 import type { ImportOrigin } from "../shared/rpc";
 
 /** OS actions the core asks the shell for, so the core stays independent of Electrobun. */
@@ -157,6 +160,24 @@ export function createCore(deps: CoreDeps): CoreApi {
 			return saveCustomKinds(db, p?.kinds);
 		},
 
+		// --- settings editors and presets (src/core/settings.ts, src/core/presets.ts) ----------
+		// The checks live in those files; each answers { ok } or a sentence to show.
+
+		async getPresets() {
+			return { presets: [...PRESETS], chosen: getSetting(db, "preset"), offer: offerPreset(db) };
+		},
+
+		async applyPreset(p) {
+			return applyPreset(db, z.object({ presetId: z.string() }).parse(p).presetId);
+		},
+
+		saveTiers: async (p) => saveTiers(db, p?.tiers),
+		saveMediumGroups: async (p) => saveMediumGroups(db, p?.groups),
+		getAliases: async () => getAliases(db),
+		saveAliases: async (p) => saveAliases(db, p?.aliases),
+		savePalettePrefixes: async (p) => savePalettePrefixes(db, p?.prefixes),
+		keyNeeds: async () => keyNeeds(secrets),
+
 		// --- library ---------------------------------------------------------------------
 
 		async getLibraryMeta() {
@@ -276,6 +297,22 @@ export function createCore(deps: CoreDeps): CoreApi {
 		browse: (p) => sources.browse(p),
 		testSource: (p) => sources.testSource(p),
 
+		// --- work relations: series, links, suggestions, "more from" (src/core/relations.ts) ----
+		// Confirming a suggestion and adding a stored work need the source service (fetch, covers).
+
+		getWorkRelations: async (p) => relations.getWorkRelations(db, z.object({ workId: z.string() }).parse(p).workId),
+		getMoreFrom: async (p) => {
+			const q = z.object({ creators: z.array(z.string().max(200)).max(100), excludeWorkId: z.string().nullable().optional() }).parse(p);
+			return relations.moreFrom(db, q.creators, q.excludeWorkId ? [q.excludeWorkId] : []);
+		},
+		confirmLinkSuggestion: (p) => sources.confirmLinkSuggestion(p),
+		dismissLinkSuggestion: async (p) => relations.dismissSuggestion(db, p),
+		unlinkWorks: async (p) => relations.unlinkWorks(db, p),
+		listSeries: async () => relations.listSeries(db),
+		addToSeries: async (p) => relations.addToSeries(db, p),
+		removeFromSeries: async (p) => relations.removeFromSeries(db, p),
+		addWorkToLibrary: (p) => sources.addWorkToLibrary(p),
+
 		pickImportFile: async (p) => ({ path: await shell.pickImportFile(p.origin) }),
 		startImport: (p) => imports.startImport(p),
 		getImportSession: (p) => imports.getImportSession(p),
@@ -292,5 +329,19 @@ export function createCore(deps: CoreDeps): CoreApi {
 		restoreBackup: (p) => backups.restoreBackup(p),
 
 		getStats: async (p) => getStats(db, p),
+
+		// --- the full diary and the order inside a tier (src/core/home.ts, src/core/library.ts) ---
+
+		getDiary: async (p) => getDiary(db, p, deps.clock),
+
+		async moveInTier(p) {
+			try {
+				const { entryId, beforeId } = z.object({ entryId: z.string(), beforeId: z.string().nullable() }).parse(p);
+				moveInTier(db, entryId, beforeId);
+				return { ok: true };
+			} catch (e) {
+				return { ok: false, error: userError(e) };
+			}
+		},
 	};
 }

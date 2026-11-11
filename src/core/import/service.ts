@@ -10,7 +10,7 @@ import { ensureCustomKind, getKinds, readCustomKinds } from "../customKinds";
 import { transaction, type Db } from "../db/database";
 import { nowIso, type Clock } from "../db/time";
 import { ulid } from "../db/ulid";
-import { formatProgress, getEntryForWork, insertEntry, updateEntry, type EntryRow } from "../entries";
+import { formatProgress, getEntryForWork, insertEntry, setTierRank, updateEntry, type EntryRow } from "../entries";
 import { BuiltinKind as BuiltinKindZ } from "../kinds";
 import { mediumGroups } from "../library";
 import { getSetting } from "../settings";
@@ -355,6 +355,8 @@ export function createImportService(deps: ImportServiceDeps): ImportService {
 		if (d.startedOn && !entry.started_on) patch.startedOn = d.startedOn;
 		if (d.finishedOn && !entry.finished_on) patch.finishedOn = d.finishedOn;
 		updateEntry(ctx, entry.id, patch);
+		// The order inside the tier comes along too (after the patch, which clears it when the rating changes).
+		if (exact) setTierRank(ctx.db, entry.id, d.rating !== null ? (d.tierRank ?? null) : null);
 	}
 
 	const service: ImportService = {
@@ -599,6 +601,7 @@ export function createImportService(deps: ImportServiceDeps): ImportService {
 								finishedOn: d.finishedOn,
 								timesCompleted: d.timesCompleted ?? undefined,
 								entryOrigin,
+								tierRank: d.tierRank,
 							});
 							created++;
 						}

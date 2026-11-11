@@ -3,6 +3,7 @@ import { createHashHistory, createRootRoute, createRoute, createRouter } from "@
 import { Shell } from "./components/Shell";
 import { BrowsePage } from "./routes/Browse";
 import { CataloguePage } from "./routes/Catalogue";
+import { DiaryPage } from "./routes/Diary";
 import { HomePage } from "./routes/Home";
 import { ImportPage } from "./routes/Import";
 import { ReviewPage } from "./routes/Review";
@@ -27,6 +28,8 @@ const routeTree = rootRoute.addChildren([
 	route("/review", ReviewPage),
 	route("/import", ImportPage),
 	route("/settings", SettingsPage),
+	// The full diary, reached from Home's "Lately" (not a sidebar view, so no ⌘ number).
+	route("/diary", DiaryPage),
 	// Detail pages load their data before they render, so the view transition captures the finished
 	// page and the cover can morph into place (not a "Loading…" frame).
 	createRoute({

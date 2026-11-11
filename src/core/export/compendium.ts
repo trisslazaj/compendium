@@ -36,6 +36,7 @@ interface Row {
 	started_on: string | null;
 	finished_on: string | null;
 	times_completed: number;
+	tier_rank: number | null;
 }
 
 export const DIVIDER = "—".repeat(64);
@@ -147,6 +148,8 @@ export function renderLine(r: Row, needsKindToken: boolean, ctx: LineContext): s
 	if (r.loved === 1) line += " ♥";
 	if (r.started_on) meta.started = r.started_on;
 	if (r.finished_on) meta.finished = r.finished_on;
+	// Your order inside the tier. RATINGS already lists in that order; the exact rank travels here.
+	if (r.tier_rank !== null && r.rating !== null) meta.rank = r.tier_rank;
 
 	const lines = [line];
 	if (r.why !== null) {
@@ -170,7 +173,7 @@ export function renderCompendium(db: Db): string {
 		.query(
 			`SELECT w.title, w.kind, w.year, w.creators, w.source, w.source_id, w.source_url, e.status, e.progress_season, e.progress_value,
 			        e.progress_unit, e.progress_text, e.rating, e.rating_provisional, e.loved, e.why, e.note, e.owned, e.started_on,
-			        e.finished_on, e.times_completed
+			        e.finished_on, e.times_completed, e.tier_rank
 			   FROM entries e JOIN works w ON w.id = e.work_id`,
 		)
 		.all() as Row[];
@@ -208,8 +211,12 @@ export function renderCompendium(db: Db): string {
 	for (const s of SECTIONS) out.push(s.header, ...byGroup(withStatus(s.status), false), "");
 	out.push(DIVIDER, "", "BACKLOG", "", ...byGroup(withStatus("backlog"), false), DIVIDER, "", "RATINGS", "");
 	const done = withStatus("completed");
+	// Inside a tier, as on the Tiers screen: ranked entries by rank, then the unranked ones in the
+	// title order they already have (sort is stable).
+	const byRank = (a: Row, b: Row) =>
+		a.tier_rank !== null && b.tier_rank !== null ? a.tier_rank - b.tier_rank : Number(a.tier_rank === null) - Number(b.tier_rank === null);
 	for (const t of tiers) {
-		out.push(`${stars(t.rating)} — ${t.label}`, ...byGroup(done.filter((r) => r.rating === t.rating), true));
+		out.push(`${stars(t.rating)} — ${t.label}`, ...byGroup(done.filter((r) => r.rating === t.rating).sort(byRank), true));
 	}
 	out.push("Unrated", ...byGroup(done.filter((r) => r.rating === null), true));
 	return `${out.join("\n").replace(/\n{3,}/g, "\n\n").trim()}\n`;

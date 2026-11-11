@@ -9,7 +9,11 @@ import { useKeys } from "../lib/keys";
 import { useRefreshLibrary } from "../lib/mutations";
 import { STATUS_LABEL } from "../lib/format";
 import { kindLabel } from "../lib/kinds";
-import { DetailLayout, Hero, useBack, useSourceName, WorkSections } from "./Work";
+import { ADD_KEYS, AddRow } from "./work/AddRow";
+import { Hero, useSourceName } from "./work/Hero";
+import { DetailLayout, useBack } from "./work/Layout";
+import { CatalogueMoreFrom } from "./work/Related";
+import { WorkSections } from "./work/Sections";
 
 /**
  * view-transition-name for a hit's cover, so a Browse or palette cover can morph into this page.
@@ -18,8 +22,6 @@ import { DetailLayout, Hero, useBack, useSourceName, WorkSections } from "./Work
 export function hitVtName(source: string, sourceId: string): string {
 	return `cv-${source}-${sourceId}`.replace(/[^a-zA-Z0-9_-]/g, "-");
 }
-
-const ADD_KEYS: Record<string, Status> = { b: "backlog", s: "in_progress", c: "completed" };
 
 /** A Browse or palette hit (/c/$source/$kind/$sourceId): the work page, with add buttons in place of the entry row. */
 export function CataloguePage() {
@@ -85,19 +87,7 @@ export function CataloguePage() {
 			</button>
 		</div>
 	) : (
-		<div className="mt-6 flex max-w-[720px] flex-wrap items-center gap-2.5 border-y border-line py-3.5">
-			<span className="mr-1 text-text-2">Not in your library</span>
-			<button type="button" className="btn-primary" disabled={busy !== null} onClick={() => add("backlog")} title="b">
-				{busy === "backlog" ? "Adding…" : "Add to Backlog"}
-			</button>
-			<button type="button" className="btn" disabled={busy !== null} onClick={() => add("in_progress")} title="s">
-				{busy === "in_progress" ? "Adding…" : "Start Now"}
-			</button>
-			<button type="button" className="btn" disabled={busy !== null} onClick={() => add("completed")} title="c">
-				{busy === "completed" ? "Adding…" : "Mark Completed"}
-			</button>
-			<span className="ml-auto text-[11.5px] text-text-3">b s c</span>
-		</div>
+		<AddRow busy={busy} onAdd={add} />
 	);
 
 	if (!data) {
@@ -123,6 +113,7 @@ export function CataloguePage() {
 			<Hero work={data.work} />
 			{actions}
 			<WorkSections work={data.work} />
+			<CatalogueMoreFrom creators={data.work.creators.map((c) => c.name)} excludeWorkId={inLibrary?.workId ?? null} />
 		</DetailLayout>
 	);
 }

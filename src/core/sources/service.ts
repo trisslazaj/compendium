@@ -14,6 +14,7 @@ import { isAllowedUrl } from "../net/allowlist";
 import type { FetchFn } from "../net/http";
 import { createImageCache } from "../net/images";
 import { pruneApiCache } from "../net/sourceFetch";
+import { confirmSuggestionLink, findSuggestion, suggestionKind, SuggestionKeyZ } from "../relations";
 import type { SecretStore } from "../secrets";
 import { getWorkRow } from "../works";
 import { createSourceRegistry, searchOrder, type AdapterFactory, type QueueStatus } from "./registry";
@@ -48,6 +49,8 @@ type Api = Pick<
 	| "browseOptions"
 	| "browse"
 	| "testSource"
+	| "confirmLinkSuggestion"
+	| "addWorkToLibrary"
 >;
 
 export interface SourceService extends Api {
@@ -518,6 +521,52 @@ export function createSourceService(deps: SourceServiceDeps): SourceService {
 			const workId = transaction(db, () => upsertWorkFromDetails(db, d, clock));
 			await storeCover(workId, cleanDetails(d).coverUrl);
 			return workId;
+		},
+
+		// --- links between works --------------------------------------------------------
+
+		/**
+		 * Confirming a suggested link (spec: "confirm, which fetches and stores the target work"): the
+		 * target is fetched from its source and stored as a work with its cover, unless it's stored
+		 * already, and then the two works are linked. It isn't added to your library.
+		 */
+		async confirmLinkSuggestion(p) {
+			const parsed = SuggestionKeyZ.safeParse(p);
+			if (!parsed.success) return { ok: false, error: "That suggestion isn't one Compendium knows." };
+			const key = parsed.data;
+			if (!getWorkRow(db, key.workId)) return { ok: false, error: "That work no longer exists." };
+			if (!findSuggestion(db, key)) return { ok: false, error: "That suggestion is gone." };
+			const adapter = registry.get(key.source);
+			if (!adapter) return { ok: false, error: "Unknown source." };
+			try {
+				let targetId = findWorkBySource(db, key.source, key.sourceId);
+				if (!targetId) {
+					const d = await fetchDetails(adapter, { sourceId: key.sourceId, kind: suggestionKind(key.source, key.sourceId) }, "interactive");
+					// The source may answer with another id for a title that's stored already.
+					targetId = findWorkBySource(db, d.source, d.sourceId) ?? transaction(db, () => upsertWorkFromDetails(db, d, clock));
+					const row = getWorkRow(db, targetId);
+					if (row && !row.cover_file) await storeCover(targetId, cleanDetails(d).coverUrl);
+				}
+				if (targetId === key.workId) return { ok: false, error: "That suggestion points back at this work." };
+				confirmSuggestionLink(db, key, targetId);
+				return { ok: true, workId: targetId };
+			} catch (e) {
+				return { ok: false, error: sourceMessage(e, adapter.name) };
+			}
+		},
+
+		/** A stored work into the library, e.g. one you linked: like adding a hit, minus the fetch. */
+		async addWorkToLibrary(p) {
+			const parsed = z.object({ workId: z.string().min(1), status: StatusZ }).safeParse(p);
+			if (!parsed.success) return { ok: false, error: parsed.error.issues.map((i) => i.message).join("; ") };
+			const row = getWorkRow(db, parsed.data.workId);
+			if (!row) return { ok: false, error: "That work no longer exists." };
+			try {
+				if (!row.cover_file && row.cover_url) await storeCover(row.id, row.cover_url);
+				return { ok: true, entryId: addOrUpdateEntry(row.id, parsed.data.status, undefined) };
+			} catch (e) {
+				return { ok: false, error: sourceMessage(e, "Compendium") };
+			}
 		},
 	};
 }

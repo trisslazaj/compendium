@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
 import { isBuiltinKind } from "../../shared/kinds";
 import type { CatalogHit, Kind, SourceId, WorkView } from "../../shared/rpc";
 import { api } from "../rpc";
@@ -7,6 +8,7 @@ import { useRefreshLibrary } from "../lib/mutations";
 import { isSquare, kindInfo, kindLabel } from "../lib/kinds";
 import { HitCover } from "./Cover";
 import { Dialog } from "./Dialog";
+import { KeyHint, useMissingKeys } from "./KeyHint";
 
 // --- the source fan-out, shared with the ⌘K palette --------------------------------------
 
@@ -126,9 +128,13 @@ export function SourcePicker(p: {
 	const [anyKind, setAnyKind] = useState(!isBuiltinKind(p.kind));
 	const [busy, setBusy] = useState<string | null>(null);
 	const [error, setError] = useState<string | null>(null);
-	const { groups, searching } = useSourceSearch(q, anyKind ? null : [p.kind], { delay: 300 });
+	const scope = anyKind ? null : [p.kind];
+	const { groups, searching } = useSourceSearch(q, scope, { delay: 300 });
 	const total = groups.reduce((n, g) => n + g.hits.length, 0);
 	const work = { id: p.selfWorkId, kind: p.kind };
+	// A movie or game with its key missing: the hint line says so (with a way to Settings) instead of the empty message.
+	const navigate = useNavigate();
+	const needsKey = useMissingKeys(scope).length > 0;
 
 	const choose = async (hit: CatalogHit, sourceName: string) => {
 		const key = `${hit.source}:${hit.sourceId}`;
@@ -161,6 +167,14 @@ export function SourcePicker(p: {
 					{anyKind ? "✓ " : ""}Any kind
 				</button>
 			</div>
+			<KeyHint
+				scope={scope}
+				className="mt-2 text-[12px] text-text-3"
+				onOpenSettings={() => {
+					onClose();
+					void navigate({ to: "/settings" });
+				}}
+			/>
 			<div className="-mx-2 mt-3 max-h-[52vh] min-h-24 overflow-y-auto px-2">
 				{groups.map((g) => (
 					<div key={g.source} className="mb-2">
@@ -199,7 +213,7 @@ export function SourcePicker(p: {
 						})}
 					</div>
 				))}
-				{!searching && q.trim() && groups.length === 0 && (
+				{!searching && q.trim() && groups.length === 0 && !needsKey && (
 					<p className="py-6 text-center text-[12.5px] text-text-2">
 						{anyKind || isBuiltinKind(work.kind)
 							? `No source searches ${anyKind ? "anything" : kindInfo(work.kind).nounPlural} right now. Some need a key in Settings.`

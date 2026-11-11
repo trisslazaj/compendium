@@ -36,7 +36,8 @@ function seed(db: Db) {
 		const anime = insertManualWork(db, { title: "Berserk", kind: "anime", releaseDate: "1997" });
 		const e1 = entries.insertEntry(ctx, berserk, { status: "hiatus", progress: { value: 371 }, note: "RIP Miura" });
 		entries.updateEntry(ctx, e1, { rating: 10, why: "Guts." });
-		entries.insertEntry(ctx, anime, { status: "completed", rating: 8 });
+		const e2 = entries.insertEntry(ctx, anime, { status: "completed", rating: 8 });
+		entries.setTierRank(db, e2, 2.5); // dragged into place on the Tiers screen
 		db.query("UPDATE works SET raw = '{\"big\":true}', cover_url = 'https://example.com/b.jpg', season_episodes = '[25]' WHERE id = ?").run(anime);
 		db.query("INSERT INTO work_ids (work_id, source, source_id) VALUES (?, 'isbn13', '9781593070205')").run(berserk);
 		db.query("INSERT INTO series (id, name, source, source_id) VALUES ('s1', 'Berserk', NULL, NULL)").run();
@@ -56,7 +57,12 @@ describe("JSON backups", () => {
 		const r = await s.svc.backupNow({});
 		expect(r).toEqual({ ok: true, path: join(s.backupDir, "compendium-backup-2026-11-06-0900.json") });
 		const file = JSON.parse(readFileSync((r as { path: string }).path, "utf8"));
-		expect(file).toMatchObject({ format_version: 1, schema_version: 4, app_version: "0.1.0-test", exported_at: "2026-11-06T" + file.exported_at.slice(11) });
+		expect(file).toMatchObject({ format_version: 1, schema_version: 5, app_version: "0.1.0-test", exported_at: "2026-11-06T" + file.exported_at.slice(11) });
+		// Your order inside a tier travels with the entry.
+		expect(file.entries.map((e: { rating: number; tier_rank: number | null }) => [e.rating, e.tier_rank])).toEqual([
+			[10, null],
+			[8, 2.5],
+		]);
 		for (const t of BACKUP_TABLES) expect(Array.isArray(file[t])).toBe(true);
 		expect(file.works).toHaveLength(2);
 		expect(file.works.every((w: object) => !("raw" in w))).toBe(true);
@@ -89,6 +95,22 @@ describe("JSON backups", () => {
 		expect((s.db.query("SELECT COUNT(*) AS n FROM works_fts WHERE works_fts MATCH 'Berserk'").get() as { n: number }).n).toBe(2);
 		// The library as it was just before is kept, in case the restore was a mistake.
 		expect(readdirSync(s.backupDir).some((f) => f.startsWith("compendium-before-restore-"))).toBe(true);
+	});
+
+	test("a backup from before tier ranks restores with every entry unranked", async () => {
+		const s = setup();
+		seed(s.db);
+		const { path } = (await s.svc.backupNow({})) as { path: string };
+		const old = JSON.parse(readFileSync(path, "utf8"));
+		old.schema_version = 4;
+		for (const e of old.entries) delete e.tier_rank;
+		const oldPath = join(s.backupDir, "old.json");
+		writeFileSync(oldPath, JSON.stringify(old));
+		expect(await s.svc.restoreBackup({ path: oldPath })).toEqual({ ok: true });
+		expect(s.db.query("SELECT rating, tier_rank FROM entries ORDER BY rowid").all()).toEqual([
+			{ rating: 10, tier_rank: null },
+			{ rating: 8, tier_rank: null },
+		]);
 	});
 
 	test("a bad file is refused and nothing changes", async () => {

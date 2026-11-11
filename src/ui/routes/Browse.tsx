@@ -7,6 +7,7 @@ import { api } from "../rpc";
 import { useUiActions } from "../state";
 import { PageChrome, PopButton, type PopOption } from "../components/Shell";
 import { HitCard, hitKey, hitSubline } from "../components/HitCard";
+import { KeyHint } from "../components/KeyHint";
 import { useGridSelection, useOpenWork } from "../lib/selection";
 import { useReflow } from "../lib/motion";
 import { useRefreshLibrary } from "../lib/mutations";
@@ -302,6 +303,8 @@ export function BrowsePage() {
 		<div className="page">
 			<PageChrome title="Browse" subtitle={subtitle} scope={scope} />
 			{opts?.note && canBrowse && <p className="quiet mb-4">{opts.note}</p>}
+			{/* A group nothing can browse already says so (NeedsKey); this covers a mixed group with some kinds keyless. */}
+			{canBrowse && <KeyHint scope={group?.kinds} className="quiet mb-4" onOpenSettings={() => void navigate({ to: "/settings" })} />}
 			{body}
 		</div>
 	);

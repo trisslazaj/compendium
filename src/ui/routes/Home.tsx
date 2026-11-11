@@ -14,6 +14,7 @@ import { kindYear, longToday } from "../lib/format";
 import { isSquare, kindLabel } from "../lib/kinds";
 import { showLibraryTab } from "./Library";
 import { StarText, Stars } from "../components/Stars";
+import { WelcomePresets } from "../components/Welcome";
 
 type Item = EntryCard & { key: string };
 
@@ -65,6 +66,7 @@ export function HomePage() {
 								Import
 							</Link>
 						</div>
+						<WelcomePresets />
 					</div>
 				)}
 				{d && !empty && (
@@ -93,7 +95,14 @@ export function HomePage() {
 						</section>
 
 						<section className="section">
-							<h2 className="sh">Lately</h2>
+							<h2 className="sh">
+								Lately
+								{d.lately.length > 0 && (
+									<button type="button" className="sh-link" onClick={() => void navigate({ to: "/diary" })}>
+										Show All
+									</button>
+								)}
+							</h2>
 							{d.lately.length ? <Diary days={d.lately} onOpen={(id) => void openWork(id)} /> : <p className="quiet">Your diary fills in as you read, watch and play.</p>}
 						</section>
 
@@ -159,8 +168,8 @@ function Shelf({
 	);
 }
 
-/** "Read Ch. 42 · Loved · Rated ~★★★★½", with the stars in the accent. */
-function Diary({ days, onOpen }: { days: DiaryDay[]; onOpen: (workId: string) => void }) {
+/** "Read Ch. 42 · Loved · Rated ~★★★★½", with the stars in the accent. The Diary page shows the same rows. */
+export function Diary({ days, onOpen }: { days: DiaryDay[]; onOpen: (workId: string) => void }) {
 	return (
 		<div className="diary">
 			{days.map((day) => (

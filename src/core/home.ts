@@ -1,17 +1,21 @@
 // The Home view: what you're in the middle of, what you did lately, what's next.
-// Shelves reuse the library's cards; the Lately diary reads the events table (only changes made in
-// the app: an import's hundreds of "added" rows aren't something you did that day).
+// Shelves reuse the library's cards; the diary reads the events table (only changes made in the
+// app: an import's hundreds of "added" rows aren't something you did that day). Home's "Lately" is
+// the diary's first few lines; the Diary page pages through all of it (getDiary).
+import { z } from "zod";
 import type { KindRegistry } from "../shared/kinds";
-import type { DiaryDay, DiaryLine, HomeView, Kind, KindInfo, Progress, Status } from "../shared/rpc";
+import type { DiaryDay, DiaryLine, DiaryPage, HomeView, Kind, KindInfo, Progress, Status } from "../shared/rpc";
 import { getKinds } from "./customKinds";
 import type { Db } from "./db/database";
 import { systemClock, todayLocal, type Clock } from "./db/time";
 import { formatProgress } from "./entries";
-import { listLibrary } from "./library";
+import { listLibrary, mediumGroups } from "./library";
 import { coverUrls } from "./works";
 
 const SHELF = 24;
 const DIARY_LINES = 8;
+/** A Diary page is whole days, at least this many lines (fewer only at the very start of your history). */
+const DIARY_PAGE_LINES = 40;
 
 export function getHome(db: Db, clock: Clock = systemClock): HomeView {
 	const cards = (status: Status, sort: "updated" | "added") => listLibrary(db, { status, sort }).cards;
@@ -31,7 +35,7 @@ export function getHome(db: Db, clock: Clock = systemClock): HomeView {
 	return {
 		continue: cards("in_progress", "updated").slice(0, SHELF),
 		waiting: [...cards("caught_up", "updated"), ...cards("hiatus", "updated")],
-		lately: diary(db, clock),
+		lately: lately(db, clock),
 		finished: finished.slice(0, SHELF),
 		upNext: cards("backlog", "added").reverse().slice(0, SHELF),
 	};
@@ -87,6 +91,11 @@ const pad = (n: number) => String(n).padStart(2, "0");
 const localDay = (iso: string) => {
 	const d = new Date(iso);
 	return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
+/** The UTC timestamp where a local calendar day begins, in the same format as events.at, so the two compare as strings. */
+const dayStartIso = (day: string) => {
+	const [y, m, d] = day.split("-").map(Number);
+	return new Date(y!, m! - 1, d!).toISOString();
 };
 
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -179,40 +188,16 @@ function linePhrases(events: EventRow[], kinds: KindRegistry): string[] {
 	return out;
 }
 
-function diary(db: Db, clock: Clock): DiaryDay[] {
-	const rows = db
-		.query(
-			`SELECT ev.id, ev.entry_id, ev.type, ev.from_value, ev.to_value, ev.at,
-			        e.work_id, e.rating, e.rating_provisional,
-			        w.kind, w.title, w.cover_file, w.cover_color, w.updated_at AS work_updated_at
-			 FROM events ev JOIN entries e ON e.id = ev.entry_id JOIN works w ON w.id = e.work_id
-			 WHERE ev.origin = 'app'
-			 ORDER BY ev.at DESC, ev.id DESC
-			 LIMIT 600`,
-		)
-		.all() as EventRow[];
-
-	// One line per entry per day, in order of each line's latest event.
-	const groups = new Map<string, { day: string; events: EventRow[] }>();
-	for (const r of rows) {
-		const day = localDay(r.at);
-		const key = `${day}|${r.entry_id}`;
-		const g = groups.get(key) ?? { day, events: [] };
-		g.events.push(r);
-		groups.set(key, g);
-	}
-
-	const today = todayLocal(clock);
-	const kinds = getKinds(db);
-	const days: DiaryDay[] = [];
-	let count = 0;
-	for (const { day, events } of groups.values()) {
-		if (count >= DIARY_LINES) break;
-		const chronological = [...events].reverse();
-		const phrases = linePhrases(chronological, kinds);
+/** One day's events (newest first) as lines: one per entry, in order of each line's latest event. */
+function dayLines(events: EventRow[], kinds: KindRegistry): DiaryLine[] {
+	const byEntry = new Map<string, EventRow[]>();
+	for (const r of events) byEntry.set(r.entry_id, [...(byEntry.get(r.entry_id) ?? []), r]);
+	const lines: DiaryLine[] = [];
+	for (const evs of byEntry.values()) {
+		const phrases = linePhrases([...evs].reverse(), kinds);
 		if (!phrases.length) continue;
-		const e = events[0]!;
-		const line: DiaryLine = {
+		const e = evs[0]!;
+		lines.push({
 			entryId: e.entry_id,
 			workId: e.work_id,
 			title: e.title,
@@ -220,12 +205,85 @@ function diary(db: Db, clock: Clock): DiaryDay[] {
 			thumb: coverUrls({ id: e.work_id, cover_file: e.cover_file, updated_at: e.work_updated_at }).thumb,
 			coverColor: e.cover_color,
 			text: phrases.join(" · "),
-		};
-		const last = days[days.length - 1];
-		if (last?.day === day) last.lines.push(line);
-		else days.push({ day, label: dayLabel(day, today), lines: [line] });
-		count++;
+		});
+	}
+	return lines;
+}
+
+/** Later than any event, for "start from the newest". */
+const END_OF_TIME = "9999-12-31T23:59:59.999Z";
+
+/**
+ * Walks back through your history one local day at a time, newest first, starting with the day
+ * before `before` (or today). Each step finds the newest in-app event left, then reads that whole
+ * day, so a day is never split. Days where nothing worth saying happened are skipped.
+ */
+function* diaryDays(db: Db, before: string | null, group: string | null, clock: Clock): Generator<DiaryDay> {
+	const today = todayLocal(clock);
+	const kinds = getKinds(db);
+	// The medium filter: the group's kinds (its "Other" group included), as bound parameters.
+	const params: Record<string, string> = {};
+	let only = "";
+	if (group) {
+		const groupKinds = mediumGroups(db, kinds).find((g) => g.id === group)?.kinds ?? [];
+		groupKinds.forEach((k, i) => (params[`k${i}`] = k));
+		only = `AND w.kind IN (${groupKinds.map((_, i) => `$k${i}`).join(", ") || "NULL"})`;
+	}
+	const from = "FROM events ev JOIN entries e ON e.id = ev.entry_id JOIN works w ON w.id = e.work_id";
+	const newest = db.query(`SELECT ev.at ${from} WHERE ev.origin = 'app' AND ev.at < $end ${only} ORDER BY ev.at DESC LIMIT 1`);
+	const ofDay = db.query(
+		`SELECT ev.id, ev.entry_id, ev.type, ev.from_value, ev.to_value, ev.at,
+		        e.work_id, e.rating, e.rating_provisional,
+		        w.kind, w.title, w.cover_file, w.cover_color, w.updated_at AS work_updated_at
+		 ${from}
+		 WHERE ev.origin = 'app' AND ev.at >= $start AND ev.at < $end ${only}
+		 ORDER BY ev.at DESC, ev.id DESC`,
+	);
+
+	let end = before ? dayStartIso(before) : END_OF_TIME;
+	for (;;) {
+		const latest = newest.get({ ...params, end }) as { at: string } | null;
+		if (!latest) return;
+		const day = localDay(latest.at);
+		const start = dayStartIso(day);
+		const lines = dayLines(ofDay.all({ ...params, start, end }) as EventRow[], kinds);
+		end = start;
+		if (lines.length) yield { day, label: dayLabel(day, today), lines };
+	}
+}
+
+/** Home's "Lately": the newest few lines. */
+function lately(db: Db, clock: Clock): DiaryDay[] {
+	const days: DiaryDay[] = [];
+	let left = DIARY_LINES;
+	for (const day of diaryDays(db, null, null, clock)) {
+		days.push({ ...day, lines: day.lines.slice(0, left) });
+		left -= day.lines.length;
+		if (left <= 0) break;
 	}
 	return days;
+}
+
+const DiaryQueryZ = z.object({
+	before: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+	group: z.string().max(100).nullable(),
+});
+
+/**
+ * The whole diary, a page at a time: whole days, newest first, until the page has at least
+ * `pageLines` lines. Pass the page's `next` back as `before` for the days before it; `next` is null
+ * once there's nothing older. Optionally only one medium group.
+ */
+export function getDiary(db: Db, raw: { before: string | null; group: string | null }, clock: Clock = systemClock, pageLines = DIARY_PAGE_LINES): DiaryPage {
+	const p = DiaryQueryZ.parse(raw);
+	const days: DiaryDay[] = [];
+	let lines = 0;
+	for (const day of diaryDays(db, p.before, p.group, clock)) {
+		// The page is full, and this day proves there's more: the next page starts before the last day shown.
+		if (lines >= pageLines) return { days, next: days[days.length - 1]!.day };
+		days.push(day);
+		lines += day.lines.length;
+	}
+	return { days, next: null };
 }
 

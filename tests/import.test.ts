@@ -502,8 +502,8 @@ describe("Review", () => {
 describe("COMPENDIUM export round trip", () => {
 	type Seed = { title: string; kind: Kind; source?: string; sourceId?: string; entry: entries.EntryInit };
 	const SEEDS: Seed[] = [
-		{ title: "Berserk", kind: "manga", source: "kitsu", sourceId: "m1", entry: { status: "hiatus", progress: { value: 371 }, rating: 10, provisional: false, note: "RIP Miura ❤️‍🩹", why: "Guts." } },
-		{ title: "Vinland Saga", kind: "manga", source: "kitsu", sourceId: "m2", entry: { status: "completed", rating: 10, provisional: false, loved: true, finishedOn: "2026-03-01", timesCompleted: 3 } },
+		{ title: "Berserk", kind: "manga", source: "kitsu", sourceId: "m1", entry: { status: "hiatus", progress: { value: 371 }, rating: 10, provisional: false, note: "RIP Miura ❤️‍🩹", why: "Guts.", tierRank: 1 } },
+		{ title: "Vinland Saga", kind: "manga", source: "kitsu", sourceId: "m2", entry: { status: "completed", rating: 10, provisional: false, loved: true, finishedOn: "2026-03-01", timesCompleted: 3, tierRank: 2.75 } },
 		{ title: "Tokyo Ghoul", kind: "anime", source: "kitsu", sourceId: "a1", entry: { status: "completed", rating: 6, provisional: true } },
 		{ title: "Solo Leveling", kind: "manhwa", source: "kitsu", sourceId: "m3", entry: { status: "caught_up", progress: { value: 200.5, unit: "chapter" }, rating: 7, provisional: true } },
 		{ title: "The Beginning After the End", kind: "web_novel", source: "mangaupdates", sourceId: "w1", entry: { status: "in_progress", progress: { value: 8.5, unit: "volume" }, rating: 8, provisional: true, loved: true, why: "everything" } },
@@ -538,7 +538,7 @@ describe("COMPENDIUM export round trip", () => {
 			db
 				.query(
 					`SELECT w.title, w.kind, w.source, w.source_id, e.status, e.progress_season, e.progress_value, e.progress_unit, e.progress_text,
-					        e.rating, e.rating_provisional, e.loved, e.why, e.note, e.owned, e.started_on, e.finished_on, e.times_completed
+					        e.rating, e.rating_provisional, e.loved, e.why, e.note, e.owned, e.started_on, e.finished_on, e.times_completed, e.tier_rank
 					   FROM entries e JOIN works w ON w.id = e.work_id ORDER BY w.source, w.source_id, w.title`,
 				)
 				.all() as Record<string, unknown>[]

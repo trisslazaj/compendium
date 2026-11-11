@@ -59,6 +59,8 @@ export const CompendiumMetaZ = z.object({
 	title: z.string().optional(),
 	/** A custom kind's id. The visible "(podcast)" token only gives its name. */
 	kind: z.string().optional(),
+	/** Your order inside the tier (entries.tier_rank). Only kept when the line has a rating. */
+	rank: z.number().finite().optional(),
 });
 export type CompendiumMeta = z.infer<typeof CompendiumMetaZ>;
 
@@ -616,6 +618,7 @@ export function compendiumDrafts(input: string, opts: ParseOptions = {}): { draf
 			timesCompleted: item.timesCompleted,
 			startedOn: item.startedOn,
 			finishedOn: item.finishedOn,
+			tierRank: item.rating !== null ? (m?.rank ?? null) : null,
 			warnings: item.warnings,
 			ref,
 			review: item.warnings.some((w) => w.startsWith("One line, two entries")),

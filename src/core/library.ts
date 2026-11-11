@@ -2,8 +2,8 @@ import { z } from "zod";
 import type { KindRegistry } from "../shared/kinds";
 import type { EntryCard, Kind, LibraryQuery, MediumGroup, Status as StatusT, TierGroup, TierSection } from "../shared/rpc";
 import { getKinds } from "./customKinds";
-import type { Db } from "./db/database";
-import { formatProgress, type EntryRow } from "./entries";
+import { transaction, type Db } from "./db/database";
+import { EntryError, formatProgress, planTierMove, setTierRank, type EntryRow } from "./entries";
 import { KindId, Status, STATUSES } from "./kinds";
 import { getSetting } from "./settings";
 import { coverUrls, mainCreator } from "./works";
@@ -149,12 +149,15 @@ export function listLibrary(db: Db, raw: LibraryQuery) {
 	return { cards: rows.map((r) => toCard(r, ctx)), counts };
 }
 
-/** One section per tier (10 → 2), one row per medium group, alphabetical inside; then completed-but-unrated. */
+/** Order inside a tier row: your ranked entries by rank, then the unranked ones by title (id breaks ties). */
+const TIER_ORDER = "e.tier_rank ASC NULLS LAST, w.title COLLATE NOCASE, e.id";
+
+/** One section per tier (10 → 2), one row per medium group in TIER_ORDER; then completed-but-unrated, by title. */
 export function tiers(db: Db, lovedOnly: boolean): { tiers: TierSection[]; unrated: TierGroup[] } {
 	const ctx = cardContext(db);
 	const labels = getSetting(db, "tiers");
 	const loved = lovedOnly ? "AND e.loved = 1" : "";
-	const rated = (db.query(`${CARD_SELECT} WHERE e.rating IS NOT NULL ${loved} ORDER BY w.title COLLATE NOCASE`).all() as CardRow[]).map((r) =>
+	const rated = (db.query(`${CARD_SELECT} WHERE e.rating IS NOT NULL ${loved} ORDER BY ${TIER_ORDER}`).all() as CardRow[]).map((r) =>
 		toCard(r, ctx),
 	);
 	const unratedCards = (
@@ -170,4 +173,29 @@ export function tiers(db: Db, lovedOnly: boolean): { tiers: TierSection[]; unrat
 			.map((t) => ({ rating: t.rating, label: t.label, groups: byGroup(rated.filter((c) => c.rating === t.rating)) })),
 		unrated: byGroup(unratedCards),
 	};
+}
+
+/**
+ * Drag to rank: moves a rated entry within its tier row (same rating, same medium group) to just
+ * before `beforeId`, or to the end of the row when that's null. The rating decides the tier, so an
+ * entry never moves to another row this way. See planTierMove for how the ranks are written.
+ */
+export function moveInTier(db: Db, entryId: string, beforeId: string | null): void {
+	transaction(db, () => {
+		const ctx = cardContext(db);
+		const me = db.query("SELECT e.rating, w.kind FROM entries e JOIN works w ON w.id = e.work_id WHERE e.id = ?").get(entryId) as
+			| { rating: number | null; kind: Kind }
+			| null;
+		if (!me) throw new EntryError("That entry no longer exists.");
+		if (me.rating === null) throw new EntryError("Rate it first: only rated covers have a place in a tier.");
+		const groupOf = (kind: Kind) => ctx.groupOf.get(kind) ?? OTHER_GROUP.id;
+		const row = (
+			db.query(`SELECT e.id, e.tier_rank AS rank, w.kind FROM entries e JOIN works w ON w.id = e.work_id WHERE e.rating = ? ORDER BY ${TIER_ORDER}`).all(me.rating) as {
+				id: string;
+				rank: number | null;
+				kind: Kind;
+			}[]
+		).filter((r) => groupOf(r.kind) === groupOf(me.kind));
+		for (const w of planTierMove(row, entryId, beforeId)) setTierRank(db, w.id, w.rank);
+	});
 }

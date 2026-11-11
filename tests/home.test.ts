@@ -2,10 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { openDatabase, transaction } from "../src/core/db/database";
 import { migrate } from "../src/core/db/migrate";
 import * as entries from "../src/core/entries";
-import { dayLabel, getHome } from "../src/core/home";
+import { dayLabel, getDiary, getHome } from "../src/core/home";
 import { insertManualWork } from "../src/core/works";
 import { layoutRows, neighbour } from "../src/ui/lib/keys";
-import type { Kind, Status } from "../src/shared/rpc";
+import type { DiaryDay, DiaryPage, Kind, Status } from "../src/shared/rpc";
 
 // A clock we can move, starting Thu Nov 5 2026, 9:00 local.
 function makeClock(start = new Date(2026, 10, 5, 9, 0)) {
@@ -114,6 +114,76 @@ describe("home", () => {
 		const lines = getHome(db, clock).lately.flatMap((d) => d.lines);
 		expect(lines).toHaveLength(8);
 		expect(lines[0]!.title).toBe("Work 11");
+	});
+
+	test("the diary pages through whole days: none split, no line lost or repeated", () => {
+		const { db, clock, add, update } = setup();
+		const works = [0, 1, 2, 3, 4, 5].map((i) => add(`Work ${i}`, i % 2 ? "book" : "manga", "backlog"));
+		let owned = false;
+		for (let d = 0; d < 20; d++) {
+			clock.advance(DAY);
+			if (d % 7 === 3) continue; // a quiet day
+			if (d % 7 === 5) {
+				owned = !owned;
+				update(works[0]!.entryId, { owned }); // a change the diary has no words for
+				continue;
+			}
+			for (let i = 0; i <= d % 4; i++) update(works[(d + i) % 6]!.entryId, { note: `day ${d}, ${i}` });
+		}
+		const lineCount = (days: DiaryDay[]) => days.reduce((n, d) => n + d.lines.length, 0);
+
+		// Everything at once, for reference: the first day plus 14 active ones; quiet and wordless days are skipped.
+		const all = getDiary(db, { before: null, group: null }, clock, Infinity);
+		expect(all.next).toBeNull();
+		expect(all.days).toHaveLength(15);
+		expect(all.days.at(-1)!.lines.map((l) => l.text)).toEqual(Array(6).fill("Added to Backlog"));
+
+		// Small pages: whole days, at least 3 lines each (but the last), and together exactly the whole diary.
+		const pages: DiaryPage[] = [];
+		let before: string | null = null;
+		do {
+			const page: DiaryPage = getDiary(db, { before, group: null }, clock, 3);
+			pages.push(page);
+			before = page.next;
+		} while (before);
+		expect(pages.length).toBeGreaterThan(3);
+		expect(pages.flatMap((p) => p.days)).toEqual(all.days);
+		const shown = pages.flatMap((p) => p.days.map((d) => d.day));
+		expect(new Set(shown).size).toBe(shown.length);
+		for (const p of pages.slice(0, -1)) {
+			expect(lineCount(p.days)).toBeGreaterThanOrEqual(3);
+			expect(p.next).toBe(p.days.at(-1)!.day);
+		}
+		expect(lineCount(pages.flatMap((p) => p.days))).toBe(lineCount(all.days));
+
+		// Home's Lately is the diary's first 8 lines.
+		expect(getHome(db, clock).lately.flatMap((d) => d.lines)).toEqual(all.days.flatMap((d) => d.lines).slice(0, 8));
+
+		// One medium group: the same days and lines, only that group's, still paged by whole days.
+		const books = all.days.map((d) => ({ ...d, lines: d.lines.filter((l) => l.kind === "book") })).filter((d) => d.lines.length);
+		expect(getDiary(db, { before: null, group: "books" }, clock, Infinity).days).toEqual(books);
+		const bookPages: DiaryDay[] = [];
+		for (let b: string | null = null, first = true; first || b; first = false) {
+			const page: DiaryPage = getDiary(db, { before: b, group: "books" }, clock, 2);
+			bookPages.push(...page.days);
+			b = page.next;
+		}
+		expect(bookPages).toEqual(books);
+		expect(getDiary(db, { before: null, group: "nope" }, clock).days).toEqual([]);
+	});
+
+	test("the diary splits days at local midnight, and a page boundary never cuts one", () => {
+		const { db, clock, add, update } = setup();
+		const w = add("Dune", "book", "in_progress");
+		clock.advance(14 * HOUR + 57 * 60_000); // add() ran at 9:01; update() steps a minute first, so this lands at 23:59 local
+		update(w.entryId, { note: "late" });
+		clock.advance(60_000);
+		update(w.entryId, { loved: true }); // 00:01 the next day
+		const first = getDiary(db, { before: null, group: null }, clock, 1);
+		expect(first.days.map((d) => [d.label, d.lines.map((l) => l.text)])).toEqual([["Today", ["Loved"]]]);
+		const second = getDiary(db, { before: first.next, group: null }, clock, 1);
+		expect(second.days.map((d) => [d.label, d.lines.map((l) => l.text)])).toEqual([["Yesterday", ["Started · Added a note"]]]);
+		expect(second.next).toBeNull();
 	});
 
 	test("day labels", () => {

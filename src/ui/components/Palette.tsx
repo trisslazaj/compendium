@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import type { CatalogHit, EntryCard, Kind, MediumGroup, Status } from "../../shared/rpc";
@@ -10,6 +10,7 @@ import { requestWorkFocus } from "../state";
 import { Cover, HitCover } from "./Cover";
 import { scaleIn } from "./Dialog";
 import { useSourceSearch } from "./FindOnSources";
+import { KeyHint } from "./KeyHint";
 import { WorkForm } from "./WorkForm";
 
 // The ⌘K palette: the add flow (SPEC "Command palette"). Your library answers instantly; the
@@ -33,6 +34,9 @@ export const PREFIXES: Record<string, Kind> = {
 	g: "game",
 	al: "album",
 };
+
+/** Kinds whose prefixes the footer shows as examples. */
+const HINT_KINDS: Kind[] = ["movie", "anime", "manga", "book", "game", "album"];
 
 export interface ParsedQuery {
 	text: string;
@@ -89,7 +93,8 @@ export function Palette({ onClose }: { onClose: () => void }) {
 
 	const meta = useQuery(libraryMetaQuery);
 	const groups = meta.data?.groups ?? [];
-	const parsed = parsePaletteQuery(q, groups.find((g) => g.id === scope) ?? null, meta.data?.prefixes);
+	const prefixes = meta.data?.prefixes ?? PREFIXES;
+	const parsed = parsePaletteQuery(q, groups.find((g) => g.id === scope) ?? null, prefixes);
 	const { text, kinds } = parsed;
 	const inScope = (k: Kind) => !kinds || kinds.includes(k);
 
@@ -340,6 +345,15 @@ export function Palette({ onClose }: { onClose: () => void }) {
 							{failed.map((g) => `${g.name}: ${g.error}`).join(" · ")}
 						</div>
 					)}
+					{/* Scoped to movies or games without the key: say so, rather than quietly finding nothing. */}
+					<KeyHint
+						scope={kinds}
+						className="px-2.5 pb-1 pt-2 text-[11px] text-text-3"
+						onOpenSettings={() => {
+							close();
+							void navigate({ to: "/settings" });
+						}}
+					/>
 				</div>
 				<div className="flex flex-wrap gap-3.5 border-t border-line px-4 py-2 text-[11.5px] text-text-3">
 					{msg ? (
@@ -356,7 +370,18 @@ export function Palette({ onClose }: { onClose: () => void }) {
 						<>
 							<Hint k="Tab">Scope</Hint>
 							<span>
-								<Key>m:</Key> <Key>a:</Key> <Key>mg:</Key> <Key>b:</Key> <Key>g:</Key> <Key>al:</Key> Prefixes
+								{/* Your own prefixes (they're editable in Settings) for a few common kinds. */}
+								{HINT_KINDS.map((k) => {
+									const prefix = Object.keys(prefixes).find((p) => prefixes[p] === k);
+									return (
+										prefix && (
+											<Fragment key={k}>
+												<Key>{prefix}:</Key>{" "}
+											</Fragment>
+										)
+									);
+								})}
+								Prefixes
 							</span>
 							<Hint k="↓">Act on results</Hint>
 						</>

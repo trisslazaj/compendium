@@ -131,7 +131,13 @@ describe("migration 004: works.kind loses its CHECK", () => {
 			for (const [t, n] of Object.entries(counts(before))) if (!t.startsWith("works_fts_")) expect([t, n > 0]).toEqual([t, true]); // nothing vacuous
 			const ftsBefore = { title: search(db, "Title manga"), alt: search(db, "別名3"), creator: search(db, "Creator5") };
 
-			expect(migrate(db)).toEqual({ from: 3, to: 4, applied: ["004_open_kinds"] });
+			// Only 004 here: later migrations change other tables, and this compares every row.
+			const later = MIGRATIONS.splice(4);
+			try {
+				expect(migrate(db)).toEqual({ from: 3, to: 4, applied: ["004_open_kinds"] });
+			} finally {
+				MIGRATIONS.push(...later);
+			}
 
 			// Same rows in every table, same content, same rowids (works' gap included).
 			const after = dumpAll(db);
@@ -188,13 +194,13 @@ describe("migration 004: works.kind loses its CHECK", () => {
 			populate(db);
 			const before = dumpAll(db);
 			// A bad migration: with foreign keys off, dropping works rows would orphan their entries.
-			MIGRATIONS.push({ version: 5, name: "005_bad", sql: "DELETE FROM works;", foreignKeysOff: true });
+			MIGRATIONS.push({ version: 6, name: "006_bad", sql: "DELETE FROM works;", foreignKeysOff: true });
 			try {
 				expect(() => migrate(db)).toThrow("would break");
 			} finally {
 				MIGRATIONS.pop();
 			}
-			expect(currentSchemaVersion(db)).toBe(4);
+			expect(currentSchemaVersion(db)).toBe(5);
 			expect(dumpAll(db)).toEqual(before);
 			expect((db.query("PRAGMA foreign_keys").get() as { foreign_keys: number }).foreign_keys).toBe(1);
 			db.close();

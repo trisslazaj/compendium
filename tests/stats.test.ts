@@ -121,7 +121,7 @@ describe("stats: a year in covers", () => {
 		expect(on.allTime).toContain("7 rated, averaging 4.0 stars");
 	});
 
-	test("notes: top genre, ★ vs ♥ and drop rate", () => {
+	test("notes: top genre, ★ vs ♥, drop rate and backlog", () => {
 		const { db } = seeded();
 		const off = getStats(db, { year: 2026, includeProvisional: false }, clock);
 		expect(off.notes).toEqual([
@@ -129,6 +129,7 @@ describe("stats: a year in covers", () => {
 			"Loved more than rated (♥ with ★★★½ or less): Hades.",
 			"Rated, not loved (★★★★½ or more, no ♥): Berserk and Golden Son.",
 			"You've dropped 1 and finished 7: a 13% drop rate.",
+			"The backlog holds 1 book: Dune, waiting since November 2026.",
 		]);
 		// Provisional ratings only join the ★ vs ♥ lists when asked.
 		const on = getStats(db, { year: 2026, includeProvisional: true }, clock);
@@ -176,6 +177,82 @@ describe("stats: a year in covers", () => {
 		entries.startReread({ db, clock, origin: "app" }, entryId);
 		const v = getStats(db, { year: 2026, includeProvisional: false }, clock);
 		expect(v.months.find((m) => m.month === "2026-04")!.cards.map((c) => c.title)).toEqual(["Mob Psycho 100"]);
+	});
+
+	test("creators: most rated and highest rated, at least 2 rated each, publishers left out", () => {
+		const { db } = setup();
+		const add = (title: string, rating: number | null, creators: { name: string; role: string }[], extra: Partial<entries.EntryInit> = {}) =>
+			transaction(db, () => entries.insertEntry({ db, clock }, insertManualWork(db, { title, kind: "book", creators }, clock), { status: "completed", rating, ...extra }));
+		const brown = { name: "Pierce Brown", role: "author" };
+		const tor = { name: "Tor", role: "publisher" };
+		add("Red Rising", 10, [brown, tor]);
+		add("Golden Son", 8, [brown, tor]);
+		add("Morning Star", 8, [brown, tor]);
+		// Credited twice on one work (author and artist): still one rated entry for Miura.
+		add("Berserk", 10, [{ name: "Kentaro Miura", role: "author" }, { name: "Kentaro Miura", role: "artist" }]);
+		add("Berserk Deluxe", 10, [{ name: "kentaro miura ", role: "author" }]);
+		add("Lone Book", 10, [{ name: "One Hit", role: "author" }]); // only one rated: never named
+		add("Unrated", null, [brown]); // unrated entries don't count
+
+		const v = getStats(db, { year: 2026, includeProvisional: false }, clock);
+		expect(v.notes.filter((n) => n.includes("creator"))).toEqual([
+			"Most rated creator: Pierce Brown, 3 rated, averaging 4.3 stars.",
+			"Highest rated creator: Kentaro Miura, 5.0 stars on average across 2.",
+		]);
+		expect(v.notes.join(" ")).not.toContain("Tor");
+
+		// The same creator both ways reads as one note; provisional ratings follow the toggle.
+		const s2 = setup();
+		const add2 = (title: string, rating: number, provisional: boolean) =>
+			transaction(s2.db, () =>
+				entries.insertEntry({ db: s2.db, clock }, insertManualWork(s2.db, { title, kind: "game", creators: [{ name: "Supergiant", role: "developer" }] }, clock), {
+					status: "in_progress",
+					rating,
+					provisional,
+				}),
+			);
+		add2("Hades", 9, false);
+		add2("Hades II", 8, true);
+		expect(getStats(s2.db, { year: 2026, includeProvisional: false }, clock).notes.some((n) => n.includes("creator"))).toBe(false);
+		expect(getStats(s2.db, { year: 2026, includeProvisional: true }, clock).notes).toContain(
+			"Most rated and highest rated creator: Supergiant, 2 rated, averaging 4.3 stars.",
+		);
+	});
+
+	test("creators: a tie at the top isn't called most rated", () => {
+		const { db } = setup();
+		const add = (title: string, rating: number, name: string) =>
+			transaction(db, () => entries.insertEntry({ db, clock }, insertManualWork(db, { title, kind: "movie", creators: [{ name, role: "director" }] }, clock), { status: "completed", rating }));
+		add("A", 6, "Villeneuve");
+		add("B", 8, "Villeneuve");
+		add("C", 10, "Miyazaki");
+		add("D", 10, "Miyazaki");
+		const notes = getStats(db, { year: 2026, includeProvisional: false }, clock).notes.filter((n) => n.includes("creator"));
+		expect(notes).toEqual(["Highest rated creator: Miyazaki, 5.0 stars on average across 2."]);
+	});
+
+	test("backlog: its size by kind and what has waited longest, by date added", () => {
+		const { db } = setup();
+		const add = (title: string, kind: Kind, added: Date, status: Status = "backlog") =>
+			transaction(db, () => entries.insertEntry({ db, clock: () => added }, insertManualWork(db, { title, kind }, clock), { status }));
+		add("Dune", "book", new Date(2026, 4, 2));
+		add("Blood Meridian", "book", new Date(2024, 2, 15));
+		add("Elden Ring", "game", new Date(2025, 0, 9));
+		add("Heat", "movie", new Date(2026, 8, 1));
+		add("Sun Eater", "book", new Date(2025, 6, 20));
+		add("Started Already", "book", new Date(2023, 0, 1), "in_progress"); // not in the backlog
+		const backlog = (d = db) => getStats(d, { year: 2026, includeProvisional: false }, clock).notes.filter((n) => n.includes("backlog") || n.startsWith("Waiting"));
+		expect(backlog()).toEqual([
+			"The backlog holds 5: 3 books, 1 movie and 1 game.",
+			"Waiting longest: Blood Meridian (since March 2024), Elden Ring and Sun Eater.",
+		]);
+
+		// One kind only, and more kinds than fit in a sentence.
+		const one = setup();
+		for (const [i, t] of ["A", "B"].entries()) transaction(one.db, () => entries.insertEntry({ db: one.db, clock: () => new Date(2026, i, 1) }, insertManualWork(one.db, { title: t, kind: "album" }, clock), { status: "backlog" }));
+		expect(backlog(one.db)).toEqual(["The backlog holds 2 albums.", "Waiting longest: A (since January 2026) and B."]);
+		for (const [i, k] of (["anime", "show", "comic"] as Kind[]).entries()) add(`More ${i}`, k, new Date(2026, 9, i + 1));
+		expect(backlog()[0]).toBe("The backlog holds 8: 3 books, 1 anime, 1 comic and 3 more.");
 	});
 
 	test("listWords", () => {

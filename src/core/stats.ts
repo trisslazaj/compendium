@@ -22,6 +22,9 @@ const LOVED_MAX_RATING = 7;
 const RATED_MIN_RATING = 9;
 const GENRE_MIN_N = 3;
 const DROP_MIN_N = 5;
+const CREATOR_MIN_N = 2;
+/** How many of the longest-waiting backlog titles the backlog note names. */
+const BACKLOG_OLDEST = 3;
 
 // --- cards -------------------------------------------------------------------------
 
@@ -43,6 +46,23 @@ const starsWord = (avgRating: number) => `${(Math.round((avgRating / 2) * 10) / 
 function someTitles(titles: string[]): string {
 	if (titles.length <= 3) return listWords(titles);
 	return `${titles.slice(0, 2).join(", ")} and ${titles.length - 2} more`;
+}
+
+/** How many of each kind, biggest first, then in medium-group order, so "3 books and 2 games" reads biggest first. */
+function byKind(list: Kind[], groups: MediumGroup[]): [Kind, number][] {
+	const order = groups.flatMap((g) => g.kinds);
+	const n = new Map<Kind, number>();
+	for (const k of list) n.set(k, (n.get(k) ?? 0) + 1);
+	return [...n.entries()].sort((a, b) => b[1] - a[1] || order.indexOf(a[0]) - order.indexOf(b[0]));
+}
+
+/** [book, 3] → "3 books" */
+const kindCount = ([k, n]: [Kind, number], kinds: KindRegistry) => count(n, kinds.info(k).noun, kinds.info(k).nounPlural);
+
+/** A UTC timestamp's local month: "March 2026". */
+function monthYear(iso: string): string {
+	const d = new Date(iso);
+	return `${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
 }
 
 // --- the view ----------------------------------------------------------------------
@@ -81,7 +101,13 @@ export function getStats(db: Db, p: { year: number | null; includeProvisional: b
 		lede,
 		months,
 		allTime: writeAllTime(db, prov, ratingOk),
-		notes: [...genreNotes(db, groups, prov, ratingOk), ...loveNotes(db, prov, ratingOk), ...dropNotes(db, kinds)],
+		notes: [
+			...genreNotes(db, groups, prov, ratingOk),
+			...loveNotes(db, prov, ratingOk),
+			...creatorNotes(db, prov, ratingOk),
+			...dropNotes(db, kinds),
+			...backlogNotes(db, groups, kinds),
+		],
 		undated,
 	};
 }
@@ -113,13 +139,8 @@ function writeLede(
 	if (!finished.length) {
 		parts.push(year === o.thisYear ? `Nothing finished in ${year} yet.` : `Nothing finished in ${year}.`);
 	} else {
-		// Kinds by count, then in medium-group order, so "3 books and 2 games" reads biggest first.
-		const order = o.groups.flatMap((g) => g.kinds);
-		const byKind = new Map<Kind, number>();
-		for (const c of finished) byKind.set(c.kind, (byKind.get(c.kind) ?? 0) + 1);
-		const kinds = [...byKind.entries()].sort((a, b) => b[1] - a[1] || order.indexOf(a[0]) - order.indexOf(b[0]));
-		const phrases = kinds.map(([k, n]) => count(n, o.kinds.info(k).noun, o.kinds.info(k).nounPlural));
-		parts.push(kinds.length === 1 ? `You finished ${phrases[0]} in ${year}.` : `You finished ${count(finished.length, "thing", "things")} in ${year}: ${listWords(phrases)}.`);
+		const phrases = byKind(finished.map((c) => c.kind), o.groups).map((k) => kindCount(k, o.kinds));
+		parts.push(phrases.length === 1 ? `You finished ${phrases[0]} in ${year}.` : `You finished ${count(finished.length, "thing", "things")} in ${year}: ${listWords(phrases)}.`);
 
 		const fives = finished.filter((c) => c.rating === 10 && (o.prov === 1 || !c.provisional));
 		if (fives.length === 1) parts.push(`${fives[0]!.title} got five stars.`);
@@ -225,6 +246,68 @@ function loveNotes(db: Db, prov: number, ratingOk: string): string[] {
 		if (ratedNot.length) notes.push(`Rated, not loved (★★★★½ or more, no ♥): ${someTitles(ratedNot)}.`);
 	}
 	return notes;
+}
+
+/**
+ * The creators you've rated most and best (SPEC.md, "Creators": at least 2 rated entries each).
+ * Everyone in works.creators counts except publishers, who'd crowd out the people who made things.
+ * "Most rated" is only said when one creator clearly leads; a tie at the top says nothing.
+ */
+function creatorNotes(db: Db, prov: number, ratingOk: string): string[] {
+	const rows = db
+		.query(
+			`WITH credits AS (
+			   -- one row per rated entry and person, even when a work credits someone twice (author and artist)
+			   SELECT e.rating AS rating, lower(trim(c.value ->> '$.name')) AS who, MIN(trim(c.value ->> '$.name')) AS name
+			   FROM entries e
+			   JOIN works w ON w.id = e.work_id,
+			        json_each(w.creators) AS c
+			   WHERE ${ratingOk}
+			     AND trim(COALESCE(c.value ->> '$.name', '')) <> ''
+			     AND COALESCE(c.value ->> '$.role', '') <> 'publisher'
+			   GROUP BY e.id, who
+			 )
+			 SELECT MIN(name) AS name, COUNT(*) AS n, AVG(rating) AS avg
+			 FROM credits
+			 GROUP BY who
+			 HAVING COUNT(*) >= ${CREATOR_MIN_N}`,
+		)
+		.all({ prov }) as { name: string; n: number; avg: number }[];
+	if (!rows.length) return [];
+	const byCount = [...rows].sort((a, b) => b.n - a.n || b.avg - a.avg || a.name.localeCompare(b.name));
+	const byAvg = [...rows].sort((a, b) => b.avg - a.avg || b.n - a.n || a.name.localeCompare(b.name));
+	const most = byCount[0]!;
+	const best = byAvg[0]!;
+	const leads = byCount.length === 1 || most.n > byCount[1]!.n;
+	const mostWords = `${most.name}, ${most.n} rated, averaging ${starsWord(most.avg)}`;
+	if (leads && most === best) return [`Most rated and highest rated creator: ${mostWords}.`];
+	const notes: string[] = [];
+	if (leads) notes.push(`Most rated creator: ${mostWords}.`);
+	notes.push(`Highest rated creator: ${best.name}, ${starsWord(best.avg)} on average across ${best.n}.`);
+	return notes;
+}
+
+/** The backlog: how big it is, by kind, and what has waited longest in it (by date added). */
+function backlogNotes(db: Db, groups: MediumGroup[], kinds: KindRegistry): string[] {
+	const rows = db
+		.query("SELECT w.kind AS kind, w.title AS title, e.created_at AS added FROM entries e JOIN works w ON w.id = e.work_id WHERE e.status = 'backlog' ORDER BY e.created_at, e.rowid")
+		.all() as { kind: Kind; title: string; added: string }[];
+	if (!rows.length) return [];
+	const counts = byKind(rows.map((r) => r.kind), groups);
+	const since = `since ${monthYear(rows[0]!.added)}`;
+	if (rows.length === 1) return [`The backlog holds ${kindCount(counts[0]!, kinds)}: ${rows[0]!.title}, waiting ${since}.`];
+
+	// Up to four kinds by name; past that, three and "N more".
+	const named = counts.length > 4 ? counts.slice(0, 3) : counts;
+	const phrases = named.map((k) => kindCount(k, kinds));
+	const rest = rows.length - named.reduce((s, [, n]) => s + n, 0);
+	if (rest > 0) phrases.push(`${rest} more`);
+	const oldest = rows.slice(0, BACKLOG_OLDEST).map((r) => r.title);
+	oldest[0] = `${oldest[0]} (${since})`;
+	return [
+		counts.length === 1 ? `The backlog holds ${phrases[0]}.` : `The backlog holds ${rows.length}: ${listWords(phrases)}.`,
+		`Waiting longest: ${listWords(oldest)}.`,
+	];
 }
 
 /** dropped ÷ (dropped + completed), overall and the kind you drop most (at least 5 either way). */
