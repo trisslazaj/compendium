@@ -10,6 +10,9 @@ import { useKeys } from "../lib/keys";
 import { kindYear, plural, relDay, STATUS_LABEL, stars } from "../lib/format";
 import { kindLabel } from "../lib/kinds";
 import type { CatalogHit, HitRef, ImportItemView, ImportOrigin, ImportSessionView } from "../../shared/rpc";
+import { RoughDatesHint } from "./RoughlyWhen";
+import { ConfirmDialog } from "../components/Dialog";
+import { useRestore } from "../lib/restore";
 
 type Choice = { hit: HitRef } | { manual: true } | { skip: true };
 type SessionData = { session: ImportSessionView; items: ImportItemView[] };
@@ -305,21 +308,25 @@ function CommitBar(p: {
 		const r = p.result;
 		const parts = [r.created && `added ${r.created}`, r.updated && `updated ${r.updated}`].filter(Boolean).join(", ");
 		return (
-			<div className={`mt-5 flex items-center gap-3 rounded-lg bg-fill px-4 py-3 ${rise}`}>
-				<span className="text-accent">✓</span>
-				<span className="text-text">
-					{parts ? `Done: ${parts}.` : "Nothing new to add."}
-					{r.pending ? ` ${r.pending} still need review.` : ""}
-				</span>
-				<Link to="/library" className="btn ml-auto">
-					Open Library
-				</Link>
-				{r.pending > 0 && (
-					<button type="button" className="btn-primary" disabled={p.busy} onClick={p.onCommit}>
-						Commit Again
-					</button>
-				)}
-			</div>
+			<>
+				<div className={`mt-5 flex items-center gap-3 rounded-lg bg-fill px-4 py-3 ${rise}`}>
+					<span className="text-accent">✓</span>
+					<span className="text-text">
+						{parts ? `Done: ${parts}.` : "Nothing new to add."}
+						{r.pending ? ` ${r.pending} still need review.` : ""}
+					</span>
+					<Link to="/library" className="btn ml-auto">
+						Open Library
+					</Link>
+					{r.pending > 0 && (
+						<button type="button" className="btn-primary" disabled={p.busy} onClick={p.onCommit}>
+							Commit Again
+						</button>
+					)}
+				</div>
+				{/* Imported lists rarely say when things were finished: offer the "Roughly when?" pass. */}
+				<RoughDatesHint />
+			</>
 		);
 	}
 	if (p.committed) return <p className="mt-4 text-[12.5px] text-text-2">This import is committed.</p>;
@@ -512,20 +519,23 @@ function DataTools() {
 			qc.invalidateQueries({ queryKey: ["backups"] });
 		},
 	});
-	const restore = useMutation({
-		mutationFn: (path: string) => api.restoreBackup({ path }),
-		onSuccess: (r) => {
-			setConfirm(null);
-			setNote(r.ok ? { text: "Restored. Your library before the restore was saved as a backup too.", tone: "ok" } : { text: r.error, tone: "error" });
-			qc.invalidateQueries();
-		},
+	// Restore: a backup from the list below, or any file you choose (a .json backup or an Export Everything .zip).
+	const [picked, setPicked] = useState<string | null>(null);
+	const restore = useRestore((text, ok) => {
+		setConfirm(null);
+		setNote(ok ? { text: `${text} Your library before the restore was saved as a backup too.`, tone: "ok" } : { text, tone: "error" });
 	});
+	const chooseFile = async () => {
+		const { path } = await api.pickRestoreFile({});
+		if (path) setPicked(path);
+	};
 
 	return (
 		<section className="mt-16 border-t border-line pt-7">
 			<SectionTitle>Export and backups</SectionTitle>
 			<p className="max-w-[620px] text-[12.5px] leading-relaxed text-text-2">
 				COMPENDIUM.md is your library in your note's layout, readable anywhere and importable again. Backups are JSON, written daily, on quit and after each import.
+				Restore from one below, or choose a backup or an Export Everything ZIP from another Mac.
 			</p>
 			<div className="mt-4 flex items-center gap-2">
 				<button type="button" className="btn" disabled={exportMd.isPending} onClick={() => exportMd.mutate()}>
@@ -534,9 +544,28 @@ function DataTools() {
 				<button type="button" className="btn" disabled={backup.isPending} onClick={() => backup.mutate()}>
 					{backup.isPending ? "Backing up…" : "Back Up Now"}
 				</button>
+				<button type="button" className="btn" disabled={restore.isPending} onClick={() => void chooseFile()}>
+					{restore.isPending ? "Restoring…" : "Restore from a File…"}
+				</button>
 			</div>
-			{note && (
-				<p className={`mt-2 select-text break-all font-mono text-[11.5px] ${note.tone === "error" ? "text-danger" : "text-text-2"} ${rise}`}>{note.text}</p>
+			{restore.isPending ? (
+				<p className="mt-2 text-[12px] text-text-2">Restoring. A big library can take a minute.</p>
+			) : (
+				note && <p className={`mt-2 select-text break-all font-mono text-[11.5px] ${note.tone === "error" ? "text-danger" : "text-text-2"} ${rise}`}>{note.text}</p>
+			)}
+			{picked && (
+				<ConfirmDialog
+					title="Replace your library?"
+					body={
+						<>
+							<p className="select-text break-all font-mono text-[12px] text-text">{picked.split("/").pop()}</p>
+							<p className="mt-2">Everything in your library is replaced by this file. Your library as it is now is saved first, so you can go back.</p>
+						</>
+					}
+					confirm="Restore"
+					onConfirm={() => restore.mutate(picked)}
+					onClose={() => setPicked(null)}
+				/>
 			)}
 
 			{(backups.data?.length ?? 0) > 0 && (

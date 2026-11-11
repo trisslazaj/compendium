@@ -47,6 +47,7 @@ try {
 // 2. Core -----------------------------------------------------------------------
 const backups = createBackupService({ db: db!, dataDir, appVersion: version });
 let sendQueue: (s: { source: string; name: string; queued: number; throttled: boolean }) => void = () => {};
+let sendInvalidate: (keys: string[]) => void = () => {};
 const keychainService = channel === "stable" ? IDENTIFIER : `${IDENTIFIER}.${channel}`;
 const core: CoreApi = createCore({
 	db: db!,
@@ -85,10 +86,32 @@ const core: CoreApi = createCore({
 		openExternal(url) {
 			Utils.openExternal(url);
 		},
+		// Electrobun 2.0 has no save dialog, so "Export Everything…" asks for a folder and names the file itself.
+		async pickExportFolder(startingFolder) {
+			const picked = await Utils.openFileDialog({
+				startingFolder,
+				canChooseFiles: false,
+				canChooseDirectory: true,
+				allowsMultipleSelection: false,
+			});
+			return picked.find((p) => p.trim() !== "") ?? null;
+		},
+		async pickRestoreFile(startingFolder) {
+			const picked = await Utils.openFileDialog({
+				startingFolder,
+				canChooseFiles: true,
+				canChooseDirectory: false,
+				allowsMultipleSelection: false,
+				allowedFileTypes: "json,zip",
+			});
+			return picked.find((p) => p.trim() !== "") ?? null;
+		},
 	},
 	app: { name: APP_NAME, version, channel, dataDir, dbPath, snapshot },
 	backups,
 	onQueue: (s) => sendQueue(s),
+	onInvalidate: (keys) => sendInvalidate(keys),
+	refillCoversAtStart: true,
 });
 
 // 3. RPC: every CoreApi method becomes a request the UI can make ------------------
@@ -115,6 +138,7 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 });
 
 sendQueue = (s) => rpc.send.queue(s);
+sendInvalidate = (keys) => rpc.send.invalidate({ keys });
 
 // 4. Menu bar: ⌘K and ⌘1–6 live here, the standard Mac way ------------------------
 const view = (label: string, action: MenuAction, key: string) => ({ label, action, accelerator: key });

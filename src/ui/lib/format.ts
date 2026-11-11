@@ -1,3 +1,4 @@
+import { datePrecision, formatDate, isDate } from "../../shared/dates";
 import type { Kind, Status, Unit } from "../../shared/rpc";
 import { kindLabel } from "./kinds";
 
@@ -65,13 +66,8 @@ export function stars(rating: number | null | undefined): string {
 	return "★".repeat(Math.floor(rating / 2)) + (rating % 2 ? "½" : "");
 }
 
-/** "2005-04-13" → "13 Apr 2005", "2005-04" → "Apr 2005", "2005" → "2005" */
-export function formatDate(d: string | null | undefined): string {
-	if (!d) return "";
-	const [y, m, day] = d.split("-").map(Number);
-	const month = m ? new Date(2000, m - 1, 1).toLocaleString("en", { month: "short" }) : "";
-	return [day, month, y].filter(Boolean).join(" ");
-}
+/** "2005-04-13" → "13 Apr 2005", "2005-04" → "Apr 2005", "2005" → "2005". Lives with the other date rules. */
+export { formatDate } from "../../shared/dates";
 
 export function relativeDay(iso: string): string {
 	const then = new Date(iso);
@@ -96,9 +92,13 @@ export function kindYear(kind: Kind, year: number | null | undefined): string {
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-/** "2026-11-04" or an ISO timestamp → "Nov 4" this year, "Nov 4, 2025" otherwise. */
+/**
+ * "2026-11-04" or an ISO timestamp → "Nov 4" this year, "Nov 4, 2025" otherwise. An entry date
+ * known only by its month or year reads "Nov 2025" or "2025" (JavaScript would read "2025" as 1 Jan).
+ */
 export function shortDate(d: string | null | undefined, now = new Date()): string {
 	if (!d) return "";
+	if (isDate(d) && datePrecision(d) !== "day") return formatDate(d);
 	const date = d.length <= 10 ? new Date(`${d}T12:00:00`) : new Date(d);
 	if (Number.isNaN(date.getTime())) return "";
 	const md = `${MONTHS[date.getMonth()]} ${date.getDate()}`;

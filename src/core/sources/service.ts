@@ -58,6 +58,8 @@ export interface SourceService extends Api {
 	searchForImport(q: string, kinds: Kind[], year?: number | null): Promise<CatalogHit[]>;
 	/** For import commit: fetch details and store the work (no entry). Returns the work id. */
 	upsertWorkFromHit(ref: HitRef): Promise<string>;
+	/** Downloads and stores a work's cover from its URL through the image cache and rate limiters. Never throws. Used after a restore. */
+	storeCover(workId: string, coverUrl: string | null): Promise<void>;
 }
 
 const SEARCH_LIMIT = 8;
@@ -262,6 +264,8 @@ export function createSourceService(deps: SourceServiceDeps): SourceService {
 	// --- the service -----------------------------------------------------------------
 
 	return {
+		storeCover,
+
 		async searchPlan(p) {
 			// Custom kinds drop out here: no source searches them.
 			const scope = p.scope === "all" ? [...BUILTIN_KINDS] : (p.scope ?? []).filter(isBuiltinKind);

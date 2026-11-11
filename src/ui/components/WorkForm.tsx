@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { useNavigate } from "@tanstack/react-router";
+import { isDate } from "../../shared/dates";
 import type { CoverInput, Creator, Kind, Status, Unit, WorkInput, WorkView } from "../../shared/rpc";
 import { api } from "../rpc";
 import { useRefreshLibrary } from "../lib/mutations";
@@ -41,7 +42,7 @@ export function WorkForm({ work, onClose, initialTitle }: { work?: WorkView; onC
 
 	const build = (): WorkInput | string => {
 		if (!title.trim()) return "A title is needed.";
-		if (releaseDate && !/^\d{4}(-\d{2}(-\d{2})?)?$/.test(releaseDate.trim())) return "Release date: use 2005, 2005-04 or 2005-04-13.";
+		if (releaseDate && !isDate(releaseDate.trim())) return "Release date: use 2005, 2005-04 or 2005-04-13.";
 		const total = totalUnits.trim() ? Number(totalUnits) : null;
 		if (total !== null && (!Number.isInteger(total) || total <= 0)) return "Total must be a whole number.";
 		const seasonList = seasons.trim() ? seasons.split(/[\s,]+/).filter(Boolean).map(Number) : null;

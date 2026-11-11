@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import { flushSync } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import type { EntryCard, StatsView } from "../../shared/rpc";
 import { api } from "../rpc";
 import { PageChrome } from "../components/Shell";
@@ -110,8 +111,11 @@ export function StatsPage() {
 					{view.undated > 0 && (
 						<p className="quiet mt-4">
 							{view.undated === 1
-								? "1 finished entry has no finish date (imported), so it isn't in any month."
-								: `${view.undated} finished entries have no finish date (imported), so they aren't in any month.`}
+								? "1 finished entry has no finish date, so it isn't in any month. "
+								: `${view.undated} finished entries have no finish date, so they aren't in any month. `}
+							<Link to="/roughly-when" className="text-accent hover:underline">
+								Roughly when?
+							</Link>
 						</p>
 					)}
 

@@ -3,6 +3,7 @@
 // app: an import's hundreds of "added" rows aren't something you did that day). Home's "Lately" is
 // the diary's first few lines; the Diary page pages through all of it (getDiary).
 import { z } from "zod";
+import { compareDates } from "../shared/dates";
 import type { KindRegistry } from "../shared/kinds";
 import type { DiaryDay, DiaryLine, DiaryPage, HomeView, Kind, KindInfo, Progress, Status } from "../shared/rpc";
 import { getKinds } from "./customKinds";
@@ -21,15 +22,11 @@ export function getHome(db: Db, clock: Clock = systemClock): HomeView {
 	const cards = (status: Status, sort: "updated" | "added") => listLibrary(db, { status, sort }).cards;
 
 	// Recently finished: by finish date, newest first; undated (imported) ones after, by last update.
-	const finishedOn = new Map(
-		(db.query("SELECT id, finished_on FROM entries WHERE status = 'completed'").all() as { id: string; finished_on: string | null }[]).map((r) => [
-			r.id,
-			r.finished_on ?? "",
-		]),
-	);
+	// A finish known only by its month or year sorts as that period's first day (compareDates), so
+	// "2019" comes after everything dated within 2019.
 	const finished = cards("completed", "updated")
-		.map((c, i) => ({ c, i, d: finishedOn.get(c.entryId) ?? "" }))
-		.sort((a, b) => b.d.localeCompare(a.d) || a.i - b.i)
+		.map((c, i) => ({ c, i, d: c.finishedOn }))
+		.sort((a, b) => (a.d && b.d ? compareDates(b.d, a.d) : Number(a.d === null) - Number(b.d === null)) || a.i - b.i)
 		.map((x) => x.c);
 
 	return {
@@ -181,6 +178,10 @@ function linePhrases(events: EventRow[], kinds: KindRegistry): string[] {
 				break;
 			case "reread":
 				p = kind.rereadPhrase;
+				break;
+			case "dates":
+				// No words on purpose: giving old entries a rough finish date ("Roughly when?") isn't
+				// something you did today, and two hundred of them would bury the real lines.
 				break;
 		}
 		if (p && !out.includes(p)) out.push(p);

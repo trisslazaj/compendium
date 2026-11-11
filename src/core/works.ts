@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isDate } from "../shared/dates";
 import type { KindRegistry } from "../shared/kinds";
 import type { Creator, Kind, WorkDetails, WorkInput, WorkView } from "../shared/rpc";
 import { assertKnownKind, getKinds } from "./customKinds";
@@ -9,9 +10,8 @@ import { KindId, Unit } from "./kinds";
 
 // --- validation --------------------------------------------------------------------
 
-const ReleaseDate = z
-	.string()
-	.regex(/^\d{4}(-\d{2}(-\d{2})?)?$/, "Release date must look like 2005, 2005-04 or 2005-04-13");
+/** A year, a month or a day, like entry dates (src/shared/dates.ts), but it may be in the future. */
+const ReleaseDate = z.string().refine(isDate, { message: "Release date must look like 2005, 2005-04 or 2005-04-13" });
 const ReleaseStatus = z.enum(["releasing", "finished", "hiatus", "cancelled", "upcoming"]);
 const CreatorZ = z.object({ name: z.string().trim().min(1).max(200), role: z.string().trim().min(1).max(40) });
 

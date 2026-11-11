@@ -14,7 +14,7 @@ import { kindYear, longToday } from "../lib/format";
 import { isSquare, kindLabel } from "../lib/kinds";
 import { showLibraryTab } from "./Library";
 import { StarText, Stars } from "../components/Stars";
-import { WelcomePresets } from "../components/Welcome";
+import { WelcomePresets, WelcomeRestore } from "../components/Welcome";
 
 type Item = EntryCard & { key: string };
 
@@ -65,6 +65,7 @@ export function HomePage() {
 							<Link to="/import" className="btn">
 								Import
 							</Link>
+							<WelcomeRestore />
 						</div>
 						<WelcomePresets />
 					</div>

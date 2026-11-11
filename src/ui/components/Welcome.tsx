@@ -3,8 +3,29 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { Preset } from "../../shared/rpc";
 import { api } from "../rpc";
+import { useRestore } from "../lib/restore";
 import { useSaveSetting } from "../routes/settings/parts";
+import { useUiActions } from "../state";
 import { Stars } from "./Stars";
+
+/**
+ * "Restore from a File…" in Home's welcome, for a new Mac: a JSON backup or an Export Everything
+ * ZIP. No "are you sure?": the welcome only shows for an empty library, and the core keeps a copy anyway.
+ * Once it lands the library isn't empty, so the welcome gives way to Home and the result shows in the status bar.
+ */
+export function WelcomeRestore() {
+	const { notify } = useUiActions();
+	const restore = useRestore((text, ok) => notify(text, { tone: ok ? "info" : "error", ms: 8000 }));
+	const choose = async () => {
+		const { path } = await api.pickRestoreFile({});
+		if (path) restore.mutate(path);
+	};
+	return (
+		<button type="button" className="btn" disabled={restore.isPending} onClick={() => void choose()}>
+			{restore.isPending ? "Restoring…" : "Restore from a File…"}
+		</button>
+	);
+}
 
 /**
  * The preset choice in Home's welcome, next to Search or Add and Import. The core decides when to

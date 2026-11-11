@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import { unzipSync } from "fflate";
+import { datePrecision, isDate } from "../../shared/dates";
 import { parseCsvObjects } from "./csv";
 import type { ImportDraft } from "./match";
 
@@ -103,7 +104,8 @@ interface Film {
 	order: number;
 }
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
+/** Diary dates are whole days ("2024-01-03"); one that doesn't exist (2023-02-30) is left out. */
+const isDiaryDate = (s: string) => isDate(s) && datePrecision(s) === "day";
 
 /** Merges the files into one draft per film. Diary rows join to films on Name + Year. */
 export function letterboxdDrafts(files: LetterboxdFiles): ImportDraft[] {
@@ -135,7 +137,7 @@ export function letterboxdDrafts(files: LetterboxdFiles): ImportDraft[] {
 		if (!f) continue;
 		f.watched = true;
 		const date = (r["Watched Date"] || r.Date || "").trim();
-		if (DATE.test(date)) f.dates.add(date);
+		if (isDiaryDate(date)) f.dates.add(date);
 		const rating = num(r.Rating);
 		if (rating !== null && (!f.diaryRating || date >= f.diaryRating.date)) f.diaryRating = { date, rating };
 	}

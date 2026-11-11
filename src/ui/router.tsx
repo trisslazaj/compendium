@@ -7,6 +7,7 @@ import { DiaryPage } from "./routes/Diary";
 import { HomePage } from "./routes/Home";
 import { ImportPage } from "./routes/Import";
 import { ReviewPage } from "./routes/Review";
+import { RoughlyWhenPage } from "./routes/RoughlyWhen";
 import { LibraryPage } from "./routes/Library";
 import { SettingsPage } from "./routes/Settings";
 import { StatsPage } from "./routes/Stats";
@@ -30,6 +31,9 @@ const routeTree = rootRoute.addChildren([
 	route("/settings", SettingsPage),
 	// The full diary, reached from Home's "Lately" (not a sidebar view, so no ⌘ number).
 	route("/diary", DiaryPage),
+	// "Roughly when?": rough finish dates for undated entries, reached from Stats and from Import after
+	// a commit (not a sidebar view, so no ⌘ number).
+	route("/roughly-when", RoughlyWhenPage),
 	// Detail pages load their data before they render, so the view transition captures the finished
 	// page and the cover can morph into place (not a "Loading…" frame).
 	createRoute({

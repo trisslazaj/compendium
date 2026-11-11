@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { CoverInput } from "../shared/rpc";
 import type { Db } from "./db/database";
@@ -142,6 +142,16 @@ async function readInput(input: CoverInput, fetchFn?: FetchFn): Promise<{ bytes:
 	return { bytes: new Uint8Array(await Bun.file(input.path).arrayBuffer()), url: null };
 }
 
+/** Writes a JPEG thumbnail (quality 70) that fits 300×450, or 300×300 for albums. Small covers are never upscaled. */
+async function writeThumbnail(fullPath: string, thumbPath: string, kind: string): Promise<void> {
+	const size = await imageSize(fullPath);
+	const box = kind === "album" ? { w: 300, h: 300 } : { w: 300, h: 450 };
+	const fit = fitWithin(size.width, size.height, box.w, box.h);
+	await sips(["-s", "format", "jpeg", "-s", "formatOptions", "70", "-z", String(fit.height), String(fit.width), fullPath, "--out", thumbPath]);
+	const thumbBytes = new Uint8Array(await Bun.file(thumbPath).arrayBuffer());
+	if (sniffImage(thumbBytes)?.ext !== "jpg") throw new CoverError("The thumbnail didn't come out as JPEG.");
+}
+
 /** Stores a cover for a work: full image, JPEG thumbnail and (for manual works) its colour. */
 export async function setCover(ctx: CoverCtx, workId: string, input: CoverInput): Promise<void> {
 	const work = getWorkRow(ctx.db, workId);
@@ -162,12 +172,7 @@ export async function setCover(ctx: CoverCtx, workId: string, input: CoverInput)
 	const tmpBmp = join(tmpDir, `${stamp}.bmp`);
 	try {
 		await Bun.write(tmpFull, bytes);
-		const size = await imageSize(tmpFull);
-		const box = work.kind === "album" ? { w: 300, h: 300 } : { w: 300, h: 450 };
-		const fit = fitWithin(size.width, size.height, box.w, box.h);
-		await sips(["-s", "format", "jpeg", "-s", "formatOptions", "70", "-z", String(fit.height), String(fit.width), tmpFull, "--out", tmpThumb]);
-		const thumbBytes = new Uint8Array(await Bun.file(tmpThumb).arrayBuffer());
-		if (sniffImage(thumbBytes)?.ext !== "jpg") throw new CoverError("The thumbnail didn't come out as JPEG.");
+		await writeThumbnail(tmpFull, tmpThumb, work.kind);
 
 		let color = work.cover_color;
 		if (work.source === "manual" || !color) {
@@ -197,4 +202,105 @@ export function removeCover(ctx: CoverCtx, workId: string): void {
 	}
 	rmSync(join(ctx.dataDir, "covers", "thumb", `${workId}.jpg`), { force: true });
 	ctx.db.query("UPDATE works SET cover_file = NULL, updated_at = ? WHERE id = ?").run(nowIso(ctx.clock), workId);
+}
+
+// --- after a restore (src/core/backup.ts) ------------------------------------------------
+
+/** A plain file name like "<work id>.jpg": safe to join onto covers/full or covers/thumb. */
+export const isCoverFileName = (name: unknown): name is string => typeof name === "string" && /^[A-Za-z0-9_-]{1,64}\.[A-Za-z0-9]{1,5}$/.test(name);
+
+/**
+ * Makes the thumbnail of every work whose full-size cover is on disk but whose thumbnail isn't.
+ * Written in tmp/ and moved into place, like setCover. Returns how many it made.
+ */
+export async function makeMissingThumbnails(ctx: Pick<CoverCtx, "db" | "dataDir">): Promise<number> {
+	const rows = ctx.db.query("SELECT id, kind, cover_file FROM works WHERE cover_file IS NOT NULL ORDER BY rowid").all() as { id: string; kind: string; cover_file: string }[];
+	const tmpDir = join(ctx.dataDir, "tmp");
+	let made = 0;
+	for (const r of rows) {
+		const thumbName = `${r.id}.jpg`;
+		if (!isCoverFileName(r.cover_file) || !isCoverFileName(thumbName)) continue;
+		const full = join(ctx.dataDir, "covers", "full", r.cover_file);
+		const thumb = join(ctx.dataDir, "covers", "thumb", thumbName);
+		if (!existsSync(full) || existsSync(thumb)) continue;
+		const tmp = join(tmpDir, `${ulid()}-thumb.jpg`);
+		try {
+			mkdirSync(tmpDir, { recursive: true });
+			mkdirSync(join(ctx.dataDir, "covers", "thumb"), { recursive: true });
+			await writeThumbnail(full, tmp, r.kind);
+			renameSync(tmp, thumb);
+			made++;
+		} catch {
+			// An image sips can't read keeps no thumbnail; the library shows placeholder art for it.
+		} finally {
+			rmSync(tmp, { force: true });
+		}
+	}
+	return made;
+}
+
+/** How many covers download at once after a restore. Few, so a search you run meanwhile never waits behind hundreds. */
+const REFILL_WORKERS = 3;
+
+export interface CoverRefill {
+	/** Starts a pass (or queues one after the pass that's running). Returns how many covers are missing now. */
+	start(): number;
+}
+
+/**
+ * Brings back covers a restore couldn't: every work whose cover file isn't on disk downloads it
+ * again from cover_url, in the background. `store` is the source service's storeCover, so each
+ * download goes through the host allowlist, the image cache and the per-host rate limiters like
+ * any other. Hand-made works are skipped: their covers can't be downloaded, so a restore copies
+ * them back instead. A download that fails leaves the work as it was, to be tried at the next start.
+ */
+export function createCoverRefill(deps: {
+	db: Db;
+	dataDir: string;
+	store: (workId: string, coverUrl: string) => Promise<void>;
+	/** Called every few seconds while covers land, and once at the end, so the window can refresh. */
+	onChange?: () => void;
+}): CoverRefill {
+	let running: Promise<void> | null = null;
+	let again = false;
+
+	function missing() {
+		const rows = deps.db
+			.query("SELECT id, cover_file, cover_url FROM works WHERE cover_file IS NOT NULL AND cover_url LIKE 'https://%' AND source <> 'manual' ORDER BY rowid")
+			.all() as { id: string; cover_file: string; cover_url: string }[];
+		return rows.filter((r) => isCoverFileName(r.cover_file) && !existsSync(join(deps.dataDir, "covers", "full", r.cover_file)));
+	}
+
+	async function drain() {
+		do {
+			again = false;
+			const queue = missing();
+			let told = Date.now();
+			const worker = async () => {
+				for (let w = queue.shift(); w; w = queue.shift()) {
+					try {
+						await deps.store(w.id, w.cover_url);
+					} catch {
+						// storeCover never throws; this keeps one bad cover from stopping the rest
+					}
+					if (Date.now() - told > 2000) {
+						told = Date.now();
+						deps.onChange?.();
+					}
+				}
+			};
+			await Promise.all(Array.from({ length: REFILL_WORKERS }, worker));
+		} while (again);
+		deps.onChange?.();
+	}
+
+	return {
+		start() {
+			const count = missing().length;
+			if (count === 0) return 0;
+			if (running) again = true;
+			else running = drain().finally(() => (running = null));
+			return count;
+		},
+	};
 }

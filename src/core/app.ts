@@ -1,6 +1,7 @@
+import { existsSync } from "node:fs";
 import { z, ZodError } from "zod";
 import type { AppInfo, CoreApi, SourceStatus } from "../shared/rpc";
-import { CoverError, removeCover, setCover } from "./covers";
+import { CoverError, createCoverRefill, removeCover, setCover } from "./covers";
 import { getKinds, libraryKindCounts, readCustomKinds, saveCustomKinds } from "./customKinds";
 import { inspectSqlite, transaction, type Db } from "./db/database";
 import { currentSchemaVersion } from "./db/migrate";
@@ -15,13 +16,14 @@ import { applyPreset, offerPreset, PRESETS } from "./presets";
 import { keyNeeds } from "./keyNeeds";
 import { SOURCES } from "./sources/catalog";
 import { getWorkRow, insertManualWork, toWorkView, updateWorkFields } from "./works";
-import { createBackupService, type BackupService } from "./backup";
+import { backupFolder, createBackupService, type BackupService } from "./backup";
 import { getDiary, getHome } from "./home";
 import { createImportService } from "./import/service";
 import { createSourceService, type SourceServiceDeps } from "./sources/service";
 import { getStats } from "./stats";
 import * as relations from "./relations";
 import type { ImportOrigin } from "../shared/rpc";
+import { listRoughlyWhen, setRoughDate } from "./roughlyWhen";
 
 /** OS actions the core asks the shell for, so the core stays independent of Electrobun. */
 export interface Shell {
@@ -31,6 +33,13 @@ export interface Shell {
 	pickImportFile(origin: ImportOrigin): Promise<string | null>;
 	reveal(path: string): void;
 	openExternal(url: string): void;
+
+	// Export everything and restore from a file. Optional, so test shells needn't stub them;
+	// without one, the picker answers "nothing chosen".
+	/** A folder to write the export ZIP into, starting in `startingFolder`. */
+	pickExportFolder?(startingFolder: string): Promise<string | null>;
+	/** A .json backup or an export .zip, starting in `startingFolder`. */
+	pickRestoreFile?(startingFolder: string): Promise<string | null>;
 }
 
 export interface CoreDeps {
@@ -45,6 +54,10 @@ export interface CoreDeps {
 	onQueue?: SourceServiceDeps["onQueue"];
 	/** The main process passes its own, so it can also run the daily and on-quit backups. */
 	backups?: BackupService;
+	/** Tells the window to refetch these query keys (covers that landed in the background). */
+	onInvalidate?: (keys: string[]) => void;
+	/** The app passes true: covers a restore left to download, and hadn't finished before you quit, download again at launch. */
+	refillCoversAtStart?: boolean;
 }
 
 /** Turns expected failures into readable messages for the UI; anything else is a real bug and is rethrown. */
@@ -66,6 +79,20 @@ export function createCore(deps: CoreDeps): CoreApi {
 	const backups = deps.backups ?? createBackupService({ db, dataDir: deps.app.dataDir, appVersion: deps.app.version, clock: deps.clock });
 	// The spec backs up after every import commit, so a bad import can always be undone.
 	const imports = createImportService({ db, sources, clock: deps.clock, afterCommit: async () => void (await backups.backupNow({})) });
+	// Covers a JSON restore couldn't bring download in the background, through the source service's
+	// image cache and rate limiters; each batch that lands refreshes the views that show covers.
+	const coverRefill = createCoverRefill({
+		db,
+		dataDir: deps.app.dataDir,
+		store: (workId, url) => sources.storeCover(workId, url),
+		onChange: () => deps.onInvalidate?.(["library", "tiers", "work", "palette", "roughlyWhen"]),
+	});
+	if (deps.refillCoversAtStart) coverRefill.start();
+	// The pickers start in the backup folder when it exists (a chosen folder on an unplugged drive may not).
+	const backupStart = () => {
+		const dir = backupFolder(db, deps.app.dataDir);
+		return existsSync(dir) ? dir : deps.app.dataDir;
+	};
 
 	return {
 		async getAppInfo(): Promise<AppInfo> {
@@ -326,7 +353,21 @@ export function createCore(deps: CoreDeps): CoreApi {
 		exportCompendium: (p) => backups.exportCompendium(p),
 		backupNow: (p) => backups.backupNow(p),
 		listBackups: (p) => backups.listBackups(p),
-		restoreBackup: (p) => backups.restoreBackup(p),
+		// --- export everything and restore from a file (src/core/backup.ts) ---------------
+		// The pickers only choose; the export and the restore run in their own calls, so the window
+		// can show it's busy while they work.
+
+		pickExportFolder: async () => ({ path: (await shell.pickExportFolder?.(backupStart())) ?? null }),
+		exportEverything: (p) => backups.exportEverything(p),
+		pickRestoreFile: async () => ({ path: (await shell.pickRestoreFile?.(backupStart())) ?? null }),
+
+		async restoreBackup(p) {
+			const r = await backups.restoreBackup(p);
+			if (!r.ok) return r;
+			// After a JSON backup, every cover that isn't on disk downloads again (none, after a ZIP).
+			const coversDownloading = coverRefill.start();
+			return coversDownloading ? { ok: true, coversDownloading } : { ok: true };
+		},
 
 		getStats: async (p) => getStats(db, p),
 
@@ -339,6 +380,18 @@ export function createCore(deps: CoreDeps): CoreApi {
 				const { entryId, beforeId } = z.object({ entryId: z.string(), beforeId: z.string().nullable() }).parse(p);
 				moveInTier(db, entryId, beforeId);
 				return { ok: true };
+			} catch (e) {
+				return { ok: false, error: userError(e) };
+			}
+		},
+
+		// --- "Roughly when?": rough finish dates (src/core/roughlyWhen.ts) ---------------------
+
+		listRoughlyWhen: async () => ({ items: listRoughlyWhen(db) }),
+
+		async setRoughDate(p) {
+			try {
+				return { ok: true, finishedOn: setRoughDate(ctx, p) };
 			} catch (e) {
 				return { ok: false, error: userError(e) };
 			}

@@ -47,6 +47,13 @@ const core: CoreApi = createCore({
 		openExternal(url) {
 			console.log(`[preview] would open ${url}`);
 		},
+		// "Export Everything…" writes into a throwaway folder; there's no file to restore from.
+		async pickExportFolder() {
+			return mkdtempSync(join(tmpdir(), "compendium-preview-export-"));
+		},
+		async pickRestoreFile() {
+			return null;
+		},
 	},
 	app: {
 		name: "Compendium",

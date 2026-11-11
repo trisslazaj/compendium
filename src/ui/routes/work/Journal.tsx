@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type Ref } from "react";
+import { formatDate, localDate, parseDateInput } from "../../../shared/dates";
 
 // The journal fields under the entry row ("What did it change?", Notes) and the small date inputs
 // in its meta line.
@@ -64,36 +65,48 @@ export function JournalField({
 	);
 }
 
-/** Plain text, not <input type="date">: WebKit draws today's date inside an empty date field, which looks set. */
+/**
+ * A start or finish date: a day, a month or just a year, typed however comes naturally ("2019",
+ * "3/2019", "Mar 2019", "2019-03-04"; parseDateInput in src/shared/dates.ts). It shows the date
+ * the way the page writes dates ("4 Mar 2019", "Mar 2019", "2019") and saves when you leave it.
+ * Plain text, not <input type="date">: WebKit draws today's date inside an empty date field, which looks set.
+ */
 export function DateInput({ value, onChange }: { value: string | null; onChange: (v: string | null) => void }) {
-	const [draft, setDraft] = useState(value ?? "");
-	const [bad, setBad] = useState(false);
-	useEffect(() => setDraft(value ?? ""), [value]);
+	const shown = formatDate(value);
+	const [draft, setDraft] = useState(shown);
+	const [error, setError] = useState<string | null>(null);
+	useEffect(() => setDraft(formatDate(value)), [value]);
 	const commit = () => {
 		const v = draft.trim();
-		if (v === (value ?? "")) return setBad(false);
+		if (v === shown) return setError(null);
 		if (v === "") return onChange(null);
-		const ok = /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(new Date(`${v}T12:00:00`).getTime());
-		setBad(!ok);
-		if (ok) onChange(v);
+		const r = parseDateInput(v, localDate());
+		setError(r.ok ? null : r.error);
+		if (!r.ok) return;
+		setDraft(formatDate(r.value));
+		if (r.value !== value) onChange(r.value);
 	};
 	return (
 		<input
 			value={draft}
 			placeholder="—"
-			size={10}
+			size={11}
 			onChange={(e) => setDraft(e.target.value)}
 			onBlur={commit}
 			onKeyDown={(e) => {
 				if (e.key === "Enter" || e.key === "Escape") {
-					if (e.key === "Escape") setDraft(value ?? "");
+					if (e.key === "Escape") {
+						setDraft(shown);
+						setError(null);
+					}
 					e.preventDefault();
 					e.stopPropagation();
 					e.currentTarget.blur();
 				}
 			}}
-			title={bad ? "Use YYYY-MM-DD, like 2026-11-06" : "YYYY-MM-DD"}
-			className={`w-[78px] rounded bg-transparent px-1 py-px text-[12px] tabular-nums outline-none placeholder:text-text-3 hover:bg-fill focus:bg-fill-2 ${bad ? "text-danger" : "text-text-2"}`}
+			title={error ?? "A year, a month or a day: 2019, Mar 2019, 4 Mar 2019"}
+			style={{ fieldSizing: "content" }}
+			className={`min-w-[78px] rounded bg-transparent px-1 py-px text-[12px] tabular-nums outline-none placeholder:text-text-3 hover:bg-fill focus:bg-fill-2 ${error ? "text-danger" : "text-text-2"}`}
 		/>
 	);
 }

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { dateProblem } from "../shared/dates";
 import type { EntryPatch, EntryView, HistoryEvent, Progress } from "../shared/rpc";
 import { getKinds } from "./customKinds";
 import { transaction, type Db } from "./db/database";
@@ -34,6 +35,7 @@ export interface EntryRow {
 	why: string | null;
 	note: string | null;
 	owned: number;
+	/** A day, a month or just a year: "2019-03-04", "2019-03", "2019" (src/shared/dates.ts). */
 	started_on: string | null;
 	finished_on: string | null;
 	origin: EntryOrigin;
@@ -150,7 +152,8 @@ function writeEvent(db: Db, entryId: string, type: EventType, from: unknown, to:
 
 // --- validation ----------------------------------------------------------------------
 
-const DateZ = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Dates look like 2026-11-06");
+/** A day, a month or a year (src/shared/dates.ts). checkDate looks at it properly on write: its shape, the calendar and the clock. */
+const DateZ = z.string().max(20);
 const ProgressZ = z
 	.object({
 		season: z.number().int().positive().nullable().optional(),
@@ -178,6 +181,13 @@ export const EntryPatchZ = z
 	.strict();
 
 const blankToNull = (s: string | null | undefined) => (s === undefined ? undefined : s === null || s.trim() === "" ? null : s.trim());
+
+/** Throws when a start or finish date is malformed, doesn't exist or is after today. Null and undefined pass. */
+function checkDate(value: string | null | undefined, today: string) {
+	if (value === null || value === undefined) return;
+	const problem = dateProblem(value, today);
+	if (problem) throw new EntryError(problem);
+}
 
 /** A new or changed rating is provisional by default while the entry is unfinished (but never during a reread). */
 const defaultProvisional = (status: Status, timesCompleted: number) => UNFINISHED.has(status) && timesCompleted === 0;
@@ -211,6 +221,8 @@ export function insertEntry(ctx: Ctx, workId: string, init: EntryInit): string {
 	const p = init.progress ? ProgressZ.parse(init.progress) : {};
 	const now = nowIso(clock);
 	const today = todayLocal(clock);
+	checkDate(init.startedOn, today);
+	checkDate(init.finishedOn, today);
 	const timesCompleted = init.timesCompleted ?? (status === "completed" ? 1 : 0);
 	const startedOn = init.startedOn ?? (origin === "app" && status === "in_progress" ? today : null);
 	const finishedOn = init.finishedOn ?? (origin === "app" && status === "completed" ? today : null);
@@ -344,6 +356,9 @@ function applyPatch(ctx: Ctx, entryId: string, patch: z.infer<typeof EntryPatchZ
 	text("why", patch.why);
 	text("note", patch.note);
 
+	// Only a date that changes is checked, so an old stored one never blocks an unrelated edit.
+	if (patch.startedOn !== undefined && patch.startedOn !== row.started_on) checkDate(patch.startedOn, today);
+	if (patch.finishedOn !== undefined && patch.finishedOn !== row.finished_on) checkDate(patch.finishedOn, today);
 	if (patch.startedOn !== undefined) next.started_on = patch.startedOn;
 	if (patch.finishedOn !== undefined) next.finished_on = patch.finishedOn;
 	if (next.started_on !== row.started_on || next.finished_on !== row.finished_on) {

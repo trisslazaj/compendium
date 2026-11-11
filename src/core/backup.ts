@@ -1,16 +1,21 @@
-// COMPENDIUM.md export, JSON backups (daily, on quit, after imports, on demand) and restore.
-// See docs/SPEC.md, "Export and backup". Backups are JSON because syncing a live SQLite file can
-// corrupt it; the database itself never leaves the data folder.
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+// COMPENDIUM.md export, JSON backups (daily, on quit, after imports, on demand), the "Export
+// everything" ZIP, and restoring from either. See docs/SPEC.md, "Export and backup". Backups are
+// JSON because syncing a live SQLite file can corrupt it; the database itself never leaves the data folder.
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
+import { strFromU8, strToU8 } from "fflate";
+import { isDate } from "../shared/dates";
 import type { BackupInfo, CoreApi } from "../shared/rpc";
+import { isCoverFileName, makeMissingThumbnails, sniffImage } from "./covers";
 import { adoptLibraryKinds } from "./customKinds";
 import { transaction, type Db } from "./db/database";
 import { currentSchemaVersion } from "./db/migrate";
 import { nowIso, stampLocal, todayLocal, type Clock } from "./db/time";
+import { ulid } from "./db/ulid";
 import { writeCompendiumExport } from "./export/compendium";
 import { CustomKindsZ } from "./kinds";
 import { getSetting } from "./settings";
+import { isSafeEntryName, openZip, ZipError, ZipWriter } from "./zip";
 
 export interface BackupServiceDeps {
 	db: Db;
@@ -19,7 +24,7 @@ export interface BackupServiceDeps {
 	clock?: Clock;
 }
 
-export interface BackupService extends Pick<CoreApi, "exportCompendium" | "backupNow" | "listBackups" | "restoreBackup"> {
+export interface BackupService extends Pick<CoreApi, "exportCompendium" | "backupNow" | "listBackups" | "restoreBackup" | "exportEverything"> {
 	/** Writes today's backup if none exists yet (first launch of the day). Never throws. */
 	maybeDailyBackup(): Promise<void>;
 	/** Called from the before-quit hook. Never throws. */
@@ -28,6 +33,7 @@ export interface BackupService extends Pick<CoreApi, "exportCompendium" | "backu
 
 export const FORMAT_VERSION = 1;
 const KEEP_DAYS = 30;
+const MAX_BACKUP_BYTES = 500 * 1024 * 1024;
 
 /** Every table a backup holds, parents before children (insert order; delete runs in reverse). */
 export const BACKUP_TABLES = ["works", "work_ids", "entries", "events", "series", "series_members", "work_links", "link_suggestions", "settings"] as const;
@@ -175,6 +181,18 @@ export function validateBackup(data: unknown, schemaVersion: number): BackupFile
 		} catch {}
 		if (!ok) throw new BackupError("The backup's custom kinds are broken.");
 	}
+	// A work's id and cover file name become file names in covers/, so they must be plain names.
+	for (const w of d.works as Row[]) {
+		if (typeof w.id !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(w.id) || (w.cover_file != null && !isCoverFileName(w.cover_file))) {
+			throw new BackupError("The backup has a work with a broken id or cover file name.");
+		}
+	}
+	// Entry dates are a year, a month or a day: "2019", "2019-03" or "2019-03-04".
+	for (const e of d.entries as Row[]) {
+		for (const v of [e.started_on, e.finished_on]) {
+			if (v != null && !isDate(v)) throw new BackupError(`The backup has an entry with a date that isn't one ("${v}").`);
+		}
+	}
 	return d as BackupFile;
 }
 
@@ -188,12 +206,19 @@ export function restoreRows(db: Db, backup: BackupFile): void {
 		const keep = (db.query("SELECT key, value FROM settings").all() as { key: string; value: string }[]).filter(
 			(s) => s.key === "backup_dir" || PRIVATE_SETTING.test(s.key),
 		);
+		// The spec restores into a fresh database, so imports waiting for review in the library being
+		// replaced go too (the copy set aside keeps them). Caches stay: they aren't anyone's library.
+		db.exec("DELETE FROM import_items");
+		db.exec("DELETE FROM import_sessions");
 		for (const t of [...BACKUP_TABLES].reverse()) db.exec(`DELETE FROM ${t}`);
 		for (const t of BACKUP_TABLES) {
 			// Only columns this schema has; names come from the schema, never from the file.
 			const columns = new Set((db.query(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((c) => c.name));
 			const statements = new Map<string, ReturnType<Db["query"]>>();
 			for (const row of backup[t]) {
+				// The backup folder is this Mac's choice, never the file's: another Mac's (or the dev
+				// build's) would point two libraries at one folder, pruning each other's backups.
+				if (t === "settings" && row.key === "backup_dir") continue;
 				const cols = Object.keys(row).filter((c) => columns.has(c));
 				if (!cols.length) continue;
 				const sql = `INSERT INTO ${t} (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`;
@@ -228,11 +253,152 @@ function restoreManualCovers(backupPath: string, dataDir: string) {
 	}
 }
 
+/**
+ * Keeps the database as it is now beside the live one, as compendium.db.bak-<timestamp> (the spec's
+ * "moves the current DB aside"). It's a copy made with VACUUM INTO rather than a move: the open
+ * database stays in use, and the restore replaces its rows in one transaction, which is what makes
+ * a failed restore change nothing. Never pruned: it may be the only copy of a library you replaced.
+ */
+export function setAsideDatabase(deps: BackupServiceDeps): string {
+	const stamp = stampLocal(deps.clock);
+	let path = join(deps.dataDir, `compendium.db.bak-${stamp}`);
+	for (let i = 2; existsSync(path); i++) path = join(deps.dataDir, `compendium.db.bak-${stamp}-${i}`);
+	mkdirSync(deps.dataDir, { recursive: true });
+	deps.db.query("VACUUM INTO ?").run(path);
+	return path;
+}
+
+function readJsonBackup(path: string, schemaVersion: number): BackupFile {
+	if (statSync(path).size > MAX_BACKUP_BYTES) throw new BackupError("That file is too big to be a backup.");
+	return validateBackup(JSON.parse(readFileSync(path, "utf8")), schemaVersion);
+}
+
+// --- export everything -----------------------------------------------------------------------
+// One ZIP for moving to another Mac (spec: "Moving to a new Mac"):
+//   compendium-backup.json        the full JSON backup, the same file a daily backup is
+//   covers/full/<work id>.<ext>   every cover the library uses, as downloaded
+//   covers/thumb/<work id>.jpg    and its thumbnail, so a restore works offline straight away
+// Never secrets (snapshot leaves them out), the API cache or the search image cache.
+
+export const BACKUP_IN_ZIP = "compendium-backup.json";
+const MAX_COVER_BYTES = 50 * 1024 * 1024;
+const COVER_IN_ZIP = /^covers\/(full|thumb)\/([^/]+)$/;
+
+/**
+ * Writes compendium-export-YYYY-MM-DD.zip into the folder (…-2, …-3 when the name is taken) and
+ * returns its path. Covers are read one at a time, so memory stays flat however many there are.
+ */
+export async function writeExport(deps: BackupServiceDeps, folder: string): Promise<{ path: string; covers: number; missing: number }> {
+	const day = todayLocal(deps.clock);
+	let path = join(folder, `compendium-export-${day}.zip`);
+	for (let i = 2; existsSync(path); i++) path = join(folder, `compendium-export-${day}-${i}.zip`);
+	// Written under a temporary name and renamed when complete, so a half-written export never looks finished.
+	const tmp = `${path}.tmp`;
+	const fd = openSync(tmp, "w");
+	let open = true;
+	try {
+		const zip = new ZipWriter(fd);
+		zip.add(BACKUP_IN_ZIP, strToU8(JSON.stringify(snapshot(deps.db, deps.appVersion, deps.clock), null, 1)), true);
+		let covers = 0;
+		let missing = 0;
+		const rows = deps.db.query("SELECT id, cover_file FROM works WHERE cover_file IS NOT NULL ORDER BY rowid").all() as { id: string; cover_file: string }[];
+		for (const r of rows) {
+			const thumbName = `${r.id}.jpg`;
+			const full = join(deps.dataDir, "covers", "full", r.cover_file);
+			if (!isCoverFileName(r.cover_file) || !isCoverFileName(thumbName) || !existsSync(full)) {
+				missing++;
+				continue;
+			}
+			zip.add(`covers/full/${r.cover_file}`, await Bun.file(full).bytes(), false);
+			covers++;
+			const thumb = join(deps.dataDir, "covers", "thumb", thumbName);
+			if (existsSync(thumb)) zip.add(`covers/thumb/${thumbName}`, await Bun.file(thumb).bytes(), false);
+		}
+		zip.end();
+		closeSync(fd);
+		open = false;
+		renameSync(tmp, path);
+		return { path, covers, missing };
+	} catch (e) {
+		if (open) closeSync(fd);
+		rmSync(tmp, { force: true });
+		throw e;
+	}
+}
+
+/**
+ * Reads an export ZIP without touching the library: refuses the whole file if any name in it could
+ * point outside it, reads and checks the backup, then unpacks the covers that backup's works use
+ * into a staging folder in the data folder (tmp/restore-…), ready to be moved into place.
+ */
+async function readExport(path: string, dataDir: string, schemaVersion: number): Promise<{ backup: BackupFile; staging: string }> {
+	const zip = openZip(path);
+	// A restore cut short (the app quit halfway) leaves its staging folder behind; only one runs at a time.
+	const tmpDir = join(dataDir, "tmp");
+	if (existsSync(tmpDir)) for (const f of readdirSync(tmpDir)) if (f.startsWith("restore-")) rmSync(join(tmpDir, f), { recursive: true, force: true });
+	const staging = join(tmpDir, `restore-${ulid()}`);
+	try {
+		const unsafe = zip.entries.find((e) => !isSafeEntryName(e.name));
+		if (unsafe) throw new BackupError(`That ZIP has a file named “${unsafe.name}” that points outside it, so it was refused.`);
+		const json = zip.entries.find((e) => e.name === BACKUP_IN_ZIP);
+		if (!json) throw new BackupError("That ZIP has no Compendium backup in it.");
+		const backup = validateBackup(JSON.parse(strFromU8(zip.read(json, MAX_BACKUP_BYTES))), schemaVersion);
+
+		// Only covers this backup's works use, by names validateBackup has already checked.
+		const wanted = { full: new Set<string>(), thumb: new Set<string>() };
+		for (const w of backup.works) {
+			if (typeof w.cover_file !== "string") continue;
+			wanted.full.add(w.cover_file);
+			wanted.thumb.add(`${w.id}.jpg`);
+		}
+		for (const e of zip.entries) {
+			const m = COVER_IN_ZIP.exec(e.name);
+			const sub = m?.[1] as "full" | "thumb" | undefined;
+			if (!m || !sub || !wanted[sub].has(m[2]!)) continue;
+			const bytes = zip.read(e, MAX_COVER_BYTES);
+			if (!sniffImage(bytes)) continue; // not an image after all: that work downloads its cover again
+			mkdirSync(join(staging, sub), { recursive: true });
+			await Bun.write(join(staging, sub, m[2]!), bytes);
+		}
+		return { backup, staging };
+	} catch (e) {
+		rmSync(staging, { recursive: true, force: true });
+		throw e;
+	} finally {
+		zip.close();
+	}
+}
+
+/** Moves unpacked covers into covers/, replacing a work's earlier cover (whose extension may differ). */
+function placeCovers(staging: string, dataDir: string) {
+	for (const sub of ["full", "thumb"] as const) {
+		const from = join(staging, sub);
+		if (!existsSync(from)) continue;
+		const to = join(dataDir, "covers", sub);
+		mkdirSync(to, { recursive: true });
+		// Work id → its files already in covers/full, so an old cover.png can't linger beside the new cover.jpg.
+		const earlier = new Map<string, string[]>();
+		if (sub === "full") {
+			for (const f of readdirSync(to)) {
+				const id = f.split(".")[0]!;
+				earlier.set(id, [...(earlier.get(id) ?? []), f]);
+			}
+		}
+		for (const f of readdirSync(from)) {
+			for (const old of earlier.get(f.split(".")[0]!) ?? []) if (old !== f) rmSync(join(to, old), { force: true });
+			renameSync(join(from, f), join(to, f));
+		}
+	}
+	rmSync(staging, { recursive: true, force: true });
+}
+
 // --- the service -----------------------------------------------------------------------------
 
 export function createBackupService(deps: BackupServiceDeps): BackupService {
 	const { db } = deps;
 	const dir = () => backupFolder(db, deps.dataDir);
+	// One export or restore at a time: a second click while a big one runs gets a sentence, not a race.
+	let busy = false;
 
 	const backupNow = async () => {
 		try {
@@ -263,30 +429,75 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 			}
 		},
 
+		async exportEverything(p) {
+			const folder = typeof p?.folder === "string" ? p.folder : "";
+			if (!isAbsolute(folder) || !existsSync(folder) || !statSync(folder).isDirectory()) return { ok: false, error: "Choose a folder to export to." };
+			if (busy) return { ok: false, error: "An export or restore is still running." };
+			busy = true;
+			try {
+				return { ok: true, ...(await writeExport(deps, folder)) };
+			} catch (e) {
+				return { ok: false, error: e instanceof ZipError ? e.message : `Couldn't write the export: ${message(e)}` };
+			} finally {
+				busy = false;
+			}
+		},
+
+		/**
+		 * Restores a JSON backup or an export ZIP (spec: "Restore"). The file is read and checked in full
+		 * first; then the library as it is now is kept, the rows are replaced in one transaction, and the
+		 * covers come back. Anything that fails before the transaction commits leaves the library as it was.
+		 * After a JSON backup, covers that aren't on disk download in the background (see app.ts).
+		 */
 		async restoreBackup(p) {
-			let backup: BackupFile;
+			const path = typeof p?.path === "string" ? p.path : "";
+			const kind = /\.zip$/i.test(path) ? "zip" : /\.json$/i.test(path) ? "json" : null;
+			if (!kind) return { ok: false, error: "Choose a .json backup or an export .zip." };
+			if (busy) return { ok: false, error: "An export or restore is still running." };
+			busy = true;
+			let staging: string | null = null;
+			const fail = (error: string) => {
+				if (staging) rmSync(staging, { recursive: true, force: true });
+				return { ok: false as const, error };
+			};
 			try {
-				if (typeof p?.path !== "string" || !p.path.endsWith(".json")) return { ok: false, error: "Choose a .json backup file." };
-				if (statSync(p.path).size > 500 * 1024 * 1024) return { ok: false, error: "That file is too big to be a backup." };
-				backup = validateBackup(JSON.parse(readFileSync(p.path, "utf8")), currentSchemaVersion(db));
-			} catch (e) {
-				if (e instanceof BackupError) return { ok: false, error: e.message };
-				if (e instanceof SyntaxError) return { ok: false, error: "That file isn't valid JSON." };
-				return { ok: false, error: `Couldn't read that backup: ${message(e)}` };
+				// 1. Read and check everything: the backup, every name in a ZIP, every cover's checksum.
+				let backup: BackupFile;
+				try {
+					if (kind === "zip") ({ backup, staging } = await readExport(path, deps.dataDir, currentSchemaVersion(db)));
+					else backup = readJsonBackup(path, currentSchemaVersion(db));
+				} catch (e) {
+					if (e instanceof BackupError || e instanceof ZipError) return fail(e.message);
+					if (e instanceof SyntaxError) return fail(kind === "zip" ? "The backup in that ZIP isn't valid JSON." : "That file isn't valid JSON.");
+					return fail(`Couldn't read that ${kind === "zip" ? "ZIP" : "backup"}: ${message(e)}`);
+				}
+				// 2. Keep the library as it is now, twice: a JSON backup (listed under Restore, so a mistake
+				//    is one click to undo) and a copy of the database file itself.
+				try {
+					writeBackup(deps, "before-restore");
+					setAsideDatabase(deps);
+				} catch (e) {
+					return fail(`Couldn't save a copy of the current library first, so nothing was restored (${message(e)}).`);
+				}
+				// 3. Every row, in one transaction: all of it lands or none of it.
+				try {
+					restoreRows(db, backup);
+				} catch (e) {
+					return fail(`That backup couldn't be restored, so nothing changed: ${message(e)}`);
+				}
+				// 4. Covers: a ZIP brings them all; beside a JSON backup there are only the hand-made ones.
+				try {
+					if (staging) placeCovers(staging, deps.dataDir);
+					else restoreManualCovers(path, deps.dataDir);
+				} catch (e) {
+					console.error("[backup] restored, but couldn't put every cover in place:", e);
+				}
+				// 5. Thumbnails for any full-size cover that came without one.
+				await makeMissingThumbnails(deps);
+				return { ok: true };
+			} finally {
+				busy = false;
 			}
-			// A copy of the library as it is now, in case the restore was a mistake.
-			try {
-				writeBackup(deps, "before-restore");
-			} catch (e) {
-				return { ok: false, error: `Couldn't save a copy of the current library first, so nothing was restored (${message(e)}).` };
-			}
-			try {
-				restoreRows(db, backup);
-			} catch (e) {
-				return { ok: false, error: `That backup couldn't be restored, so nothing changed: ${message(e)}` };
-			}
-			restoreManualCovers(p.path, deps.dataDir);
-			return { ok: true };
 		},
 
 		async maybeDailyBackup() {

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isDate } from "../../shared/dates";
 import { builtinRegistry, isBuiltinKind } from "../../shared/kinds";
 import type { CustomKind, Kind, Progress, SourceId, Status } from "../../shared/rpc";
 import { CustomKindZ, Unit } from "../kinds";
@@ -40,12 +41,14 @@ export interface ParsedItem {
  * The hidden comment on an exported line (spec, "Format additions"). It only carries what isn't
  * visible; visible fields always win, so hand edits to the file are respected.
  */
-const DateZ = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+// A day, a month or a year (src/shared/dates.ts). A date that doesn't read is dropped on its own
+// (with a warning on the line), never the whole comment with it.
+const DateZ = z.string().refine(isDate).optional().catch(undefined);
 export const CompendiumMetaZ = z.object({
 	src: z.string().min(1).optional(),
 	id: z.string().min(1).optional(),
-	started: DateZ.optional(),
-	finished: DateZ.optional(),
+	started: DateZ,
+	finished: DateZ,
 	owned: z.union([z.literal(0), z.literal(1)]).optional(),
 	unit: Unit.optional(),
 	season: z.number().int().positive().optional(),
@@ -397,8 +400,14 @@ function parseItem(bodyIn: string, lineNo: number, raw: string, c: ItemContext):
 	const comment = /\s*<!--\s*c:(\{[\s\S]*\})\s*-->\s*$/.exec(body);
 	if (comment) {
 		try {
-			const r = CompendiumMetaZ.safeParse(JSON.parse(comment[1]!));
-			if (r.success) meta = r.data;
+			const json = JSON.parse(comment[1]!) as Record<string, unknown>;
+			const r = CompendiumMetaZ.safeParse(json);
+			if (r.success) {
+				meta = r.data;
+				if ((json.started !== undefined && !meta.started) || (json.finished !== undefined && !meta.finished)) {
+					warnings.push("A date in the hidden comment couldn't be read, so it was left out.");
+				}
+			}
 		} catch {}
 		if (!meta) warnings.push("The hidden comment on this line couldn't be read, so it was ignored.");
 	}

@@ -686,7 +686,19 @@ export interface CoreApi {
 	exportCompendium(p: Record<string, never>): Promise<{ ok: true; path: string } | { ok: false; error: string }>;
 	backupNow(p: Record<string, never>): Promise<{ ok: true; path: string } | { ok: false; error: string }>;
 	listBackups(p: Record<string, never>): Promise<BackupInfo[]>;
-	restoreBackup(p: { path: string }): Promise<Result>;
+	/**
+	 * Replaces the library with a .json backup or an "Export everything" .zip, after keeping the current
+	 * one. After a JSON backup, `coversDownloading` covers come back in the background.
+	 */
+	restoreBackup(p: { path: string }): Promise<{ ok: true; coversDownloading?: number } | { ok: false; error: string }>;
+
+	// export everything and restore from a file (src/core/backup.ts)
+	/** The folder picker for "Export Everything…", starting in the backup folder. */
+	pickExportFolder(p: Record<string, never>): Promise<{ path: string | null }>;
+	/** Writes compendium-export-YYYY-MM-DD.zip into the folder: the full JSON backup and every cover file. */
+	exportEverything(p: { folder: string }): Promise<{ ok: true; path: string; covers: number; missing: number } | { ok: false; error: string }>;
+	/** The file picker for a .json backup or an export .zip, starting in the backup folder. */
+	pickRestoreFile(p: Record<string, never>): Promise<{ path: string | null }>;
 
 	// stats (M5)
 	getStats(p: { year: number | null; includeProvisional: boolean }): Promise<StatsView>;
@@ -696,6 +708,15 @@ export interface CoreApi {
 	getDiary(p: { before: string | null; group: string | null }): Promise<DiaryPage>;
 	/** Moves a rated entry within its tier row (same rating, same medium group): just before `beforeId`, or to the end when null. */
 	moveInTier(p: { entryId: string; beforeId: string | null }): Promise<Result>;
+
+	// "Roughly when?": rough finish dates for completed entries that have none (src/core/roughlyWhen.ts)
+	/** Completed entries with no finish date, newest release first. A card's `year` is the work's release year. */
+	listRoughlyWhen(p: Record<string, never>): Promise<{ items: EntryCard[] }>;
+	/**
+	 * Sets an entry's finish date to a year, month or day ("2019", "2019-03", "2019-03-04"), or clears
+	 * it with null. Never before the work's release year, never in the future. Recorded in its history.
+	 */
+	setRoughDate(p: { entryId: string; finishedOn: string | null }): Promise<{ ok: true; finishedOn: string | null } | { ok: false; error: string }>;
 }
 
 export type CoreMethod = keyof CoreApi;

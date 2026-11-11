@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { HistoryEvent, Kind, Progress, Status, Unit, WorkView } from "../../../shared/rpc";
 import { StarText } from "../../components/Stars";
-import { shortDate, STATUS_LABEL, stars } from "../../lib/format";
+import { formatDate, shortDate, STATUS_LABEL, stars } from "../../lib/format";
 import { kindInfo } from "../../lib/kinds";
 import { LinkButton, localDay, Section } from "./parts";
 import { progressShort } from "./progress";
@@ -54,7 +54,7 @@ export function phrase(e: HistoryEvent, kind: Kind, unit: Unit): string {
 		case "why":
 			return e.to ? `What it changed: ${quote(e.to)}` : "Cleared what it changed";
 		case "dates":
-			return "Changed the dates";
+			return datesPhrase(e.from, e.to);
 		case "reread": {
 			const pass = (e.to as { pass?: number } | null)?.pass;
 			return pass ? `Started a reread (pass ${pass})` : "Started a reread";
@@ -62,6 +62,21 @@ export function phrase(e: HistoryEvent, kind: Kind, unit: Unit): string {
 		default:
 			return e.type;
 	}
+}
+
+type Dates = { started?: string | null; finished?: string | null };
+
+/** What a dates event changed: "Finish date: 2019", "Start date: 4 Mar 2019 · Cleared the finish date". */
+function datesPhrase(fromRaw: unknown, toRaw: unknown): string {
+	const from = (fromRaw ?? {}) as Dates;
+	const to = (toRaw ?? {}) as Dates;
+	const parts: string[] = [];
+	for (const [key, name] of [["started", "start"], ["finished", "finish"]] as const) {
+		const after = to[key] ?? null;
+		if ((from[key] ?? null) === after) continue;
+		parts.push(after ? `${name === "start" ? "Start" : "Finish"} date: ${formatDate(after)}` : `Cleared the ${name} date`);
+	}
+	return parts.join(" · ") || "Changed the dates";
 }
 
 /** Kinds where only the day's last event matters ("Read Ch. 40, 41, 42" is just "Read Ch. 42"). */
@@ -75,7 +90,9 @@ export function historyDiary(events: HistoryEvent[], kind: Kind, unit: Unit, now
 	const today = localDay(now);
 	const yesterday = localDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
 	const byDay = new Map<string, HistoryEvent[]>();
-	const chronological = [...events].sort((a, b) => a.at.localeCompare(b.at));
+	// A date set automatically with a status change (finishing sets the finish date) adds nothing to "Finished".
+	const statusAt = new Set(events.filter((e) => e.type === "status").map((e) => e.at));
+	const chronological = [...events].filter((e) => !(e.type === "dates" && statusAt.has(e.at))).sort((a, b) => a.at.localeCompare(b.at));
 	for (const e of chronological) {
 		const day = localDay(new Date(e.at));
 		byDay.set(day, [...(byDay.get(day) ?? []), e]);

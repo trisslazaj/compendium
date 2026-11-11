@@ -517,8 +517,9 @@ describe("COMPENDIUM export round trip", () => {
 		{ title: "Re:Zero - Starting Life in Another World", kind: "anime", source: "kitsu", sourceId: "a3", entry: { status: "revisit", progress: { text: "Ch. 5" }, owned: true } },
 		{ title: "Sun Eater", kind: "book", source: "hardcover", sourceId: "b1", entry: { status: "backlog", note: "own book 1", owned: true } },
 		{ title: "Iron Gold", kind: "book", source: "hardcover", sourceId: "b2", entry: { status: "in_progress", note: "my own copy", owned: false, progress: { value: 120, unit: "page" } } },
-		{ title: "Saga", kind: "comic", source: "hardcover", sourceId: "c1", entry: { status: "completed", rating: null, timesCompleted: 2, why: "line one\nline two" } },
-		{ title: "Elden Ring", kind: "game", source: "igdb", sourceId: "119133", entry: { status: "completed", rating: 10, provisional: false, loved: true } },
+		// Dates known only by the month or the year travel as they are.
+		{ title: "Saga", kind: "comic", source: "hardcover", sourceId: "c1", entry: { status: "completed", rating: null, timesCompleted: 2, why: "line one\nline two", startedOn: "2018-03", finishedOn: "2019" } },
+		{ title: "Elden Ring", kind: "game", source: "igdb", sourceId: "119133", entry: { status: "completed", rating: 10, provisional: false, loved: true, finishedOn: "2022-04" } },
 		{ title: "In Rainbows", kind: "album", source: "musicbrainz", sourceId: "rg1", entry: { status: "in_progress", progress: { value: 3, unit: "track" } } },
 		{ title: "JJK fan zine (2011)", kind: "manga", entry: { status: "backlog", note: "2011" } },
 		{ title: "My Notes", kind: "book", entry: { status: "dropped", rating: 3, provisional: false, timesCompleted: 0 } },

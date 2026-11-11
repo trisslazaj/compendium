@@ -3,8 +3,12 @@
 //
 // Rules worth knowing:
 // - A "finish" is an entry with a finished_on date that was completed at least once. finished_on is
-//   already a local calendar date (YYYY-MM-DD), so months and years are plain substrings of it.
-// - Imported entries without a finish date are counted as "undated" and never placed in a month.
+//   a local calendar date, or only a month or a year ("2019-03-04", "2019-03", "2019"; see
+//   src/shared/dates.ts). All three start with the year, so SQL picks the year with substr(…, 1, 4).
+// - A finish dated to a month goes in that month. One dated only by its year counts toward the year
+//   (the lede, the year tabs) and sits in a last row after the months, "Sometime in 2019".
+// - Completed entries with no finish date at all are counted as "undated" and never placed. The
+//   "Roughly when?" screen (src/core/roughlyWhen.ts) is where you give them one.
 // - Provisional ratings are left out of anything rating-based unless includeProvisional is on.
 // - Notes are all-time; the lede and months are about the chosen year.
 import { cardContext, CARD_SELECT, toCard, type CardRow } from "./library";
@@ -12,6 +16,7 @@ import type { KindRegistry } from "../shared/kinds";
 import type { EntryCard, Kind, MediumGroup, StatsMonth, StatsView } from "../shared/rpc";
 import type { Db } from "./db/database";
 import { systemClock, type Clock } from "./db/time";
+import { monthOf } from "../shared/dates";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
@@ -84,6 +89,8 @@ export function getStats(db: Db, p: { year: number | null; includeProvisional: b
 	const dated = db.query(`SELECT DISTINCT CAST(substr(e.finished_on, 1, 4) AS INTEGER) AS y FROM entries e WHERE ${FINISHED}`).all() as { y: number }[];
 	const years = [...new Set([thisYear, ...dated.map((r) => r.y)])].filter((y) => y > 0).sort((a, b) => b - a);
 
+	// Oldest first. String order is date order (compareDates), so in a month row a finish dated
+	// only by the month comes before that month's days.
 	const finished = (
 		db.query(`${CARD_SELECT} WHERE ${FINISHED} AND substr(e.finished_on, 1, 4) = $year ORDER BY e.finished_on, w.title COLLATE NOCASE`).all({
 			year: String(year),
@@ -112,19 +119,24 @@ export function getStats(db: Db, p: { year: number | null; includeProvisional: b
 	};
 }
 
-/** Every month of the year up to now (or up to December for past years), newest first, empty ones included. */
+/**
+ * Every month of the year up to now (or up to December for past years), newest first, empty ones
+ * included. Then, only when there are any, the finishes dated by the year alone: a last row whose
+ * `month` is just the year and whose label is "Sometime in 2019".
+ */
 function monthRows(finished: { card: EntryCard; finishedOn: string }[], year: number, now: Date): StatsMonth[] {
-	const latestFinished = finished.reduce((m, f) => Math.max(m, Number(f.finishedOn.slice(5, 7))), 0);
+	const latestFinished = finished.reduce((m, f) => Math.max(m, monthOf(f.finishedOn) ?? 0), 0);
 	const last = year < now.getFullYear() ? 12 : Math.max(latestFinished, year === now.getFullYear() ? now.getMonth() + 1 : 0);
 	const out: StatsMonth[] = [];
 	for (let m = last; m >= 1; m--) {
-		const mm = String(m).padStart(2, "0");
 		out.push({
-			month: `${year}-${mm}`,
+			month: `${year}-${String(m).padStart(2, "0")}`,
 			label: MONTHS[m - 1]!,
-			cards: finished.filter((f) => f.finishedOn.slice(5, 7) === mm).map((f) => f.card),
+			cards: finished.filter((f) => monthOf(f.finishedOn) === m).map((f) => f.card),
 		});
 	}
+	const sometime = finished.filter((f) => monthOf(f.finishedOn) === null);
+	if (sometime.length) out.push({ month: String(year), label: `Sometime in ${year}`, cards: sometime.map((f) => f.card) });
 	return out;
 }
 

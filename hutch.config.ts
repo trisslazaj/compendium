@@ -11,6 +11,8 @@ export default {
 		start: "hutch electrobun prepare && hutch pm exec -- vite build && hutch electrobun dev",
 		// Release .app in build/stable-macos-arm64/.
 		build: "hutch electrobun prepare && hutch pm exec -- vite build && hutch electrobun build --env=stable",
+		// The release build, zipped for sharing: artifacts/Compendium-<version>-macos-arm64.zip, with its SHA-256.
+		package: "sh scripts/package.sh",
 		test: ["hutch", "test"],
 		// Dev-only: fill the dev library from fixtures/private/compendium.txt (or the synthetic sample).
 		seed: "hutch scripts/seed-dev.ts",
