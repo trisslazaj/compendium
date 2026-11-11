@@ -32,6 +32,8 @@ describe("reading a command", () => {
 		expect(readCommand("done dune")!.action).toBe("finish");
 		expect(readCommand("pause frieren")!.action).toBe("hold");
 		expect(readCommand("backlog x")!.action).toBe("add");
+		expect(readCommand("delete dune")!.action).toBe("delete");
+		expect(readCommand("Remove dune")).toMatchObject({ action: "delete", word: "Remove" });
 	});
 
 	test("a search that merely starts like one stays a search", () => {
@@ -481,6 +483,108 @@ describe("adding from the sources", () => {
 		const { plan } = library();
 		expect(plan("add b: blood meridian").search).toEqual({ query: "blood meridian", kinds: ["book"] });
 	});
+
+	test("only the adding actions take a hit you don't have", () => {
+		const { plan } = library();
+		// The library has a Dune, but the row picked is a hit you don't have.
+		const p = plan("rate dune 4", bloodMeridian);
+		expect(p.problem).toBe("Blood Meridian isn't in your library.");
+		expect(p.preview).toBeNull();
+		expect(plan("delete dune", bloodMeridian).problem).toBe("Blood Meridian isn't in your library.");
+		expect(plan("delete blood meridian", bloodMeridian).problem).toBe("Nothing in your library matches “blood meridian”.");
+	});
+});
+
+// --- the bar's chips: the effect in parts, a settled title, the next unit ---------------------------
+
+describe("the effect line's parts", () => {
+	test("the parts say the same as the preview, with the new value apart", () => {
+		const { plan } = library();
+		const p = plan("finish dune 4.5 mar 2019");
+		expect(p.effect).toEqual({
+			title: "Dune",
+			kind: null,
+			danger: false,
+			changes: [{ from: "In Progress", to: "Completed" }, { to: "★★★★½" }, { text: "finished", to: "Mar 2019" }],
+		});
+		expect(plan("read tbate 250").effect?.changes).toEqual([{ from: "Ch. 249", to: "Ch. 250" }]);
+		expect(plan("open dune").effect?.changes).toEqual([{ text: "Open its page" }]);
+		expect(plan("add blood meridian", { hit: { source: "openlibrary", sourceId: "OL1", kind: "book", title: "Blood Meridian" } }).effect).toEqual({
+			title: "Blood Meridian",
+			kind: null,
+			danger: false,
+			changes: [{ text: "Add to", to: "Backlog" }],
+		});
+		// No preview, no parts.
+		expect(plan("unlove dune").effect).toBeNull();
+	});
+
+	test("a shared title carries its kind apart from the title", () => {
+		const s = setup();
+		s.add("The Beginning After the End", "manga", "caught_up", { progress: { value: 249 } });
+		s.add("The Beginning After the End", "web_novel", "in_progress", { progress: { value: 9, unit: "volume" } }, { unit: "volume", totalUnits: 12 });
+		expect(s.plan("read tbate 250").effect).toMatchObject({ title: "The Beginning After the End", kind: "Manga" });
+	});
+
+	test("where the title ends, and the next unit", () => {
+		const { plan } = library();
+		const p = plan("read one piece 1100");
+		expect(p.text.slice(0, p.titleEnd!)).toBe("read one piece");
+		expect(plan("finish blade runner 2049 4.5").titleEnd).toBe("finish blade runner 2049".length);
+		expect(plan("read tbate").next).toEqual({ text: "250", label: "Ch. 250" });
+		expect(plan("watched severance").next).toEqual({ text: "4", label: "S2 E4" });
+		expect(plan("finish dune").next).toBeNull();
+		expect(plan("read ").titleEnd).toBeNull();
+	});
+});
+
+describe("a settled title (the title chip)", () => {
+	const settled = (text: string, title: string) => ({ text, titleEnd: text.indexOf(title) + title.length });
+
+	test("the words after it are arguments, whatever they look like", () => {
+		const { commands, ids } = library();
+		// Unsettled, "blade runner 2049" is the longer title; settled on Blade Runner, 2049 is a date.
+		const r = settled("finish Blade Runner 2049", "Blade Runner");
+		const p = commands.plan({ ...r, kinds: null, pick: { entryId: ids.br } });
+		expect(p.target).toMatchObject({ entryId: ids.br });
+		expect(p.problem).toBe("That's in the future.");
+		const q = settled("rate Persona 5 5", "Persona 5");
+		expect(commands.plan({ ...q, kinds: null, pick: { entryId: ids.persona } }).preview).toBe("Persona 5 · ★★★★★");
+	});
+
+	test("words that aren't arguments say why, and the target stays", () => {
+		const { commands, ids } = library();
+		const p = commands.plan({ ...settled("read Dune robot", "Dune"), kinds: null, pick: { entryId: ids.dune } });
+		expect(p.target).toMatchObject({ entryId: ids.dune });
+		expect(p.problem).toBe("“robot” isn't a position like 250, +3 or s2e4.");
+		expect(commands.plan({ ...settled("read Dune ch", "Dune"), kinds: null, pick: { entryId: ids.dune } }).problem).toBe(
+			"“ch” isn't a position like 250, +3 or s2e4 yet.",
+		);
+		expect(commands.plan({ ...settled("add Dune 4", "Dune"), kinds: null, pick: { entryId: ids.dune } }).problem).toBe(
+			"“4” doesn't go with add: it takes just a title.",
+		);
+		// Nothing after it: the action's default.
+		expect(commands.plan({ ...settled("finish Dune", "Dune"), kinds: null, pick: { entryId: ids.dune } }).preview).toBe(
+			"Dune · In Progress → Completed · finished today",
+		);
+	});
+
+	test("a picked title that starts like a kind prefix is still found", () => {
+		const s = setup();
+		const id = s.add("B: The Beginning", "anime", "in_progress", { progress: { value: 2 } });
+		const text = "watched B: The Beginning 3";
+		const p = s.commands.plan({ text, kinds: null, pick: { entryId: id }, titleEnd: "watched B: The Beginning".length });
+		expect(p.target).toMatchObject({ entryId: id });
+		expect(p.preview).toBe("B: The Beginning · Ep. 2 → Ep. 3");
+	});
+
+	test("a settled hit keeps its reading too", () => {
+		const { commands } = library();
+		const hit: CommandPick = { hit: { source: "openlibrary", sourceId: "OL1", kind: "book", title: "Blood Meridian" } };
+		const text = "finish Blood Meridian 4.5 2019";
+		const p = commands.plan({ text, kinds: null, pick: hit, titleEnd: "finish Blood Meridian".length });
+		expect(p.preview).toBe("Add Blood Meridian to Completed · ★★★★½ · finished 2019");
+	});
 });
 
 // --- running and undoing ------------------------------------------------------------------------------
@@ -600,6 +704,84 @@ describe("running and undoing", () => {
 		await s.run("add blood meridian", pick);
 		const p = s.plan("start blood", pick);
 		expect(p.preview).toBe("Blood Meridian · Backlog → In Progress · started today");
+	});
+
+	test("delete: the line says what goes with it", () => {
+		const s = setup();
+		s.add("Dune", "book", "completed", { rating: 9, note: "the spice", progress: { value: 3 } });
+		s.add("Mr. Robot", "show", "backlog");
+		const p = s.plan("delete dune");
+		expect(p.preview).toBe("Remove Dune from your library: its progress, rating, notes and history go too");
+		expect(p.effect).toEqual({
+			title: "Dune",
+			kind: null,
+			danger: true,
+			changes: [{ text: "Remove from your library: its progress, rating, notes and history go too" }],
+		});
+		expect(s.plan("remove mr robot").preview).toBe("Remove Mr. Robot from your library: its history goes too");
+		expect(s.plan("delete zzzz").problem).toBe("Nothing in your library matches “zzzz”.");
+		// It never searches the sources.
+		expect(s.plan("delete zzzz").search).toBeNull();
+	});
+
+	test("delete, then undo: the entry and every event come back byte for byte", async () => {
+		const s = setup();
+		const ctx = { db: s.db, clock: s.clock, origin: "app" as const };
+		const other = s.add("Hyperion", "book", "in_progress");
+		const id = s.add("Monster", "manga", "in_progress", { progress: { value: 10 }, startedOn: "2019-03" });
+		// A history worth keeping: progress, a finish with a rating, a note, a ♥, a rank in its tier, a rough date.
+		for (const patch of [
+			{ progress: { season: null, value: 80, text: null } },
+			{ status: "completed" as const, rating: 10, finishedOn: "2019-04-02" },
+			{ note: "RIP", why: "It changed how I read" },
+			{ loved: true },
+		]) {
+			s.clock.advance();
+			entries.updateEntry(ctx, id, patch);
+		}
+		s.db.query("UPDATE entries SET tier_rank = 2.5 WHERE id = ?").run(id);
+		// An import item that pointed at it.
+		s.db.query("INSERT INTO import_sessions (id, origin, created_at) VALUES ('S1', 'compendium', '2026-01-01T00:00:00.000Z')").run();
+		s.db
+			.query("INSERT INTO import_items (id, session_id, line_no, raw_line, parsed, state, entry_id) VALUES ('I1', 'S1', 1, 'Monster ★★★★★', '{}', 'resolved', ?)")
+			.run(id);
+		// Something written after it, so its rows aren't simply the last ones.
+		s.clock.advance();
+		entries.updateEntry(ctx, other, { progress: { season: null, value: 5, text: null } });
+
+		const entryRow = () => s.db.query("SELECT rowid AS _rowid, * FROM entries WHERE id = ?").get(id);
+		const eventRows = () => s.db.query("SELECT rowid AS _rowid, * FROM events WHERE entry_id = ? ORDER BY rowid").all(id);
+		const before = { entry: entryRow(), events: eventRows() };
+		expect(before.events.length).toBeGreaterThan(5);
+		expect(before.entry).toMatchObject({ tier_rank: 2.5, started_on: "2019-03", finished_on: "2019-04-02", rating: 10, loved: 1 });
+
+		const r = await s.run("delete monster");
+		if (!r.ok) throw new Error(r.error);
+		expect(r.message).toBe("Removed Monster from your library");
+		expect(entryRow()).toBeNull();
+		expect(eventRows()).toEqual([]);
+		expect(s.db.query("SELECT entry_id FROM import_items WHERE id = 'I1'").get()).toEqual({ entry_id: null });
+		// The stored work stays, as it does for the work page's Remove from Library.
+		expect(s.db.query("SELECT COUNT(*) AS n FROM works WHERE title = 'Monster'").get()).toEqual({ n: 1 });
+		expect(s.plan("open monster").problem).toBe("Nothing in your library matches “monster”.");
+
+		expect(s.commands.undo({ token: r.undo! })).toEqual({ ok: true });
+		// Every column of every row, row ids included, as JSON: exactly what was there.
+		expect(JSON.stringify(entryRow())).toBe(JSON.stringify(before.entry));
+		expect(JSON.stringify(eventRows())).toBe(JSON.stringify(before.events));
+		expect(s.db.query("SELECT entry_id FROM import_items WHERE id = 'I1'").get()).toEqual({ entry_id: id });
+		// Undone once; the token is spent.
+		expect(s.commands.undo({ token: r.undo! }).ok).toBe(false);
+	});
+
+	test("a deleted entry added again since isn't replaced by the undo", async () => {
+		const s = setup();
+		const id = s.add("Monster", "manga", "in_progress");
+		const workId = s.row(id).work_id;
+		const r = (await s.run("delete monster")) as { ok: true; undo: string };
+		const again = transaction(s.db, () => entries.insertEntry({ db: s.db, clock: s.clock, origin: "app" }, workId, { status: "backlog" }));
+		expect(s.commands.undo({ token: r.undo })).toEqual({ ok: false, error: "Monster is in your library again, so it stays as it is." });
+		expect(s.row(again).status).toBe("backlog");
 	});
 
 	test("open runs nothing and has no undo", async () => {

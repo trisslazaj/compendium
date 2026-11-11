@@ -215,7 +215,7 @@ export function Shell() {
 						</div>
 						<div className="tb-tools">
 							<div className="tb-slot" ref={setToolsEl} />
-							<button type="button" className="icon-btn" title="Search or add (⌘K)" onClick={() => setPaletteOpen(true)}>
+							<button type="button" className="icon-btn" title="Command bar (⌘K)" onClick={() => setPaletteOpen(true)}>
 								<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
 									<path d="M8 3v10M3 8h10" />
 								</svg>

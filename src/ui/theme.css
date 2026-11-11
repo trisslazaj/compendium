@@ -54,6 +54,8 @@ html.light {
 	--color-text-2: #6a6d6c;
 	--color-text-3: #9c9e9d;
 	--color-accent: #c45a2f;
+	/* The dark theme's red is too pale to read on the light window; this one keeps 4.5:1. */
+	--color-danger: #c8372a;
 	--color-line: rgb(0 0 0 / 0.09);
 	--color-fill: rgb(0 0 0 / 0.05);
 	--color-fill-2: rgb(0 0 0 / 0.085);
@@ -1659,4 +1661,9 @@ html.bar [data-dialog] > [role="dialog"] {
    clicked without the click landing on the backdrop and closing the palette. */
 body:has([data-palette]) .notices {
 	z-index: 65;
+}
+/* The bar's field is the whole panel's point: the caret is its focus, so no ring around the input.
+   Outside the layer, to beat the global :focus-visible rule (as .hkp does above). */
+[data-palette] input:focus-visible {
+	outline: none;
 }

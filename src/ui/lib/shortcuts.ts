@@ -62,5 +62,5 @@ export const COMMAND_EXAMPLES: ExampleRow[] = [
 	{ example: "finish dune 4.5 2019", label: "Done, ★★★★½, in 2019" },
 	{ example: "rate dune 4", label: "★★★★" },
 	{ example: "add blood meridian", label: "To the Backlog" },
-	{ example: "open dune", label: "Its page" },
+	{ example: "delete dune", label: "Out of your library" },
 ];

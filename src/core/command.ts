@@ -7,7 +7,8 @@
 // them inside a transaction that is always rolled back and describes the before and after rows.
 // run() plans again from the same text and applies the same steps for real, so the line the bar
 // showed is what happens. Undo puts the entry row back as it was and drops the events the command
-// wrote: an undone typo isn't history.
+// wrote: an undone typo isn't history. Undoing a delete puts the entry and every event back exactly
+// as they were, row ids included.
 import { z } from "zod";
 import {
 	ACTION_STATUS,
@@ -25,7 +26,21 @@ import {
 import { formatDate, MONTH_NAMES } from "../shared/dates";
 import { UNIT_PLURAL, type KindRegistry } from "../shared/kinds";
 import { nextProgress } from "../shared/progress";
-import type { CommandAction, CommandHit, CommandPlan, CommandRequest, CommandRun, CoreApi, EntryPatch, Kind, Result, Status, Unit } from "../shared/rpc";
+import type {
+	CommandAction,
+	CommandChange,
+	CommandEffect,
+	CommandHit,
+	CommandPlan,
+	CommandRequest,
+	CommandRun,
+	CoreApi,
+	EntryPatch,
+	Kind,
+	Result,
+	Status,
+	Unit,
+} from "../shared/rpc";
 import { getKinds } from "./customKinds";
 import { transaction, type Db } from "./db/database";
 import { systemClock, todayLocal, type Clock } from "./db/time";
@@ -66,6 +81,7 @@ const RequestZ = z.object({
 		.union([z.object({ entryId: z.string().min(1) }), z.object({ hit: HitZ })])
 		.nullable()
 		.optional(),
+	titleEnd: z.number().int().min(0).max(500).nullable().optional(),
 });
 
 // --- your library, as the bar matches it ---------------------------------------------------------
@@ -128,6 +144,7 @@ const ASK: Record<CommandAction, string> = {
 	drop: "Type a title to mark Dropped.",
 	caught: "Type a title to mark Caught Up.",
 	open: "Type a title to open.",
+	delete: "Type a title to remove from your library.",
 };
 
 /** What the words after the title should be, for the actions that take any. */
@@ -148,14 +165,30 @@ function argumentStart(action: CommandAction, word: string): boolean {
 	return (action === "finish" || action === "start") && w.length >= 2 && DATE_WORDS.some((x) => x.startsWith(w));
 }
 
+/** Why the words after a settled title (the bar's title chip) aren't arguments for this action. */
+function notArguments(action: CommandAction, word: string, rest: string[]): string {
+	const typed = `“${rest.join(" ")}”`;
+	const like = ARGS_LIKE[action];
+	if (!like) return `${typed} doesn't go with ${word.toLowerCase()}: it takes just a title.`;
+	return rest.every((w) => argumentStart(action, w)) ? `${typed} isn't ${like} yet.` : `${typed} isn't ${like}.`;
+}
+
 // --- what a command does ---------------------------------------------------------------------------
 
 type Step = { type: "patch"; patch: EntryPatch } | { type: "reread" };
 
+/** How lines name a work: its title, and its kind's label when two entries share the title. */
+interface Name {
+	title: string;
+	kind: string | null;
+}
+const named = (n: Name) => (n.kind ? `${n.title} (${n.kind})` : n.title);
+
 type Effect =
-	| { type: "entry"; entryId: string; title: string; kind: Kind; steps: Step[] }
+	| { type: "entry"; entryId: string; name: Name; kind: Kind; steps: Step[] }
 	| { type: "add"; hit: CommandHit; status: Status; rating: number | null; patch: EntryPatch }
-	| { type: "open"; workId: string };
+	| { type: "open"; workId: string; name: Name }
+	| { type: "remove"; entryId: string; name: Name };
 
 /** A reading of the words: the first `words` are the title, the rest are arguments. */
 interface Reading {
@@ -165,17 +198,29 @@ interface Reading {
 
 const ROLLBACK = Symbol("dry run");
 
-/** The last command that can be undone: the entry as it was, and the events the command wrote. */
-interface UndoRecord {
-	token: string;
-	entryId: string;
-	title: string;
-	/** Null when the command added the entry. */
-	before: entries.EntryRow | null;
-	eventIds: string[];
-	/** The entry's updated_at right after the command: anything else that changed it since blocks the undo. */
-	updatedAt: string;
-}
+/** A stored row as SQLite has it, with its rowid, so it can go back exactly where it was. */
+type StoredRow = Record<string, unknown> & { _rowid: number };
+
+/** The last command that can be undone. */
+type UndoRecord = { token: string; entryId: string; title: string } & (
+	| {
+			type: "edit";
+			/** The entry as it was; null when the command added it. */
+			before: entries.EntryRow | null;
+			/** The events the command wrote. */
+			eventIds: string[];
+			/** The entry's updated_at right after the command: anything else that changed it since blocks the undo. */
+			updatedAt: string;
+	  }
+	| {
+			/** The command took the entry out of the library: everything that went with it, to put back. */
+			type: "removed";
+			entry: StoredRow;
+			events: StoredRow[];
+			/** Import items that pointed at it (the delete set them to NULL). */
+			importItems: string[];
+	  }
+);
 
 export function createCommands(deps: CommandDeps): Commands {
 	const { db } = deps;
@@ -217,9 +262,8 @@ export function createCommands(deps: CommandDeps): Commands {
 	const eventsSince = (entryId: string, mark: number) =>
 		(db.query("SELECT id FROM events WHERE entry_id = ? AND rowid > ? ORDER BY rowid").all(entryId, mark) as { id: string }[]).map((r) => r.id);
 
-	function library(kinds: Kind[] | null): Item[] {
-		const rows = db.query(LIB_SELECT).all() as LibRow[];
-		return rows.filter((r) => !kinds || kinds.includes(r.kind)).map(toItem);
+	function library(): Item[] {
+		return (db.query(LIB_SELECT).all() as LibRow[]).map(toItem);
 	}
 
 	/** Your abbreviation for this text, expanded ("TBATE" → "The Beginning After the End"), if it is one. */
@@ -263,11 +307,16 @@ export function createCommands(deps: CommandDeps): Commands {
 		return row.total_units !== null && v >= row.total_units;
 	}
 
-	/** "250" or "s3e1": how the next unit is typed, for Tab's suggestion. Null when there's no next unit. */
-	function nextWords(row: LibRow, kinds: KindRegistry): string | null {
+	/**
+	 * The next unit: how it's typed ("250", or "s3e1" in a new season) for Tab's suggestion, and how
+	 * it reads ("Ch. 250"). Null when there's no next unit.
+	 */
+	function nextUnit(row: LibRow, kinds: KindRegistry): CommandPlan["next"] {
 		if (unitOf(row, kinds) === "none" || row.progress_text || atEnd(row)) return null;
 		const n = nextProgress({ season: row.progress_season, value: row.progress_value }, { kind: row.kind, totalUnits: row.total_units, seasonEpisodes: seasonsOf(row) }, 1);
-		return n.season !== null && n.season !== (row.progress_season ?? 1) ? `s${n.season}e${n.value}` : String(n.value);
+		const text = n.season !== null && n.season !== (row.progress_season ?? 1) ? `s${n.season}e${n.value}` : String(n.value);
+		const label = entries.formatProgress({ season: n.season, value: n.value, unit: row.progress_unit, text: null }, kinds.info(row.kind).unit) ?? text;
+		return { text, label };
 	}
 
 	const count = (n: number, unit: Unit) => `${n.toLocaleString("en-US")} ${n === 1 ? unit : UNIT_PLURAL[unit]}`;
@@ -391,11 +440,15 @@ export function createCommands(deps: CommandDeps): Commands {
 
 	// --- describing a change -------------------------------------------------------------------
 
+	/** One change as the line writes it: "In Progress → Completed", "finished Mar 2019". */
+	const changeText = (c: CommandChange) => [c.text, c.from !== undefined ? `${c.from} → ${c.to}` : c.to].filter(Boolean).join(" ");
+
 	/**
-	 * One line for a change, from the entry before and after: "Dune · In Progress → Completed · ★★★★½ ·
-	 * finished 2019", or "Add Blood Meridian to Backlog" for a new entry ("Added …" once done).
+	 * A change, from the entry before and after: the line ("Dune · In Progress → Completed · ★★★★½ ·
+	 * finished 2019", or "Add Blood Meridian to Backlog" for a new entry, "Added …" once done) and the
+	 * same words in parts for the effect line.
 	 */
-	function describe(title: string, kind: Kind, before: entries.EntryRow | null, after: entries.EntryRow, opts: { done: boolean; reread: boolean }): string {
+	function describe(name: Name, kind: Kind, before: entries.EntryRow | null, after: entries.EntryRow, opts: { done: boolean; reread: boolean }) {
 		const kinds = getKinds(db);
 		const info = kinds.info(kind);
 		const today = todayLocal(clock);
@@ -403,45 +456,70 @@ export function createCommands(deps: CommandDeps): Commands {
 			entries.formatProgress({ season: r.progress_season, value: r.progress_value, unit: r.progress_unit, text: r.progress_text }, info.unit);
 		const rated = (r: entries.EntryRow) => (r.rating === null ? "no rating" : `${r.rating_provisional ? "~" : ""}${stars(r.rating)}`);
 		const day = (d: string) => (d === today ? "today" : d === dayBefore(today) ? "yesterday" : formatDate(d));
-		const parts: string[] = [];
+		const changes: CommandChange[] = [];
+		const dates = (b: entries.EntryRow | null) => {
+			if (after.started_on && after.started_on !== b?.started_on) changes.push({ text: "started", to: day(after.started_on) });
+			if (after.finished_on && after.finished_on !== b?.finished_on) changes.push({ text: "finished", to: day(after.finished_on) });
+		};
+		const effect = (): CommandEffect => ({ title: name.title, kind: name.kind, changes, danger: false });
 
 		if (!before) {
-			parts.push(`${opts.done ? "Added" : "Add"} ${title} to ${STATUS_NAME[after.status]}`);
+			changes.push({ text: opts.done ? "Added to" : "Add to", to: STATUS_NAME[after.status] });
 			const at = label(after);
-			if (at) parts.push(at);
-			if (after.rating !== null) parts.push(rated(after));
-			if (after.started_on) parts.push(`started ${day(after.started_on)}`);
-			if (after.finished_on) parts.push(`finished ${day(after.finished_on)}`);
-			return parts.join(" · ");
+			if (at) changes.push({ to: at });
+			if (after.rating !== null) changes.push({ to: rated(after) });
+			dates(null);
+			const line = [`${opts.done ? "Added" : "Add"} ${named(name)} to ${STATUS_NAME[after.status]}`, ...changes.slice(1).map(changeText)].join(" · ");
+			return { line, effect: effect() };
 		}
 
-		parts.push(title);
-		if (before.status !== after.status) parts.push(`${STATUS_NAME[before.status]} → ${STATUS_NAME[after.status]}`);
-		if (opts.reread) parts.push(info.again);
+		if (before.status !== after.status) changes.push({ from: STATUS_NAME[before.status], to: STATUS_NAME[after.status] });
+		if (opts.reread) changes.push({ to: info.again });
 		const was = label(before);
 		const now = label(after);
-		if (was !== now && !opts.reread) parts.push(was && now ? `${was} → ${now}` : (now ?? "progress cleared"));
+		if (was !== now && !opts.reread) changes.push(was && now ? { from: was, to: now } : { to: now ?? "progress cleared" });
 		if (before.rating !== after.rating || before.rating_provisional !== after.rating_provisional) {
-			parts.push(before.rating === null ? rated(after) : `${rated(before)} → ${rated(after)}`);
+			changes.push(before.rating === null ? { to: rated(after) } : { from: rated(before), to: rated(after) });
 		}
-		if (before.loved !== after.loved) parts.push(after.loved ? "♥ Loved" : "♥ Removed");
-		if (after.started_on && after.started_on !== before.started_on) parts.push(`started ${day(after.started_on)}`);
-		if (after.finished_on && after.finished_on !== before.finished_on) parts.push(`finished ${day(after.finished_on)}`);
-		return parts.join(" · ");
+		if (before.loved !== after.loved) changes.push({ to: after.loved ? "♥ Loved" : "♥ Removed" });
+		dates(before);
+		return { line: [named(name), ...changes.map(changeText)].join(" · "), effect: effect() };
 	}
 
-	/** The line for an effect, from a dry run of the real thing, or why it would be refused. */
-	function preview(effect: Effect): { line: string } | { problem: string } {
+	/** What goes with an entry taken out of the library, in the line's words: "its rating, notes and history go too". */
+	function goesWith(row: entries.EntryRow): string {
+		const things = [
+			row.progress_value !== null || row.progress_text ? "progress" : null,
+			row.rating !== null ? "rating" : null,
+			row.loved ? "♥" : null,
+			row.note || row.why ? "notes" : null,
+			"history",
+		].filter((t): t is string => t !== null);
+		const list = things.length > 1 ? `${things.slice(0, -1).join(", ")} and ${things[things.length - 1]}` : things[0];
+		return `its ${list} ${things.length > 1 ? "go" : "goes"} too`;
+	}
+
+	/** The line for an effect (and its parts), from a dry run of the real thing, or why it would be refused. */
+	function preview(effect: Effect): { line: string; effect: CommandEffect } | { problem: string } {
 		try {
-			if (effect.type === "open") return { line: "" };
+			if (effect.type === "open") {
+				return { line: `Open ${named(effect.name)}`, effect: { ...effect.name, changes: [{ text: "Open its page" }], danger: false } };
+			}
+			if (effect.type === "remove") {
+				const why = goesWith(entries.getEntryRow(db, effect.entryId)!);
+				return {
+					line: `Remove ${named(effect.name)} from your library: ${why}`,
+					effect: { ...effect.name, changes: [{ text: `Remove from your library: ${why}` }], danger: true },
+				};
+			}
 			if (effect.type === "entry") {
 				return dryRun(() => {
 					const before = entries.getEntryRow(db, effect.entryId)!;
 					const mark = lastEventRow();
 					applySteps(effect.entryId, effect.steps);
 					const after = entries.getEntryRow(db, effect.entryId)!;
-					if (!eventsSince(effect.entryId, mark).length) return { problem: `Nothing would change: ${effect.title} is already like that.` };
-					return { line: describe(effect.title, effect.kind, before, after, { done: false, reread: effect.steps.some((s) => s.type === "reread") }) };
+					if (!eventsSince(effect.entryId, mark).length) return { problem: `Nothing would change: ${named(effect.name)} is already like that.` };
+					return describe(effect.name, effect.kind, before, after, { done: false, reread: effect.steps.some((s) => s.type === "reread") });
 				});
 			}
 			// A hit isn't stored yet: try the same entry calls on a stand-in work, then roll it all back.
@@ -449,7 +527,7 @@ export function createCommands(deps: CommandDeps): Commands {
 				const workId = insertManualWork(db, { title: effect.hit.title, kind: effect.hit.kind }, clock);
 				const id = entries.insertEntry(ctx, workId, { status: effect.status, rating: effect.rating });
 				if (Object.keys(effect.patch).length) entries.updateEntry(ctx, id, effect.patch);
-				return { line: describe(effect.hit.title, effect.hit.kind, null, entries.getEntryRow(db, id)!, { done: false, reread: false }) };
+				return describe({ title: effect.hit.title, kind: null }, effect.hit.kind, null, entries.getEntryRow(db, id)!, { done: false, reread: false });
 			});
 		} catch (e) {
 			return { problem: refusal(e) };
@@ -473,12 +551,12 @@ export function createCommands(deps: CommandDeps): Commands {
 	 * never overtaken: this only reorders works within one match tier.
 	 */
 	function preferRunnable(ranked: Scored[], action: CommandAction, args: CommandArgs, kinds: KindRegistry): Item[] {
-		// Arguments that can't be used are wrong for every work alike, and open always runs.
-		if (args.problem || action === "open") return ranked.map((m) => m.item);
+		// Arguments that can't be used are wrong for every work alike, and open and delete always run.
+		if (args.problem || action === "open" || action === "delete") return ranked.map((m) => m.item);
 		const pos = args.position?.type === "at" ? args.position : null;
 		const fit = (row: LibRow) => {
 			const steps = entrySteps(action, args, row, kinds);
-			const runs = typeof steps !== "string" && "line" in preview({ type: "entry", entryId: row.id, title: row.title, kind: row.kind, steps });
+			const runs = typeof steps !== "string" && "line" in preview({ type: "entry", entryId: row.id, name: { title: row.title, kind: null }, kind: row.kind, steps });
 			const unit = unitOf(row, kinds);
 			// How far below the typed position it is now, counted in the same unit and season; far off otherwise.
 			let gap = Infinity;
@@ -501,10 +579,13 @@ export function createCommands(deps: CommandDeps): Commands {
 		return [...weighed.map((w) => w.m.item), ...ranked.slice(WEIGH).map((m) => m.item)];
 	}
 
-	/** Tab's completion: the title while it's being typed, then the suggested next unit. */
-	function ghostFor(text: string, cmd: CommandWords, titleWordCount: number, title: string | null, next: string | null): CommandPlan["ghost"] {
+	/**
+	 * Tab's completion: the title while it's being typed, then the suggested next unit. A settled title
+	 * (`pinned`, the bar's title chip) is never completed again.
+	 */
+	function ghostFor(text: string, cmd: CommandWords, titleWordCount: number, title: string | null, next: string | null, pinned: boolean): CommandPlan["ghost"] {
 		const words = cmd.words;
-		const typingTitle = !words.length || (titleWordCount === words.length && !cmd.trailingSpace);
+		const typingTitle = !pinned && (!words.length || (titleWordCount === words.length && !cmd.trailingSpace));
 		if (typingTitle && title) {
 			const start = words[0]?.at ?? text.length;
 			const typed = text.slice(start);
@@ -531,44 +612,72 @@ export function createCommands(deps: CommandDeps): Commands {
 		const req = RequestZ.parse(raw);
 		const text = req.text;
 		const cmd = readCommand(text, getSetting(db, "palette_prefixes"));
-		const empty: CommandPlan = { text, action: cmd?.action ?? "open", candidates: [], search: null, target: null, preview: null, problem: null, ghost: null };
+		const empty: CommandPlan = {
+			text,
+			action: cmd?.action ?? "open",
+			candidates: [],
+			search: null,
+			target: null,
+			preview: null,
+			effect: null,
+			titleEnd: null,
+			next: null,
+			problem: null,
+			ghost: null,
+		};
 		if (!cmd) return { plan: { ...empty, problem: "Start with what you did: read, watched, finish, add…" }, effect: null };
 
 		const kinds = cmd.kind ? [cmd.kind] : req.kinds;
 		const registry = getKinds(db);
 		const ctxCards = cardContext(db);
 		const cards = (items: Item[]) => items.slice(0, 6).map((i) => toCard(i.row, ctxCards));
-		const lib = library(kinds);
+		const all = library();
+		const lib = kinds ? all.filter((i) => kinds.includes(i.row.kind)) : all;
 		const pick = req.pick ?? null;
-		const pickedEntry = pick && "entryId" in pick ? (lib.find((i) => i.row.id === pick.entryId) ?? null) : null;
+		// A picked entry is found in the whole library: a title that starts like a prefix ("B: The
+		// Beginning") mustn't hide the very entry that was picked.
+		const pickedEntry = pick && "entryId" in pick ? (all.find((i) => i.row.id === pick.entryId) ?? null) : null;
 		const plan: CommandPlan = { ...empty, action: cmd.action };
 		const words = cmd.words.map((w) => w.text);
 		// Two entries with one title (a web novel and its manga): the line names the kind as well.
 		const sharing = new Map<string, number>();
-		for (const i of lib) {
+		for (const i of all) {
 			const key = titleWords(i.row.title).join(" ");
 			sharing.set(key, (sharing.get(key) ?? 0) + 1);
 		}
-		const nameOf = (row: LibRow) =>
-			(sharing.get(titleWords(row.title).join(" ")) ?? 0) > 1 ? `${row.title} (${registry.info(row.kind).label})` : row.title;
+		const nameOf = (row: LibRow): Name => ({
+			title: row.title,
+			kind: (sharing.get(titleWords(row.title).join(" ")) ?? 0) > 1 ? registry.info(row.kind).label : null,
+		});
+		// The title chip: how many of the words are the title, decided by the bar.
+		const pinned = req.titleEnd == null ? null : cmd.words.filter((w) => w.at < req.titleEnd!).length;
 
 		// Nothing typed after the action word yet: offer what you're in the middle of (the backlog, to
 		// start something), say what to type, and let Tab fill in the top one.
-		if (!words.length) {
+		if (!words.length || pinned === 0) {
 			const want: Status[] = cmd.action === "start" ? ["backlog"] : ["in_progress", "caught_up"];
 			const offered =
 				cmd.action === "add" ? [] : lib.filter((i) => want.includes(i.row.status)).sort((a, b) => b.row.updated_at.localeCompare(a.row.updated_at));
 			const top = pickedEntry ?? offered[0];
-			return { plan: { ...plan, candidates: cards(offered), problem: ASK[cmd.action], ghost: ghostFor(text, cmd, 0, top?.row.title ?? null, null) }, effect: null };
+			return {
+				plan: { ...plan, candidates: cards(offered), problem: ASK[cmd.action], ghost: ghostFor(text, cmd, 0, top?.row.title ?? null, null, false) },
+				effect: null,
+			};
 		}
 
 		const today = todayLocal(clock);
 		const titleOf = (r: Reading) => words.slice(0, r.words).join(" ");
-		// Every way to split the words into a title and arguments, the longest title first.
+		// Every way to split the words into a title and arguments, the longest title first; or, with
+		// the title settled, that one split, whatever the rest looks like (why it isn't arguments).
 		const readings: Reading[] = [];
-		for (let n = words.length; n >= 1; n--) {
-			const args = parseArgs(cmd.action, words.slice(n), today);
-			if (args) readings.push({ words: n, args });
+		if (pinned !== null) {
+			const rest = words.slice(pinned);
+			readings.push({ words: pinned, args: parseArgs(cmd.action, rest, today) ?? { problem: notArguments(cmd.action, cmd.word, rest) } });
+		} else {
+			for (let n = words.length; n >= 1; n--) {
+				const args = parseArgs(cmd.action, words.slice(n), today);
+				if (args) readings.push({ words: n, args });
+			}
 		}
 		// The library's reading: the longest title that names something you have.
 		let reading: Reading | null = null;
@@ -584,7 +693,7 @@ export function createCommands(deps: CommandDeps): Commands {
 		// have rather than searching the sources for "dune 4.". Only for actions that take arguments,
 		// so "add dune messiah" still looks for Dune Messiah.
 		let unfinished: string | null = null;
-		if (!reading && ARGS_LIKE[cmd.action]) {
+		if (!reading && pinned === null && ARGS_LIKE[cmd.action]) {
 			for (let n = words.length - 1; n >= 1 && !reading; n--) {
 				if (!words.slice(n).every((w) => argumentStart(cmd.action, w))) break;
 				found = matches(lib, words.slice(0, n).join(" "));
@@ -603,8 +712,6 @@ export function createCommands(deps: CommandDeps): Commands {
 		let effect: Effect | null = null;
 		let used: Reading | null = reading;
 		let targetTitle: string | null = null; // as Tab writes it
-		let lineTitle: string | null = null; // as the line says it, with the kind when it's shared
-		let next: string | null = null;
 		let problem: string | null = null;
 
 		// Which entry or hit: the row you picked, else the best match.
@@ -625,37 +732,78 @@ export function createCommands(deps: CommandDeps): Commands {
 			// A row you picked keeps the longest reading whose title names it.
 			if (pickedEntry || hitRow) used = readings.find((r) => nameScore(item.names, titleOf(r), aliasFor(titleOf(r))) > 0) ?? reading ?? sourceReading;
 			const row = item.row;
+			const name = nameOf(row);
 			targetTitle = row.title;
-			lineTitle = nameOf(row);
 			plan.target = { entryId: row.id, workId: row.work_id };
-			if (cmd.action === "log") next = nextWords(row, registry);
-			const steps = used!.args.problem ? used!.args.problem : unfinished && used === reading ? unfinished : entrySteps(cmd.action, used!.args, row, registry, lineTitle);
+			if (cmd.action === "log") plan.next = nextUnit(row, registry);
+			const args = used!.args;
+			const steps =
+				args.problem ??
+				(unfinished && used === reading ? unfinished : cmd.action === "open" || cmd.action === "delete" ? [] : entrySteps(cmd.action, args, row, registry, named(name)));
 			if (typeof steps === "string") problem = steps;
-			else if (cmd.action === "open") effect = { type: "open", workId: row.work_id };
-			else effect = { type: "entry", entryId: row.id, title: lineTitle, kind: row.kind, steps };
+			else if (cmd.action === "open") effect = { type: "open", workId: row.work_id, name };
+			else if (cmd.action === "delete") effect = { type: "remove", entryId: row.id, name };
+			else effect = { type: "entry", entryId: row.id, name, kind: row.kind, steps };
 		} else if (hitPick) {
 			used = readings.find((r) => nameScore([hitPick.title, ...(hitPick.altTitles ?? [])], titleOf(r), null) > 0) ?? sourceReading;
-			targetTitle = lineTitle = hitPick.title;
+			targetTitle = hitPick.title;
 			plan.target = { hit: { source: hitPick.source, sourceId: hitPick.sourceId, kind: hitPick.kind } };
-			const add = used.args.problem ?? addFor(cmd.action, used.args, hitPick, registry);
+			// Only the adding actions take something from the sources; the rest need it in your library.
+			const add = !ADDING_ACTIONS.has(cmd.action)
+				? `${hitPick.title} isn't in your library.`
+				: (used.args.problem ?? addFor(cmd.action, used.args, hitPick, registry));
 			if (typeof add === "string") problem = add;
 			else effect = { type: "add", hit: hitPick, ...add };
 		} else {
 			problem = `Nothing in your library matches “${titleOf(sourceReading)}”.`;
 		}
 
-		if (effect && effect.type === "open") plan.preview = `Open ${lineTitle}`;
-		else if (effect) {
+		if (effect) {
 			const p = preview(effect);
-			if ("line" in p) plan.preview = p.line;
-			else {
+			if ("line" in p) {
+				plan.preview = p.line;
+				plan.effect = p.effect;
+			} else {
 				problem = p.problem;
 				effect = null;
 			}
 		}
 		plan.problem = problem;
-		plan.ghost = ghostFor(text, cmd, used?.words ?? words.length, targetTitle, used && !used.args.position && !problem ? next : null);
+		if (used) plan.titleEnd = cmd.words[used.words - 1]!.at + words[used.words - 1]!.length;
+		const next = used && !used.args.position && !problem ? (plan.next?.text ?? null) : null;
+		plan.ghost = ghostFor(text, cmd, used?.words ?? words.length, targetTitle, next, pinned !== null);
 		return { plan, effect: problem ? null : effect };
+	}
+
+	// --- undoing a delete ---------------------------------------------------------------------------
+
+	/** Puts a stored row back as it was: every column, and its rowid while nothing else has taken it. */
+	function putBack(table: "entries" | "events", row: StoredRow) {
+		const { _rowid, ...cols } = row;
+		const names = Object.keys(cols);
+		const free = !db.query(`SELECT 1 FROM ${table} WHERE rowid = ?`).get(_rowid);
+		const all = free ? ["rowid", ...names] : names;
+		const values = (free ? [_rowid, ...names.map((n) => cols[n])] : names.map((n) => cols[n])) as (string | number | null)[];
+		db.query(`INSERT INTO ${table} (${all.map((n) => `"${n}"`).join(", ")}) VALUES (${all.map(() => "?").join(", ")})`).run(...values);
+	}
+
+	/** Undoes a delete: the entry, every event and the import links come back exactly as they were. */
+	function restore(u: Extract<UndoRecord, { type: "removed" }>): Result {
+		const workId = u.entry.work_id as string;
+		if (!db.query("SELECT 1 FROM works WHERE id = ?").get(workId)) {
+			last = null;
+			return { ok: false, error: `${u.title} is no longer stored, so it can't come back.` };
+		}
+		// Added again since (from Browse, say): that entry stays rather than be replaced by the old one.
+		if (db.query("SELECT 1 FROM entries WHERE work_id = ?").get(workId)) return { ok: false, error: `${u.title} is in your library again, so it stays as it is.` };
+		transaction(db, () => {
+			putBack("entries", u.entry);
+			for (const ev of u.events) putBack("events", ev);
+			const link = db.query("UPDATE import_items SET entry_id = ? WHERE id = ? AND entry_id IS NULL");
+			for (const id of u.importItems) link.run(u.entryId, id);
+		});
+		last = null;
+		return { ok: true };
 	}
 
 	// --- the service ---------------------------------------------------------------------------
@@ -672,6 +820,19 @@ export function createCommands(deps: CommandDeps): Commands {
 
 			if (effect.type === "open") return { ok: true, message: plan.preview, undo: null, open: effect.workId };
 
+			if (effect.type === "remove") {
+				// Everything that goes with the entry, as stored (row ids too), so undo can put it back exactly.
+				const gone = transaction(db, () => {
+					const entry = db.query("SELECT rowid AS _rowid, * FROM entries WHERE id = ?").get(effect.entryId) as StoredRow;
+					const events = db.query("SELECT rowid AS _rowid, * FROM events WHERE entry_id = ? ORDER BY rowid").all(effect.entryId) as StoredRow[];
+					const importItems = (db.query("SELECT id FROM import_items WHERE entry_id = ?").all(effect.entryId) as { id: string }[]).map((r) => r.id);
+					entries.deleteEntry(db, effect.entryId);
+					return { entry, events, importItems };
+				});
+				last = { type: "removed", token: ulid(), entryId: effect.entryId, title: named(effect.name), ...gone };
+				return { ok: true, message: `Removed ${named(effect.name)} from your library`, undo: last.token, open: null };
+			}
+
 			if (effect.type === "entry") {
 				const done = transaction(db, () => {
 					const before = entries.getEntryRow(db, effect.entryId)!;
@@ -679,9 +840,17 @@ export function createCommands(deps: CommandDeps): Commands {
 					applySteps(effect.entryId, effect.steps);
 					return { before, after: entries.getEntryRow(db, effect.entryId)!, eventIds: eventsSince(effect.entryId, mark) };
 				});
-				last = { token: ulid(), entryId: effect.entryId, title: effect.title, before: done.before, eventIds: done.eventIds, updatedAt: done.after.updated_at };
+				last = {
+					type: "edit",
+					token: ulid(),
+					entryId: effect.entryId,
+					title: named(effect.name),
+					before: done.before,
+					eventIds: done.eventIds,
+					updatedAt: done.after.updated_at,
+				};
 				const reread = effect.steps.some((s) => s.type === "reread");
-				return { ok: true, message: describe(effect.title, effect.kind, done.before, done.after, { done: true, reread }), undo: last.token, open: null };
+				return { ok: true, message: describe(effect.name, effect.kind, done.before, done.after, { done: true, reread }).line, undo: last.token, open: null };
 			}
 
 			// A hit: the palette's own add path, then the rest (dates, progress) as an ordinary edit.
@@ -699,6 +868,7 @@ export function createCommands(deps: CommandDeps): Commands {
 			}
 			const after = entries.getEntryRow(db, added.entryId)!;
 			last = {
+				type: "edit",
 				token: ulid(),
 				entryId: added.entryId,
 				title: hit.title,
@@ -706,7 +876,7 @@ export function createCommands(deps: CommandDeps): Commands {
 				eventIds: eventsSince(added.entryId, mark),
 				updatedAt: after.updated_at,
 			};
-			const message = describe(hit.title, hit.kind, existing, after, { done: true, reread: false });
+			const message = describe({ title: hit.title, kind: null }, hit.kind, existing, after, { done: true, reread: false }).line;
 			return { ok: true, message: error ? `${message} (${error})` : message, undo: last.token, open: null };
 		},
 
@@ -714,6 +884,7 @@ export function createCommands(deps: CommandDeps): Commands {
 			const { token } = z.object({ token: z.string() }).parse(p);
 			const u = last;
 			if (!u || u.token !== token) return { ok: false, error: "Only the last command can be undone." };
+			if (u.type === "removed") return restore(u);
 			const row = entries.getEntryRow(db, u.entryId);
 			if (!row) {
 				last = null;

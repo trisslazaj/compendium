@@ -51,6 +51,7 @@ These map one to one onto the `@theme` block in `src/ui/theme.css`. Dark is the 
 | `text-2` | `#9B9E9D` | `#6A6D6C` | secondary text |
 | `text-3` | `#6A6E6E` | `#9C9E9D` | tertiary text, hints |
 | `accent` | `#D2693E` | `#C45A2F` | selection, ♥, stars, progress, primary buttons |
+| `danger` | `#FF6B5E` | `#C8372A` | errors, destructive menu items, the command bar's `delete` |
 | `line` | white 7.5% | black 9% | hairlines |
 | `fill` / `fill-2` | white 5.5% / 10% | black 5% / 8.5% | hover and selected fills, chips, controls |
 | `menu` | `#2C2F31` at 92% + blur 20–30 px | `#F8F7F4` at 92% + blur | menus, Quick Look, palette |
@@ -93,12 +94,14 @@ These map one to one onto the `@theme` block in `src/ui/theme.css`. Dark is the 
 - **Journal fields:** borderless text. "What did it change?" is italic serif behind a 2 px accent rule; Notes are plain.
 - **Menus:** native-style, with a check on the current item, an accent highlight on hover, and red for destructive items.
 - **Quick Look (Space):** a frosted panel with a big cover and key facts. ← → flip through works, ↩ opens, and Space or Esc closes.
-- **Command palette (⌘K):** Spotlight-style, near the top of the window.
-  - An empty query shows Continue. Typing shows "In Your Library" instantly, then "Add" after 250 ms with "Searching sources…" in the meantime.
-  - ✓ marks works already owned. The last row is always "Add manually".
-  - ↑ ↓ pick a row with the caret still in the field (the mock's results mode and its b, s, c keys aren't in the app: letters always type). ↩ opens the row; ⌘↩ adds a hit to the Backlog and opens it.
-  - Tab cycles the scope; prefixes like `m:` and `mg:` narrow it to one kind. To add several things in a row, use commands (`add blood meridian`): the bar stays open after each.
-  - Text that starts with an action word is a command (`read tbate 250`, `finish dune 4.5 2019`, `add blood meridian`; the grammar is in SPEC "Command palette"). What's left to type shows in grey right after the caret and Tab takes it; a quiet line under the field says exactly what ↩ will record, or why it can't; the rows are the titles it could mean, and ↑ ↓ pick one without leaving the field. After ↩ the field clears for the next command and the pill offers Undo (⌘Z too). An empty palette shows one quiet line of example commands above Continue.
+- **Command palette (⌘K):** Spotlight-style, near the top of the window. Two jobs, kept visibly apart: plain text searches, and anything that changes the library starts with an action word (the grammar is in SPEC "Command palette").
+  - Empty, it's only the field ("Type an action, or search…"): no rows, no examples, no footer. ↓ lists every action.
+  - Typing shows the actions the first word could be, one row each: the word, a few plain words, a greyed example in mono ("read · log where you're up to · read tbate 250"), `delete` in red. The best match's rest is grey after the caret; Tab takes it.
+  - Search is its own quiet mode: a "Search" chip on the right of the field, "In Your Library" first, then each source; ↩ opens. A search never adds; ✓ marks works you have.
+  - A command shows as chips in the field, left to right, all one height so the field never moves: the action (an accent-tinted pill), the title (a fill pill with its tiny cover, and its kind when two titles collide), then the segment being typed, whose placeholder says what goes there ("title", "250, +3 or s2e4", "stars, and when", "1 to 5"). Backspace in an empty segment puts the last chip back.
+  - Under the field, the effect line is what the eye lands on: cover, title, then before → after in the primary text with the new value in the accent ("Ch. 249 → Ch. 250"), and an accent ↩ cap when ↩ runs it. When it can't run, the same line says why, in secondary text, with no ↩. `delete` is the same line in red. The title gives way before the change when the line is long.
+  - Under that, the rows: the titles it could mean (cover, kind, where each stands; the picked one has a small Tab cap), or the amount's values to take with Tab ("250 · Ch. 250, the next one", stars in the accent).
+  - After ↩ the bar clears to empty and stays open; the pill offers Undo (⌘Z too). In the floating bar's window, which has no pill, a ✓ line under the field says the same.
 - **Hotkeys overlay (`?`, or Hotkeys in the sidebar):** a small card you glance at, about 380 px wide, centred, in the palette's material, radius and scale-in, with no scrolling at the default window size. The app's keys (ten at most; see SPEC "Keyboard"), each a key cap on the left and a few plain words on the right; then, under a hairline, "In the command bar": the shape `action media quantifier` and six commands to copy, in mono. Esc, `?` again or a click outside closes it, and no page key fires behind it. It sits above Quick Look and the notices, level with the palette (opening one closes the other). The list lives in `src/ui/lib/shortcuts.ts`.
 
 ## Screens

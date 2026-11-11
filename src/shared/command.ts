@@ -35,6 +35,8 @@ export const ACTION_WORDS: Readonly<Record<string, CommandAction>> = {
 	drop: "drop",
 	caught: "caught",
 	open: "open",
+	delete: "delete",
+	remove: "delete",
 };
 
 /** Actions that add a title from the sources when nothing in your library matches. */
@@ -116,8 +118,26 @@ export function readCommand(text: string, prefixes: Record<string, Kind> = {}): 
 	return { action, word: m[1]!, kind, restAt, words, trailingSpace: /\s$/.test(text) };
 }
 
-/** Which action word a partial first word completes to: the common verbs first, so "re" is read, not rate. */
-const COMPLETION_ORDER = [
+/**
+ * The bar's action chip: the action word and what's left once it's taken off, a kind prefix typed
+ * before it kept in front ("mg: read berserk" → read, "mg: berserk"). Null when the text isn't a command.
+ */
+export function splitActionWord(text: string, prefixes: Record<string, Kind> = {}): { action: CommandAction; word: string; rest: string } | null {
+	const cmd = readCommand(text, prefixes);
+	if (!cmd) return null;
+	const pad = text.length - text.trimStart().length;
+	const lead = PREFIX.exec(text.slice(pad));
+	const before = lead && prefixes[lead[1]!.toLowerCase()] ? lead[0] : "";
+	const at = text.indexOf(cmd.word, pad + before.length);
+	const after = text.slice(at + cmd.word.length).trimStart();
+	return { action: cmd.action, word: cmd.word, rest: before + after };
+}
+
+/**
+ * Every action word, in the order a partial first word completes to them: the common verbs first,
+ * so "re" is read (not remove) and "d" is drop (not delete, which you'd rather type out).
+ */
+export const COMPLETION_ORDER = [
 	"read",
 	"watched",
 	"played",
@@ -142,6 +162,8 @@ const COMPLETION_ORDER = [
 	"watch",
 	"play",
 	"listen",
+	"delete",
+	"remove",
 ];
 
 /**

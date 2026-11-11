@@ -1,50 +1,104 @@
 import { describe, expect, mock, test } from "bun:test";
-import type { HistoryEvent, MediumGroup, Progress } from "../src/shared/rpc";
+import type { HistoryEvent, Kind, Progress } from "../src/shared/rpc";
 
 // The UI modules import the RPC client, which opens a connection when it loads. These tests only
 // cover pure helpers, so the client is replaced before anything imports it.
 mock.module("../src/ui/rpc", () => ({ api: {}, inApp: false, onMenu: () => () => {} }));
-const { parsePaletteQuery, nextScope } = await import("../src/ui/components/Palette");
+const { parsePaletteQuery } = await import("../src/ui/components/palette/useSearch");
+const { ALL_ACTIONS, matchActions } = await import("../src/ui/components/palette/actions");
+const { amountSuggestions } = await import("../src/ui/components/palette/suggest");
+const { commandText } = await import("../src/ui/components/palette/useCommand");
 const { historyDiary, phrase, progressFraction, progressText, stepBack } = await import("../src/ui/routes/Work");
 const { hitVtName } = await import("../src/ui/routes/Catalogue");
+const { readCommand, splitActionWord } = await import("../src/shared/command");
 
-const GROUPS: MediumGroup[] = [
-	{ id: "ma", name: "Manga & Anime", kinds: ["anime", "manga", "manhwa", "manhua"] },
-	{ id: "bk", name: "Books", kinds: ["book", "comic"] },
-];
+/** The default prefixes (002_defaults.sql), as the core sends them. */
+const PREFIXES: Record<string, Kind> = {
+	m: "movie",
+	s: "show",
+	a: "anime",
+	mg: "manga",
+	mh: "manhwa",
+	mu: "manhua",
+	ln: "light_novel",
+	wn: "web_novel",
+	b: "book",
+	co: "comic",
+	g: "game",
+	al: "album",
+};
 
-describe("palette query", () => {
+describe("palette search", () => {
 	test("a kind prefix narrows to one kind and is stripped from the text", () => {
-		expect(parsePaletteQuery("mg: berserk", null)).toEqual({ text: "berserk", kinds: ["manga"], label: "Manga" });
-		expect(parsePaletteQuery("m:dune", null)).toEqual({ text: "dune", kinds: ["movie"], label: "Movie" });
-		expect(parsePaletteQuery("  AL:  ok computer ", null)).toEqual({ text: "ok computer", kinds: ["album"], label: "Album" });
-		expect(parsePaletteQuery("b:", null)).toEqual({ text: "", kinds: ["book"], label: "Book" });
+		expect(parsePaletteQuery("mg: berserk", PREFIXES)).toEqual({ text: "berserk", kinds: ["manga"], label: "Manga" });
+		expect(parsePaletteQuery("m:dune", PREFIXES)).toEqual({ text: "dune", kinds: ["movie"], label: "Movie" });
+		expect(parsePaletteQuery("  AL:  ok computer ", PREFIXES)).toEqual({ text: "ok computer", kinds: ["album"], label: "Album" });
+		expect(parsePaletteQuery("b:", PREFIXES)).toEqual({ text: "", kinds: ["book"], label: "Book" });
 	});
 
 	test("the longest prefix wins: mg: is manga, never m: plus g", () => {
-		expect(parsePaletteQuery("mg: x", null).kinds).toEqual(["manga"]);
-		expect(parsePaletteQuery("mh: x", null).kinds).toEqual(["manhwa"]);
-		expect(parsePaletteQuery("mu: x", null).kinds).toEqual(["manhua"]);
-		expect(parsePaletteQuery("co: x", null).kinds).toEqual(["comic"]);
+		expect(parsePaletteQuery("mg: x", PREFIXES).kinds).toEqual(["manga"]);
+		expect(parsePaletteQuery("mh: x", PREFIXES).kinds).toEqual(["manhwa"]);
+		expect(parsePaletteQuery("mu: x", PREFIXES).kinds).toEqual(["manhua"]);
+		expect(parsePaletteQuery("co: x", PREFIXES).kinds).toEqual(["comic"]);
 	});
 
 	test("unknown prefixes are just text", () => {
-		expect(parsePaletteQuery("Re:Zero", null)).toEqual({ text: "Re:Zero", kinds: null, label: "All" });
-		expect(parsePaletteQuery("xyz: hello", null).kinds).toBeNull();
+		expect(parsePaletteQuery("Re:Zero", PREFIXES)).toEqual({ text: "Re:Zero", kinds: null, label: null });
+		expect(parsePaletteQuery("xyz: hello", PREFIXES).kinds).toBeNull();
+	});
+});
+
+describe("the bar's segments", () => {
+	test("the actions a first word could be: one row per action, the common verb first", () => {
+		expect(matchActions("r").map((r) => r.word)).toEqual(["read", "rate", "remove"]);
+		expect(matchActions("fi").map((r) => [r.word, r.action])).toEqual([["finish", "finish"]]);
+		expect(matchActions("wa")[0]).toMatchObject({ word: "watched", action: "log", example: "watched severance +3" });
+		// A whole word typed is itself, first.
+		expect(matchActions("Done")[0]).toMatchObject({ word: "Done", action: "finish" });
+		expect(matchActions("d").map((r) => [r.word, r.action])).toEqual([
+			["drop", "drop"],
+			["done", "finish"],
+			["delete", "delete"],
+		]);
+		// A finished word (a space after it) or no action: a search.
+		expect(matchActions("watch ")).toEqual([]);
+		expect(matchActions("dune")).toEqual([]);
+		expect(matchActions("re:zero")).toEqual([]);
 	});
 
-	test("the Tab scope applies without a prefix; a prefix beats it", () => {
-		expect(parsePaletteQuery("monster", GROUPS[0]!)).toEqual({ text: "monster", kinds: GROUPS[0]!.kinds, label: "Manga & Anime" });
-		expect(parsePaletteQuery("g: hades", GROUPS[0]!).kinds).toEqual(["game"]);
+	test("the full list has every action once, and every example reads as that action", () => {
+		const actions = ALL_ACTIONS.map((r) => r.action);
+		expect(new Set(actions).size).toBe(actions.length);
+		expect(actions).toContain("delete");
+		for (const r of ALL_ACTIONS) expect(readCommand(r.example)?.action).toBe(r.action);
+		for (const w of ["watched", "played", "listened", "done", "pause", "remove"]) for (const r of matchActions(w)) expect(readCommand(r.example)?.action).toBe(r.action);
 	});
 
-	test("Tab cycles All, then each group; Shift+Tab goes back", () => {
-		expect(nextScope(GROUPS, null)).toBe("ma");
-		expect(nextScope(GROUPS, "ma")).toBe("bk");
-		expect(nextScope(GROUPS, "bk")).toBeNull();
-		expect(nextScope(GROUPS, null, true)).toBe("bk");
-		expect(nextScope(GROUPS, "ma", true)).toBeNull();
-		expect(nextScope([], null)).toBeNull();
+	test("an action word and a space settle the chip; a prefix before it stays in front", () => {
+		expect(splitActionWord("read tbate 250")).toEqual({ action: "log", word: "read", rest: "tbate 250" });
+		expect(splitActionWord("Watched  ")).toEqual({ action: "log", word: "Watched", rest: "" });
+		expect(splitActionWord("mg: read berserk", PREFIXES)).toEqual({ action: "log", word: "read", rest: "mg: berserk" });
+		expect(splitActionWord("read")).toBeNull();
+		expect(splitActionWord("dune messiah")).toBeNull();
+	});
+
+	test("the chips become the core's text, with where the title ends", () => {
+		const read = { word: "read", action: "log" as const };
+		expect(commandText(read, null, "tbate 250")).toEqual({ text: "read tbate 250", titleEnd: null });
+		const chip = { title: "The Beginning After the End", shared: false, row: {} as never };
+		expect(commandText(read, chip, "")).toEqual({ text: "read The Beginning After the End", titleEnd: 32 });
+		expect(commandText(read, chip, " 250")).toEqual({ text: "read The Beginning After the End 250", titleEnd: 32 });
+	});
+
+	test("the amount's values: those that start like what's typed", () => {
+		const next = { text: "250", label: "Ch. 250" };
+		expect(amountSuggestions("log", "", { kind: "manga", next, rating: null }).map((s) => s.text)).toEqual(["250", "+3", "vol 10"]);
+		expect(amountSuggestions("log", "", { kind: "show", next: null, rating: null }).map((s) => s.text)).toEqual(["+3", "s2e4"]);
+		expect(amountSuggestions("rate", "4", { kind: "book", next: null, rating: 8 }).map((s) => [s.text, s.stars])).toEqual([["4.5", "★★★★½"]]);
+		expect(amountSuggestions("rate", "", { kind: "book", next: null, rating: 8 }).find((s) => s.text === "4")?.label).toBe("its rating now");
+		expect(amountSuggestions("finish", "ye", { kind: "book", next: null, rating: null }).map((s) => s.text)).toEqual(["yesterday"]);
+		expect(amountSuggestions("add", "", { kind: "book", next: null, rating: null })).toEqual([]);
 	});
 });
 

@@ -595,8 +595,8 @@ export interface SeriesSummary {
 
 // --- commands in the ⌘K bar: "read tbate 250" (src/shared/command.ts, src/core/command.ts) ------
 
-/** What a command does: log progress (read, watched, played…), finish, start, rate, ♥, set a status, or open. */
-export type CommandAction = "log" | "finish" | "start" | "rate" | "love" | "unlove" | "add" | "hold" | "drop" | "caught" | "open";
+/** What a command does: log progress (read, watched, played…), finish, start, rate, ♥, set a status, open, or take it out of the library. */
+export type CommandAction = "log" | "finish" | "start" | "rate" | "love" | "unlove" | "add" | "hold" | "drop" | "caught" | "open" | "delete";
 
 /** A source hit the bar can add: its ref, and its titles to match the typed words against. */
 export interface CommandHit extends HitRef {
@@ -610,9 +610,34 @@ export type CommandPick = { entryId: string } | { hit: CommandHit };
 export interface CommandRequest {
 	/** Everything in the bar, kind prefix included. */
 	text: string;
-	/** The Tab scope's kinds (null: all). A prefix in the text beats it. */
+	/** The kinds to look in (null: all). A prefix in the text beats it. */
 	kinds: Kind[] | null;
 	pick?: CommandPick | null;
+	/**
+	 * Where the title ends in `text`, when the bar has already settled it (its title chip): the words
+	 * before are the title, the words after are the arguments, whatever they look like.
+	 */
+	titleEnd?: number | null;
+}
+
+/**
+ * One change in a command's effect, for the bar's effect line: "In Progress → Completed" is
+ * { from, to }, "finished Mar 2019" is { text: "finished", to: "Mar 2019" }. `to` is the new value.
+ */
+export interface CommandChange {
+	text?: string;
+	from?: string;
+	to?: string;
+}
+
+/** What ↩ does, in parts: the same words as the plan's `preview`, split so the bar can set them. */
+export interface CommandEffect {
+	title: string;
+	/** The kind's label, when two entries share the title. */
+	kind: string | null;
+	changes: CommandChange[];
+	/** It takes something out of your library: the line is a warning. */
+	danger: boolean;
 }
 
 export interface CommandPlan {
@@ -627,6 +652,12 @@ export interface CommandPlan {
 	target: { entryId: string; workId: string } | { hit: HitRef } | null;
 	/** Exactly what ↩ records, in one line: "Dune · In Progress → Completed · ★★★★½ · finished 2019". Null when it can't run. */
 	preview: string | null;
+	/** The preview in parts, for the effect line. Null exactly when `preview` is. */
+	effect: CommandEffect | null;
+	/** Where the title it read ends in `text` (the words after are arguments); null before there's a title. */
+	titleEnd: number | null;
+	/** For logging: how the next unit is typed and what it is ({ text: "250", label: "Ch. 250" }). */
+	next: { text: string; label: string } | null;
 	/** Why ↩ can't run yet, in plain words: what to type next, or what's wrong ("That's in the future."). */
 	problem: string | null;
 	/** Tab's completion: the whole text after accepting it, and the grey text shown after what was typed. */

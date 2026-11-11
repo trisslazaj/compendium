@@ -110,7 +110,7 @@ This section is for anyone proposing UI or visual design. Everything outside it 
 - **Library:** status tabs with counts, medium chips, and a kind dropdown. The grid has 150 px cards at 2:3 (albums 1:1, and any custom kind with a square cover), and there is a list/table toggle.
 - **Tiers:** one section per half-star tier with its label. Inside each, one row per medium group, in your own order (drag to rank). A final Unrated section.
 - **Diary and Roughly when?:** two pages with no sidebar item. The Diary is the whole history, day by day. Roughly when? gives undated finished entries a year or a month.
-- **Cmd+K palette:** two result groups, "In your library" and "Add". It shows the current scope and always ends with an "Add manually" row.
+- **Cmd+K palette (the command bar):** empty, it is only the field. Typing shows the actions that fit the first word, or, once none does, search results ("In your library", then each source); a search never changes anything. A command shows as chips (action, title, amount) with a line under the field saying exactly what ↩ will do.
 - **Work detail:** a large cover and metadata. The entry panel holds status, progress stepper, rating with label, ♥, provisional, the "why" field, note, owned and dates. A "Start reread" action for completed entries. Below come the related strip and a history timeline. The page exists both for works in your library and for search hits that aren't.
 - **Browse:** medium group, sort, filters, 30 results, and a "More" button.
 - **Stats:** one scrolling page of eight panels.
@@ -133,7 +133,7 @@ This section is for anyone proposing UI or visual design. Everything outside it 
   - a reread badge while rereading, and "×2" for things completed more than once
   - an in-library tick on search hits
   - a progress chip ("Ch. 249", "S4 E1", "Vol. 8.5")
-- Focus: a visible focus ring on cards and fields, and a visibly picked row in the palette. On cards the ring is the selection, and the arrow keys and the mouse move it together: pointing at a card selects it.
+- Focus: a visible focus ring on cards and fields (the command bar's own field excepted: the caret is its focus), and a visibly picked row in the palette. On cards the ring is the selection, and the arrow keys and the mouse move it together: pointing at a card selects it.
 
 **Fixed constraints.**
 
@@ -486,7 +486,7 @@ The labels live in `settings` under the key `tiers` as JSON, so you can reword t
 | Games | game |
 | Music | album |
 
-The mapping is stored in `settings` (`medium_groups`, shape `[{id, name, kinds[]}]`). The Library chips, Tiers rows, Stats groupings, Browse tabs, palette scopes, and COMPENDIUM export and import headers all read this setting, so regrouping is a settings change. Settings → Medium Groups edits it: rename, reorder, add or remove groups, and move a kind from one group to another. A kind sits in one group at most; kinds in none show under the trailing "Other" group (see [Kinds are data](#kinds-are-data)). A group's id is made from its name once and never changes, because Browse and its remembered filters use it.
+The mapping is stored in `settings` (`medium_groups`, shape `[{id, name, kinds[]}]`). The Library chips, Tiers rows, Stats groupings, Browse tabs, and COMPENDIUM export and import headers all read this setting, so regrouping is a settings change. Settings → Medium Groups edits it: rename, reorder, add or remove groups, and move a kind from one group to another. A kind sits in one group at most; kinds in none show under the trailing "Other" group (see [Kinds are data](#kinds-are-data)). A group's id is made from its name once and never changes, because Browse and its remembered filters use it.
 
 ### Presets
 
@@ -899,23 +899,18 @@ Home is now the first view (see [Home](#home)); the heading keeps its old name s
 - A final "Unrated" section collects completed entries with no rating, so nothing silently falls off.
 - This view is the RATINGS half of your COMPENDIUM, with covers.
 
-### Command palette (Cmd+K): the add flow
+### Command palette (Cmd+K): search, and commands
 
-- **Results:** typing searches your library instantly (local) and the sources after 250 ms. Results come back in two groups: "In your library" and "Add".
-- **Scope:**
-  - Tab cycles the medium groups.
-  - Prefixes also work: `m:` movie, `s:` show, `a:` anime, `mg:` manga, `mh:` manhwa, `mu:` manhua, `ln:` light novel, `wn:` web novel, `b:` book, `co:` comic, `g:` game, `al:` album.
-  - The longest matching prefix wins.
-- **No scope:** the query fans out to every enabled primary source in parallel, 4 results per source, each through its limiter.
-- **Rows:** thumbnail, title, year, kind badge (marked when guessed), main creator, and a tick if it's already in your library.
-- **Keys:** letters always type. ↑ ↓ pick a row with the caret still in the field.
-  - Enter opens the row: your work, or a hit's catalogue page, whose Add to Backlog / Start Now / Mark Completed buttons add it.
-  - Cmd+Enter on a hit you don't have adds it to the backlog and opens it; on a ticked result it just opens yours.
-  - To add with another status without leaving the bar, type a command (`start …`, `finish …`).
-- **Adding:** fetches details first (cached 30 days). If details can't be fetched, the work is added from the search hit's fields and refreshed later.
-- **Last row:** always "Add manually", prefilled with your query.
+The bar has two jobs, kept apart: **plain text searches**, and **everything that changes the library starts with an action word**. Code: `src/ui/components/Palette.tsx` and `src/ui/components/palette/`.
 
-**Commands.** Text that starts with an action word and a space is a command, typed with plain spaces as `action title arguments`. Anything else is a search, as above.
+- **Empty:** only the field, with the placeholder "Type an action, or search…". No rows, no examples, no footer. ↓ opens the full list of actions, so they can be browsed without knowing any.
+- **The first word:** as soon as something is typed, the list shows the actions it could start (one row per action: the word, a few words on what it does, a greyed example, such as "read · log where you're up to · read tbate 250"). The best match is picked and its rest shows in grey after the caret; Tab or ↩ takes it, and a whole action word followed by a space settles by itself. Text no action starts with is a search.
+- **Search:** a quiet "Search" chip on the right of the field (with the kind, when a prefix narrows it). Your library answers instantly (local), the sources after 250 ms, in groups: "In your library", then one per source. ↩ opens the picked row: your work, or a hit's catalogue page, whose Add to Backlog / Start Now / Mark Completed buttons add it. Nothing in a search adds or changes anything; when nothing is found, a quiet line says to start with `add`.
+- **Prefixes:** `m:` movie, `s:` show, `a:` anime, `mg:` manga, `mh:` manhwa, `mu:` manhua, `ln:` light novel, `wn:` web novel, `b:` book, `co:` comic, `g:` game, `al:` album (your Palette Prefixes setting). They narrow a search, or a command's title (`add b: blood meridian`). The longest matching prefix wins. With no prefix, a search fans out to every enabled primary source in parallel, 4 results per source, each through its limiter.
+- **Rows:** thumbnail, title, year, kind badge (marked when guessed), main creator, and where it stands (status and progress, or a tick if it's already in your library).
+- **Adding:** fetches details first (cached 30 days). If details can't be fetched, the work is added from the search hit's fields and refreshed later. When the sources have nothing, the last row of `add`, `start` or `finish` opens Add Manually with the typed title.
+
+**Commands.** The bar reads `action title amount`, typed with plain spaces, and shows it as up to three segments as you type. A settled segment becomes a chip: the action as a small accent pill (red for `delete`), then the title with its tiny cover (and its kind, when two titles in view are the same). The segment being typed is the field after them, and its placeholder says what belongs there: "title", then for the amount "250, +3 or s2e4" (logging), "stars, and when" (finish), "1 to 5" (rate), "when, if not today" (start). The chips are only ever turned back into text for the core (`planCommand`): once the title is a chip, the request also says where the title ends (`titleEnd`) and which work it is (`pick`), so the core reads exactly what the chips show.
 
 | Typed | Records |
 |---|---|
@@ -924,11 +919,14 @@ Home is now the first view (see [Home](#home)); the heading keeps its old name s
 | `finish dune 4.5 mar 2019` | completed, ★★★★½, finished March 2019. Rating and date are optional, in either order; a date is a year, a month, a day, `today` or `yesterday`; none means today |
 | `rate dune 4`, `love dune`, `unlove dune` | the rating (1 to 5 stars in halves: ½ star can't be stored, the tiers start at ★), the ♥ |
 | `start mr robot [date]`, `add …`, `hold …`, `drop …`, `caught …`, `open …` | in progress (a finished work starts a reread), backlog, on hold, dropped, caught up, the work page |
+| `delete dune`, `remove dune` | out of your library, as the work page's Remove from Library: the entry and its history go; the stored work stays |
 
-- **Words:** read, watch(ed), play(ed), listen(ed) and log all log progress, and the verb isn't checked against the medium; finish(ed), done, complete; start, begin; add, backlog; hold, pause. Case doesn't matter. Logging progress on something in the backlog, on hold, dropped or to revisit also moves it to In Progress.
-- **The title** is matched in your library first: titles, alt titles, your abbreviations, initials (`tbate`), one typo. A better match always wins. Among equally good ones (one title as a web novel and as a manga), the work the command can run on comes first, then, for a position, the one counted in that unit and closest below it (`read tbate 250` means the manga at Ch. 249, not the novel at Vol. 9 of 12), then in-progress and recently touched works; the line names the kind when two entries share a title, and ↑ ↓ pick another row. Titles contain numbers, so the longest run of words that names a real title wins and the rest are arguments (`watched 86 3`, `finish blade runner 2049 4.5`, `rate persona 5 5`). When nothing matches, add, start, finish, hold, drop and log search the sources (same debounce and prefixes: `add b: blood meridian`) and ↩ adds the chosen hit with that status, rating, date or position.
-- **The bar** completes in grey (the action word, the title, then the next unit) and Tab takes it; in a command Tab only completes. A line under the field says exactly what ↩ records ("Dune · In Progress → Completed · ★★★★½ · finished 2019") or, when it can't run, why. The line comes from a rolled-back dry run of the same entry calls ↩ makes, and ↩ runs only while the line is still the same. After a command the field clears for the next one.
-- **Undo:** the confirmation pill has Undo (⌘Z while the field is empty), for the last command only, while the pill is up. The entry goes back exactly as it was (every column, dates, times completed, tier rank and `updated_at` included) and the events the command wrote are deleted: an undone typo isn't history. An entry the command added is removed; the stored work stays. Something else changing the entry since blocks the undo. Code: `src/shared/command.ts` (the grammar), `src/core/command.ts` (`planCommand`, `runCommand`, `undoCommand`).
+- **Words:** read, watch(ed), play(ed), listen(ed) and log all log progress, and the verb isn't checked against the medium; finish(ed), done, complete; start, begin; add, backlog; hold, pause; delete, remove. Case doesn't matter, and the chip shows the word as typed. Logging progress on something in the backlog, on hold, dropped or to revisit also moves it to In Progress.
+- **The title** is matched in your library first: titles, alt titles, your abbreviations, initials (`tbate`), one typo. A better match always wins. Among equally good ones (one title as a web novel and as a manga), the work the command can run on comes first, then, for a position, the one counted in that unit and closest below it (`read tbate 250` means the manga at Ch. 249, not the novel at Vol. 9 of 12), then in-progress and recently touched works. The rows under the field are the titles it could mean, best first, with cover, kind and where each stands; ↑ ↓ pick another. Titles contain numbers, so until the title is a chip the longest run of words that names a real title wins and the rest are arguments (`watched 86 3`, `finish blade runner 2049 4.5`, `rate persona 5 5`); a space after an argument settles the title chip and moves the arguments into the amount segment. `add`, `start` and `finish` also list hits from the sources under your library's rows; hold, drop and log search the sources only when nothing in your library matches (same debounce and prefixes). ↩ adds the chosen hit with that status, rating, date or position.
+- **The amount segment** lists values to take with Tab, each with what it means: for logging the next unit ("250 · Ch. 250, the next one"), `+3` and the other forms; for finish `today`, `yesterday` and ratings; for rate the star values (and which one it has now). ↑ ↓ pick one, and the effect line shows it before it's taken.
+- **The effect line** sits right under the field once there's an action, and stays while the amount is typed: the cover, the title (with the kind when it's shared), and each change as before → after with the new value in the accent ("Ch. 249 → Ch. 250", "In Progress → Completed · ★★★★½ · finished Mar 2019", "Add to Backlog"), ending in ↩ when it can run. When it can't, the same line says why in plain words, with no ↩. For `delete` it's a warning in red that says what goes with the entry ("Remove Dune from your library: its rating, notes and history go too"). Its words come from the plan (`CommandPlan.effect`, the same words as the one-line `preview`), which is a rolled-back dry run of the same entry calls ↩ makes, and ↩ runs only while the line is still the same.
+- **Keys** (inside the bar, unlisted): a space after a whole action word, or Tab, settles the action (a space never completes a partial word, so a search like "star wars" stays a search); Tab (or ↩ on a picked row) settles the title; ↑ ↓ choose a row; ↩ runs whenever the effect line ends in ↩, and otherwise takes the picked row; Backspace in an empty segment puts the last chip back to edit (Backspace on the action word, then a space, searches for that text instead); Esc closes. Letters always type.
+- **Undo:** after a command the bar clears to its empty state and stays open, and the confirmation pill has Undo (⌘Z while the field is empty), for the last command only, while the pill is up. The floating bar's window has no pill, so the bar shows the confirmation itself, with ⌘Z. The entry goes back exactly as it was (every column, dates, times completed, tier rank and `updated_at` included) and the events the command wrote are deleted: an undone typo isn't history. An entry the command added is removed; the stored work stays. Undoing a `delete` puts the entry and every one of its events back byte for byte, row ids included, and relinks the import items that pointed at it. Something else changing the entry since (or adding the work again, after a delete) blocks the undo. Code: `src/shared/command.ts` (the grammar), `src/core/command.ts` (`planCommand`, `runCommand`, `undoCommand`).
 
 **From any app.** The palette can also open as a small floating bar over whatever app you're in, with a system-wide shortcut (⌃⌥K unless you change it). It's **off by default**, because it means Compendium listens for that shortcut in every app; turn it on in Settings → Command Bar. The bar is its own frameless, transparent, always-on-top window showing only the palette (the `#/bar` page of the same UI), made the first time you use it and then shown and hidden, on the screen with the pointer, a fifth of the way down. The shortcut again, Esc, or clicking elsewhere hides it. Opening something ("show me") brings the main window forward on that page; a command that records something leaves the main window where it is and refreshes its views. Done with Esc or the shortcut, focus goes back to the app you were in. macOS only passes keys pressed in other apps to Compendium once it's allowed under Privacy & Security → Accessibility; until then the shortcut works only while Compendium is in front. The logic is in `src/bun/globalBar.ts`, the Electrobun side in `src/bun/globalBarNative.ts`.
 
@@ -1007,7 +1005,7 @@ Laid out like macOS System Settings: headed groups of rows, edited in place, eac
 | Cmd+1 to Cmd+8 | Home, Library, Tiers, Browse, Stats, Review, Import, Settings |
 | Cmd+[ / Cmd+] | Back / forward |
 
-- Keys that are simply how a focused control works aren't counted: typing, Tab completion and ↑ ↓ ↩ in the command bar (and Tab's scope), ← → `0` ↩ Esc on focused stars, Cmd+Enter to leave a note, arrows in menus, Enter in fields and dialogs, the year field on Roughly when?. Cmd+N (File → Add Manually…) stays in the menu bar, unlisted.
+- Keys that are simply how a focused control works aren't counted: typing, Space and Tab to settle a segment, ↑ ↓ ↩ and Backspace in the command bar, ← → `0` ↩ Esc on focused stars, Cmd+Enter to leave a note, arrows in menus, Enter in fields and dialogs, the year field on Roughly when?. Cmd+N (File → Add Manually…) stays in the menu bar, unlisted.
 - Page keys never fire while a text field has focus, or while a menu, dialog or the palette is open.
 
 **Hotkeys overlay.** `?` (anywhere but a text field) or the sidebar's Hotkeys item opens a small frosted card: the keys above, then "In the command bar": the shape `action media quantifier` and six commands to copy. Esc, `?` again or a click outside closes it; while it's open no page key fires behind it, and any menu command closes it. Its list is `src/ui/lib/shortcuts.ts`; a test fails if it grows past ten rows.
@@ -1629,8 +1627,8 @@ getStats({ year, includeProvisional }) · getDiary({ before, group }): { days; n
 listRoughlyWhen() · setRoughDate({ entryId, finishedOn })   // "2019", "2019-03", "2019-03-04" or null
 
 // Commands in the ⌘K palette (src/core/command.ts)
-planCommand({ text, kinds, pick? }): { candidates; search; target; preview; problem; ghost }   // a dry run: writes nothing
-runCommand({ text, kinds, pick?, expect }): { message; undo; open }   // plans again; runs only if the preview is still `expect`
+planCommand({ text, kinds, pick?, titleEnd? }): { candidates; search; target; preview; effect; titleEnd; next; problem; ghost }   // a dry run: writes nothing
+runCommand({ text, kinds, pick?, titleEnd?, expect }): { message; undo; open }   // plans again; runs only if the preview is still `expect`
 undoCommand({ token })                                  // the last command only
 ```
 
