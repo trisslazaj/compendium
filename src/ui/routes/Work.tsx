@@ -12,7 +12,8 @@ import { WorkForm } from "../components/WorkForm";
 import { useKeys } from "../lib/keys";
 import { useEntryActions, useRefreshLibrary } from "../lib/mutations";
 import { bump as bumpAnim, EASE, pop, reducedMotion } from "../lib/motion";
-import { AGAIN, DEFAULT_UNIT, formatDate, KIND_LABEL, KINDS, ROLE_LABEL, shortDate, STATUS_LABEL, STATUS_ORDER, stars, UNIT_LABEL, UNIT_PLURAL, VERB } from "../lib/format";
+import { formatDate, ROLE_LABEL, shortDate, STATUS_LABEL, STATUS_ORDER, stars, UNIT_LABEL, UNIT_PLURAL } from "../lib/format";
+import { isSquare, kindInfo, kindLabel, useKinds } from "../lib/kinds";
 import { StarText, Stars } from "../components/Stars";
 
 // The work page (/work/$workId). The layout pieces (DetailLayout, Hero, WorkSections) are shared
@@ -42,11 +43,13 @@ export function WorkPage() {
 	// it's saved as a hand edit, so a refresh from the source won't undo it.
 	const changeKind = async (k: Kind) => {
 		if (k === work.kind) return;
-		const unit = work.unit === DEFAULT_UNIT[work.kind] && DEFAULT_UNIT[k] !== work.unit ? { unit: DEFAULT_UNIT[k] } : {};
+		// Still counting in the old kind's default unit? Then switch to the new kind's.
+		const [was, now] = [kindInfo(work.kind).unit, kindInfo(k).unit];
+		const unit = work.unit === was && now !== work.unit ? { unit: now } : {};
 		const r = await api.updateWork({ workId: work.id, patch: { kind: k, ...unit } });
 		if (!r.ok) return toast(r.error, "error");
 		refresh();
-		toast(`${work.title} is now filed under ${KIND_LABEL[k]}.`);
+		toast(`${work.title} is now filed under ${kindLabel(k)}.`);
 	};
 
 	return (
@@ -115,7 +118,7 @@ export function DetailLayout({
 	children: ReactNode;
 }) {
 	const tint = work.coverColor ?? "#5b615f";
-	const width = work.kind === "album" ? 300 : 260;
+	const width = isSquare(work.kind) ? 300 : 260;
 	return (
 		<div
 			className="relative min-h-full"
@@ -146,6 +149,7 @@ export function Hero({ work, onKind }: { work: WorkView; onKind?: (k: Kind) => v
 	const creator = work.creators[0]?.name;
 	const alt = work.altTitles.find((t) => t !== work.title);
 	const [kindMenu, setKindMenu] = useState<HTMLElement | null>(null);
+	const kinds = useKinds();
 	const rest = [work.year, work.releaseStatus && work.releaseStatus !== "finished" ? RELEASE_LABEL[work.releaseStatus] : null].filter(Boolean);
 	return (
 		<header>
@@ -157,11 +161,11 @@ export function Hero({ work, onKind }: { work: WorkView; onKind?: (k: Kind) => v
 						className={`-ml-1.5 flex items-center gap-1 rounded-md px-1.5 py-0.5 uppercase tracking-[0.04em] hover:bg-fill hover:text-text ${kindMenu ? "bg-fill text-text" : ""}`}
 						onClick={(e) => setKindMenu(kindMenu ? null : e.currentTarget)}
 					>
-						{KIND_LABEL[work.kind]}
+						{kindLabel(work.kind)}
 						<Chevron />
 					</button>
 				) : (
-					KIND_LABEL[work.kind]
+					kindLabel(work.kind)
 				)}
 				{rest.map((x) => (
 					<span key={String(x)} className="whitespace-pre">
@@ -173,7 +177,7 @@ export function Hero({ work, onKind }: { work: WorkView; onKind?: (k: Kind) => v
 			{kindMenu && onKind && (
 				<Menu
 					anchor={kindMenu}
-					items={KINDS.map((k) => ({ label: KIND_LABEL[k], value: k, on: k === work.kind }))}
+					items={kinds.all.map((k) => ({ label: k.label, value: k.id, on: k.id === work.kind }))}
 					onPick={(v) => onKind(v as Kind)}
 					onClose={() => setKindMenu(null)}
 				/>
@@ -337,7 +341,7 @@ function EntryPanel({
 		set({ loved: !entry.loved });
 	};
 	const bump = (d: 1 | 0.5) => {
-		if (!tracksProgress || entry.progress.text) return toast(entry.progress.text ? "Progress is a note right now. Click it to set a number." : `${KIND_LABEL[work.kind]}s don't track progress.`);
+		if (!tracksProgress || entry.progress.text) return toast(entry.progress.text ? "Progress is a note right now. Click it to set a number." : `${kindInfo(work.kind).pluralLabel} don't track progress.`);
 		if (d === 0.5 && unit !== "chapter" && unit !== "volume") return toast("Half steps are for chapters and volumes.");
 		bumpAnim(plus.current);
 		actions.bump(entry.id, d);
@@ -373,7 +377,7 @@ function EntryPanel({
 
 	// Everything you don't need every day lives in the ⋯ menu.
 	const moreItems: MenuItem[] = [
-		...(entry.status === "completed" ? [{ label: `Start ${AGAIN[VERB[work.kind]] ?? "Reread"}`, value: "reread" }] : []),
+		...(entry.status === "completed" ? [{ label: `Start ${kindInfo(work.kind).again}`, value: "reread" }] : []),
 		...(!entry.startedOn || !entry.finishedOn ? [{ label: "Set Dates…", value: "dates" }] : []),
 		...(entry.rating !== null ? [{ label: "Rating Might Change", value: "provisional", on: entry.provisional, hint: "p" }] : []),
 		{ label: "I Own a Copy", value: "owned", on: entry.owned },
@@ -407,7 +411,7 @@ function EntryPanel({
 			</span>,
 		);
 	meta.push(<span key="a">Added {formatDate(localDay(new Date(entry.createdAt)))}</span>);
-	if (entry.status === "in_progress" && entry.timesCompleted > 0) meta.push(<Tag key="r">{AGAIN[VERB[work.kind]] ?? "Reread"}</Tag>);
+	if (entry.status === "in_progress" && entry.timesCompleted > 0) meta.push(<Tag key="r">{kindInfo(work.kind).again}</Tag>);
 	if (entry.timesCompleted > 1) meta.push(<Tag key="x">×{entry.timesCompleted}</Tag>);
 	if (entry.owned) meta.push(<Tag key="o">Owned</Tag>);
 	// "Not started" next to something finished or not begun is noise.
@@ -1056,7 +1060,7 @@ export function phrase(e: HistoryEvent, kind: Kind, unit: Unit): string {
 			if (!p) return "Progress cleared";
 			if (p.text) return `Progress: ${quote(p.text)}`;
 			const short = progressShort(p, unit);
-			return short ? `${VERB[kind]} ${short}` : "Progress cleared";
+			return short ? `${kindInfo(kind).verb} ${short}` : "Progress cleared";
 		}
 		case "rating":
 			return e.to === null ? "Cleared the rating" : `Rated ${stars(e.to as number)}`;

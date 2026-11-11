@@ -15,11 +15,11 @@ import { parseCsv, parseCsvObjects, toCsv } from "../src/core/import/csv";
 import { classifyPath, letterboxdDrafts, readLetterboxdPath } from "../src/core/import/letterboxd";
 import { matchKey, pickAutoMatch } from "../src/core/import/match";
 import { createImportService } from "../src/core/import/service";
-import { DEFAULT_UNIT } from "../src/core/kinds";
+import { builtinRegistry } from "../src/shared/kinds";
 import { getSetting } from "../src/core/settings";
 import type { SourceService } from "../src/core/sources/service";
 import { insertManualWork } from "../src/core/works";
-import type { CatalogHit, HitRef, Kind, SourceId } from "../src/shared/rpc";
+import type { BuiltinKind, CatalogHit, HitRef, Kind, SourceId } from "../src/shared/rpc";
 
 // A clock we can move: Nov 6 2026, 9:00 local.
 function makeClock(start = new Date(2026, 10, 6, 9, 0)) {
@@ -27,7 +27,7 @@ function makeClock(start = new Date(2026, 10, 6, 9, 0)) {
 	return Object.assign(() => new Date(t), { advance: (ms: number) => (t += ms) });
 }
 
-const hit = (source: SourceId, sourceId: string, kind: Kind, title: string, year: number | null = null, altTitles: string[] = []): CatalogHit => ({
+const hit = (source: SourceId, sourceId: string, kind: BuiltinKind, title: string, year: number | null = null, altTitles: string[] = []): CatalogHit => ({
 	source,
 	sourceId,
 	kind,
@@ -542,7 +542,7 @@ describe("COMPENDIUM export round trip", () => {
 					   FROM entries e JOIN works w ON w.id = e.work_id ORDER BY w.source, w.source_id, w.title`,
 				)
 				.all() as Record<string, unknown>[]
-		).map((r) => ({ ...r, progress_unit: r.progress_value === null && r.progress_text === null ? r.progress_unit : (r.progress_unit ?? DEFAULT_UNIT[r.kind as Kind]) }));
+		).map((r) => ({ ...r, progress_unit: r.progress_value === null && r.progress_text === null ? r.progress_unit : (r.progress_unit ?? builtinRegistry.info(r.kind as Kind).unit) }));
 
 	test("the file has the visible markers in the note's layout", () => {
 		const db = openDatabase(":memory:");
@@ -575,7 +575,7 @@ describe("COMPENDIUM export round trip", () => {
 		expect(drafts.flatMap((d) => d.warnings)).toEqual([]);
 
 		// The fake matcher knows the seeded works, so the round trip never needs the network.
-		const catalog = SEEDS.filter((s) => s.source).map((s) => hit(s.source as SourceId, s.sourceId!, s.kind, s.title));
+		const catalog = SEEDS.filter((s) => s.source).map((s) => hit(s.source as SourceId, s.sourceId!, s.kind as BuiltinKind, s.title));
 		const b = setup(catalog);
 		const id = await b.run("compendium", { text: md });
 		expect(b.calls.search).toEqual([]); // every line named its work

@@ -7,7 +7,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../rpc";
 import { HitCover } from "../components/Cover";
 import { useKeys } from "../lib/keys";
-import { KIND_LABEL, kindYear, plural, relDay, STATUS_LABEL, stars } from "../lib/format";
+import { kindYear, plural, relDay, STATUS_LABEL, stars } from "../lib/format";
+import { kindLabel } from "../lib/kinds";
 import type { CatalogHit, HitRef, ImportItemView, ImportOrigin, ImportSessionView } from "../../shared/rpc";
 
 type Choice = { hit: HitRef } | { manual: true } | { skip: true };
@@ -368,7 +369,7 @@ function useReviewKeys(review: ImportItemView[], choose: (item: ImportItemView, 
 }
 
 export function ParsedLine({ item }: { item: ImportItemView }) {
-	const bits = [KIND_LABEL[item.kind], STATUS_LABEL[item.status], item.progressLabel, item.rating ? stars(item.rating) : null, item.note ? `“${item.note}”` : null];
+	const bits = [kindLabel(item.kind), STATUS_LABEL[item.status], item.progressLabel, item.rating ? stars(item.rating) : null, item.note ? `“${item.note}”` : null];
 	return (
 		<>
 			<div className="truncate font-mono text-[11.5px] text-text-3" title={item.raw}>
@@ -450,10 +451,10 @@ function CompactList({ items, onChoose }: { items: ImportItemView[]; onChoose: (
 						: chosen
 							? `${chosen.subtitle || kindYear(chosen.kind, chosen.year)} · ${chosen.source}`
 							: item.choice && "manual" in item.choice
-								? `${KIND_LABEL[item.kind]} · added by hand`
+								? `${kindLabel(item.kind)} · added by hand`
 								: item.choice && "hit" in item.choice
-									? `${KIND_LABEL[item.choice.hit.kind]} · ${item.choice.hit.source}`
-									: KIND_LABEL[item.kind];
+									? `${kindLabel(item.choice.hit.kind)} · ${item.choice.hit.source}`
+									: kindLabel(item.kind);
 				return (
 					<li key={item.id} className={rise}>
 						<div className="flex items-center gap-3 py-1.5">

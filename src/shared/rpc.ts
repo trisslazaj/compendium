@@ -4,7 +4,8 @@
 
 // --- vocabulary ------------------------------------------------------------------
 
-export type Kind =
+/** The 12 kinds Compendium ships with. The source adapters only ever produce these. */
+export type BuiltinKind =
 	| "movie"
 	| "show"
 	| "anime"
@@ -17,6 +18,58 @@ export type Kind =
 	| "comic"
 	| "game"
 	| "album";
+
+/**
+ * A kind id: a built-in one, or a custom kind you added (settings key custom_kinds), like "podcast".
+ * Deliberately open: whatever needs to know about a kind asks the registry in src/shared/kinds.ts,
+ * which answers for any id, even one that's since been removed.
+ */
+export type Kind = string;
+
+export type CoverShape = "portrait" | "square";
+
+/** A kind you added yourself (settings key custom_kinds). Manual-only: no source searches it. */
+export interface CustomKind {
+	/** a-z, 0-9 and _, starting with a letter, never a built-in id. Stored in works.kind, so it never changes. */
+	id: string;
+	/** As menus show it: "Podcast", "Board Game". */
+	name: string;
+	/** "Podcasts", "Board Games". */
+	plural: string;
+	/** What a new work of this kind counts progress in. */
+	unit: Unit;
+	/** The diary verb: "Listened to", "Played". */
+	verb: string;
+	/** What finishing one is called in the diary. "Finished" when left out. */
+	finishVerb?: string;
+	coverShape: CoverShape;
+}
+
+/** Everything the app knows about one kind. Built by the registry in src/shared/kinds.ts. */
+export interface KindInfo {
+	id: Kind;
+	/** Title Case, for menus, badges and headings: "Light Novel". */
+	label: string;
+	/** "Light Novels" */
+	pluralLabel: string;
+	/** Lowercase, for sentences: "1 light novel", "3 light novels". */
+	noun: string;
+	nounPlural: string;
+	/** Progress in the diary: "Read Ch. 42", "Watched Ep. 3", "Listened to Track 4". */
+	verb: string;
+	/** Finishing one in the diary: "Finished", "Watched", "Listened". */
+	finishVerb: string;
+	/** A second pass, for "Start Reread" and the tag on a card: "Reread", "Rewatch", "Replay". */
+	again: string;
+	/** Starting a second pass in the diary: "Started a reread", "Listening again". */
+	rereadPhrase: string;
+	/** What a new work of this kind counts progress in. */
+	unit: Unit;
+	coverShape: CoverShape;
+	/** The role a hand-made work's first creator starts with: author, director, developer… */
+	role: string;
+	builtin: boolean;
+}
 
 export type Status = "in_progress" | "caught_up" | "on_hold" | "revisit" | "hiatus" | "dropped" | "backlog" | "completed";
 export type Unit = "episode" | "chapter" | "volume" | "page" | "track" | "none";
@@ -200,7 +253,7 @@ export type SourceId =
 export interface CatalogHit {
 	source: SourceId;
 	sourceId: string;
-	kind: Kind;
+	kind: BuiltinKind;
 	/** "heuristic" when the kind was guessed (e.g. MangaUpdates "Novel" → light or web novel). */
 	kindFrom: "source" | "heuristic";
 	title: string;
@@ -219,7 +272,7 @@ export interface CatalogHit {
 export interface HitRef {
 	source: SourceId;
 	sourceId: string;
-	kind: Kind;
+	kind: BuiltinKind;
 }
 
 export type BrowseSort = "trending" | "popular" | "top_rated" | "new";
@@ -250,7 +303,7 @@ export interface BrowseOptions {
 export interface SearchPlanItem {
 	source: SourceId;
 	name: string;
-	kinds: Kind[];
+	kinds: BuiltinKind[];
 }
 
 // --- home, stats, import, backup ---------------------------------------------------
@@ -413,8 +466,18 @@ export interface CoreApi {
 	/** Opens the work's page on its source (TVmaze, Kitsu…) in the default browser. Only the stored URL, never one from the UI. */
 	openSourcePage(p: { workId: string }): Promise<Result>;
 
+	// kinds
+	/** Every kind (built-in, then custom) with its registry info; your custom kinds as stored; how many library works use each kind. */
+	listKinds(p: Record<string, never>): Promise<{ kinds: KindInfo[]; custom: CustomKind[]; works: Record<Kind, number> }>;
+	/** Replaces the custom kinds list. Refuses to remove a kind that works in your library still use. */
+	saveCustomKinds(p: { kinds: CustomKind[] }): Promise<Result>;
+
 	// library (M1)
-	getLibraryMeta(p: Record<string, never>): Promise<{ groups: MediumGroup[]; tiers: Tier[] }>;
+	/**
+	 * Medium groups (with a trailing "Other" group for kinds no group lists), tier labels, every kind
+	 * with its registry info, and the palette's kind prefixes ("mg" → manga).
+	 */
+	getLibraryMeta(p: Record<string, never>): Promise<{ groups: MediumGroup[]; tiers: Tier[]; kinds: KindInfo[]; prefixes: Record<string, Kind> }>;
 	listLibrary(p: LibraryQuery): Promise<{ cards: EntryCard[]; counts: Record<Status | "all", number> }>;
 	getWork(p: { workId: string }): Promise<{ work: WorkView; entry: EntryView | null; history: HistoryEvent[] } | null>;
 	addManual(p: { work: WorkInput; status: Status; cover?: CoverInput }): Promise<

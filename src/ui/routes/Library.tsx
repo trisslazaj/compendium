@@ -10,7 +10,8 @@ import { useEntryKeys } from "../lib/cardKeys";
 import { useKeys } from "../lib/keys";
 import { contentEl, useReflow } from "../lib/motion";
 import { useGridSelection, useOpenWork, type GridSelection } from "../lib/selection";
-import { KIND_LABEL, LIBRARY_TABS, plural, relDay, STATUS_LABEL, STATUS_ORDER, tabForStatus, type LibraryTab } from "../lib/format";
+import { LIBRARY_TABS, plural, relDay, STATUS_LABEL, STATUS_ORDER, tabForStatus, type LibraryTab } from "../lib/format";
+import { isSquare, kindInfo, kindLabel } from "../lib/kinds";
 import { Stars } from "../components/Stars";
 
 const SORTS: Record<Sort, string> = {
@@ -118,13 +119,13 @@ export function LibraryPage() {
 		if (el) el.scrollTop = 0;
 	};
 	const groups = meta.data?.groups ?? [];
-	const mediaLabel = kind ? KIND_LABEL[kind] : (groups.find((g) => g.id === group)?.name ?? "All Media");
+	const mediaLabel = kind ? kindLabel(kind) : (groups.find((g) => g.id === group)?.name ?? "All Media");
 	const mediaOptions: PopOption<string>[] = [
 		{ value: "", label: "All Media", on: !group && !kind },
 		"-",
 		...groups.flatMap((g): PopOption<string>[] => [
 			{ value: `g:${g.id}`, label: g.name, on: group === g.id && !kind },
-			...(g.kinds.length > 1 ? g.kinds.map((k) => ({ value: `k:${g.id}:${k}`, label: KIND_LABEL[k], on: kind === k, indent: true })) : []),
+			...(g.kinds.length > 1 ? g.kinds.map((k) => ({ value: `k:${g.id}:${k}`, label: kindLabel(k), on: kind === k, indent: true })) : []),
 		]),
 	];
 	const total = counts?.all ?? 0;
@@ -241,7 +242,7 @@ export function LibraryPage() {
 				{lib.data && !shown.length && (total > 0 || filtered) && (
 					<div className="empty">
 						<b>No results</b>
-						{debouncedQ ? `Nothing in your library matches “${debouncedQ}”.` : group || kind ? `No ${mediaLabel.toLowerCase()} in your library yet.` : "Nothing here with these filters."}
+						{debouncedQ ? `Nothing in your library matches “${debouncedQ}”.` : group || kind ? `No ${kind ? kindInfo(kind).nounPlural : mediaLabel.toLowerCase()} in your library yet.` : "Nothing here with these filters."}
 						{(group || kind) && (
 							<div className="actions">
 								<button
@@ -324,17 +325,17 @@ function ListView({ cards, bind, sortKey, dir, onSort }: { cards: Item[]; bind: 
 			</div>
 			{cards.map((c) => (
 				<div key={c.key} className="lrow" {...bind(c.key)}>
-					<Cover title={c.title} kind={c.kind} src={c.thumb} width={c.kind === "album" ? 32 : 26} className="flat" vt={`cv-${c.workId}`} />
+					<Cover title={c.title} kind={c.kind} src={c.thumb} width={isSquare(c.kind) ? 32 : 26} className="flat" vt={`cv-${c.workId}`} />
 					<div className="ltitle">
 						<b>
 							{c.title}
-							{c.rereading && <span className="tag">Reread</span>}
+							{c.rereading && <span className="tag">{kindInfo(c.kind).again}</span>}
 							{!c.rereading && c.timesCompleted > 1 && <span className="tag">×{c.timesCompleted}</span>}
 							{c.needsWhy && <span className="tag">Why?</span>}
 						</b>
 						{c.creator && <span className="muted">{c.creator}</span>}
 					</div>
-					<div className="muted">{KIND_LABEL[c.kind]}</div>
+					<div className="muted">{kindLabel(c.kind)}</div>
 					<div className="muted">{STATUS_LABEL[c.status]}</div>
 					<div className="muted">{c.progressLabel ?? "—"}</div>
 					<div className="muted">{c.rating ? <Stars rating={c.rating} provisional={c.provisional} /> : "—"}</div>
@@ -354,7 +355,7 @@ function sortList(cards: Item[], key: ListKey, dir: 1 | -1): Item[] {
 			case "title":
 				return c.title.toLowerCase();
 			case "kind":
-				return KIND_LABEL[c.kind];
+				return kindLabel(c.kind);
 			case "status":
 				return STATUS_ORDER.indexOf(c.status);
 			case "progress":

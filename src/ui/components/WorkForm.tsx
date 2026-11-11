@@ -3,26 +3,12 @@ import { useNavigate } from "@tanstack/react-router";
 import type { CoverInput, Creator, Kind, Status, Unit, WorkInput, WorkView } from "../../shared/rpc";
 import { api } from "../rpc";
 import { useRefreshLibrary } from "../lib/mutations";
-import { DEFAULT_UNIT, KIND_LABEL, KINDS, ROLES, ROLE_LABEL, STATUS_LABEL, STATUS_ORDER, UNIT_LABEL } from "../lib/format";
+import { ROLES, ROLE_LABEL, STATUS_LABEL, STATUS_ORDER, UNIT_LABEL } from "../lib/format";
+import { kindInfo, useKinds } from "../lib/kinds";
 import { useUiActions } from "../state";
 import { Dialog } from "./Dialog";
 
 const UNITS: Unit[] = ["chapter", "episode", "volume", "page", "track", "none"];
-
-const DEFAULT_ROLE: Record<Kind, string> = {
-	movie: "director",
-	show: "creator",
-	anime: "studio",
-	manga: "author",
-	manhwa: "author",
-	manhua: "author",
-	web_novel: "author",
-	light_novel: "author",
-	comic: "writer",
-	book: "author",
-	game: "developer",
-	album: "musician",
-};
 
 /** Add a work by hand (optionally prefilled with `initialTitle`), or (with `work`) edit a hand-added one. */
 export function WorkForm({ work, onClose, initialTitle }: { work?: WorkView; onClose: () => void; initialTitle?: string }) {
@@ -30,13 +16,15 @@ export function WorkForm({ work, onClose, initialTitle }: { work?: WorkView; onC
 	const refresh = useRefreshLibrary();
 	const { toast } = useUiActions();
 	const editing = Boolean(work);
+	// Every kind, custom ones included: the registry gives each one's default unit and creator role.
+	const kinds = useKinds();
 
 	const [title, setTitle] = useState(work?.title ?? initialTitle ?? "");
 	const [kind, setKind] = useState<Kind>(work?.kind ?? "manga");
 	const [status, setStatus] = useState<Status>("backlog");
 	const [releaseDate, setReleaseDate] = useState(work?.releaseDate ?? "");
-	const [creators, setCreators] = useState<Creator[]>(work?.creators.length ? work.creators : [{ name: "", role: DEFAULT_ROLE[work?.kind ?? "manga"] }]);
-	const [unit, setUnit] = useState<Unit>(work?.unit ?? DEFAULT_UNIT[work?.kind ?? "manga"]);
+	const [creators, setCreators] = useState<Creator[]>(work?.creators.length ? work.creators : [{ name: "", role: kindInfo(work?.kind ?? "manga").role }]);
+	const [unit, setUnit] = useState<Unit>(work?.unit ?? kindInfo(work?.kind ?? "manga").unit);
 	const [totalUnits, setTotalUnits] = useState(work?.totalUnits?.toString() ?? "");
 	const [seasons, setSeasons] = useState(work?.seasonEpisodes?.join(", ") ?? "");
 	const [synopsis, setSynopsis] = useState(work?.synopsis ?? "");
@@ -47,8 +35,8 @@ export function WorkForm({ work, onClose, initialTitle }: { work?: WorkView; onC
 
 	const changeKind = (k: Kind) => {
 		setKind(k);
-		if (!editing) setUnit(DEFAULT_UNIT[k]);
-		setCreators((cs) => cs.map((c, i) => (i === 0 && !c.name ? { ...c, role: DEFAULT_ROLE[k] } : c)));
+		if (!editing) setUnit(kinds.info(k).unit);
+		setCreators((cs) => cs.map((c, i) => (i === 0 && !c.name ? { ...c, role: kinds.info(k).role } : c)));
 	};
 
 	const build = (): WorkInput | string => {
@@ -113,9 +101,10 @@ export function WorkForm({ work, onClose, initialTitle }: { work?: WorkView; onC
 				<div className="grid grid-cols-2 gap-3">
 					<Field label="Kind">
 						<select className={input} value={kind} onChange={(e) => changeKind(e.target.value as Kind)}>
-							{KINDS.map((k) => (
-								<option key={k} value={k}>
-									{KIND_LABEL[k]}
+							{/* A kind that's since been removed still shows, so editing other fields keeps it. */}
+							{(kinds.has(kind) ? kinds.all : [...kinds.all, kinds.info(kind)]).map((k) => (
+								<option key={k.id} value={k.id}>
+									{k.label}
 								</option>
 							))}
 						</select>

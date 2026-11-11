@@ -1,21 +1,22 @@
 // The sources service: search fan-out, the image cache, previews, adding from hits, rematching and
 // browse. Everything the UI asks of a source comes through here; adapters never see the database.
 import { z } from "zod";
-import type { BrowseOptions, BrowseSort, CatalogHit, CoreApi, Kind, SearchPlanItem, WorkView } from "../../shared/rpc";
+import type { BrowseOptions, BrowseSort, BuiltinKind, CatalogHit, CoreApi, HitRef, Kind, SearchPlanItem, WorkView } from "../../shared/rpc";
 import { setCover } from "../covers";
 import { transaction, type Db } from "../db/database";
 import { nowIso, type Clock } from "../db/time";
 import * as entries from "../entries";
-import { KINDS, Kind as KindZ, Status as StatusZ } from "../kinds";
-import { listLibrary } from "../library";
+import { BUILTIN_KINDS, isBuiltinKind } from "../../shared/kinds";
+import { BuiltinKind as BuiltinKindZ, Status as StatusZ } from "../kinds";
+import { getKinds } from "../customKinds";
+import { listLibrary, mediumGroups } from "../library";
 import { isAllowedUrl } from "../net/allowlist";
 import type { FetchFn } from "../net/http";
 import { createImageCache } from "../net/images";
 import { pruneApiCache } from "../net/sourceFetch";
 import type { SecretStore } from "../secrets";
-import { getSetting } from "../settings";
 import { getWorkRow } from "../works";
-import { createSourceRegistry, SEARCH_ORDER, type AdapterFactory, type QueueStatus } from "./registry";
+import { createSourceRegistry, searchOrder, type AdapterFactory, type QueueStatus } from "./registry";
 import { cleanDetails, findWorkBySource, upsertWorkFromDetails } from "./store";
 import { SourceError, type SourceAdapter, type SourceDetails } from "./types";
 
@@ -53,7 +54,7 @@ export interface SourceService extends Api {
 	/** For import matching: search the primary source(s) for these kinds, background priority. */
 	searchForImport(q: string, kinds: Kind[], year?: number | null): Promise<CatalogHit[]>;
 	/** For import commit: fetch details and store the work (no entry). Returns the work id. */
-	upsertWorkFromHit(ref: { source: CatalogHit["source"]; sourceId: string; kind: Kind }): Promise<string>;
+	upsertWorkFromHit(ref: HitRef): Promise<string>;
 }
 
 const SEARCH_LIMIT = 8;
@@ -63,7 +64,8 @@ const MAX_BROWSE_PAGES = 6;
 const ALL_SORTS: BrowseSort[] = ["trending", "popular", "top_rated", "new"];
 const HOUR = 3600_000;
 
-const HitRefZ = z.object({ source: z.string().min(1).max(40), sourceId: z.string().min(1).max(300), kind: KindZ });
+// Hits come from sources, so their kind is always a built-in one.
+const HitRefZ = z.object({ source: z.string().min(1).max(40), sourceId: z.string().min(1).max(300), kind: BuiltinKindZ });
 const AddZ = HitRefZ.extend({ status: StatusZ, rating: z.number().int().min(2).max(10).nullable().optional() });
 
 /** Short, plain words for the UI. Raw server details stay out of it. */
@@ -169,7 +171,7 @@ export function createSourceService(deps: SourceServiceDeps): SourceService {
 	}
 
 	/** Details for a hit, with ids normalised so the hit's own id is always recorded. */
-	async function fetchDetails(adapter: SourceAdapter, ref: { sourceId: string; kind: Kind }, priority: "interactive" | "background") {
+	async function fetchDetails(adapter: SourceAdapter, ref: { sourceId: string; kind: BuiltinKind }, priority: "interactive" | "background") {
 		const d = await adapter.details(ref.sourceId, ref.kind, { priority });
 		const details: SourceDetails = { ...d, source: d.source ?? adapter.id, sourceId: d.sourceId ? String(d.sourceId) : ref.sourceId };
 		// Some sources resolve a hit to another id on details (a MusicBrainz release to its release group).
@@ -215,27 +217,27 @@ export function createSourceService(deps: SourceServiceDeps): SourceService {
 		});
 	}
 
-	type BrowsePlan = { adapter: SourceAdapter | null; kinds: Kind[]; missing: SourceAdapter[] };
+	type BrowsePlan = { adapter: SourceAdapter | null; kinds: BuiltinKind[]; missing: SourceAdapter[] };
 
 	async function planBrowse(group: string): Promise<BrowsePlan> {
-		const groups = getSetting(db, "medium_groups");
-		const g = groups.find((x) => x.id === group);
+		// The groups the UI shows, trailing "Other" included.
+		const g = mediumGroups(db, getKinds(db)).find((x) => x.id === group);
 		let candidates = registry.browseCandidates(group);
 		if (candidates.length === 0 && g) {
 			// A group you made yourself: try the sources that search its kinds.
-			const ids = [...new Set(g.kinds.flatMap((k) => SEARCH_ORDER[k] ?? []))];
+			const ids = [...new Set(g.kinds.flatMap(searchOrder))];
 			candidates = ids.map((id) => registry.get(id)).filter((a): a is SourceAdapter => !!a);
 		}
 		candidates = candidates.filter((a) => typeof a.browse === "function");
 		const enabled = await Promise.all(candidates.map((a) => registry.isEnabled(a.id)));
 		const adapter = candidates.find((_, i) => enabled[i]) ?? null;
 		const missing = candidates.filter((a, i) => !enabled[i] && a.keys.length > 0);
-		const groupKinds = g?.kinds ?? [];
+		const groupKinds = (g?.kinds ?? []).filter(isBuiltinKind); // a custom kind has nothing to browse
 		const kinds = adapter ? groupKinds.filter((k) => adapter.kinds.includes(k)) : groupKinds;
 		return { adapter, kinds: kinds.length ? kinds : (adapter?.kinds ?? groupKinds), missing };
 	}
 
-	async function genresFor(adapter: SourceAdapter, kinds: Kind[]): Promise<string[]> {
+	async function genresFor(adapter: SourceAdapter, kinds: BuiltinKind[]): Promise<string[]> {
 		if (!adapter.genres) return [];
 		const key = `${adapter.id}:${kinds.join(",")}`;
 		const hit = genreCache.get(key);
@@ -258,7 +260,8 @@ export function createSourceService(deps: SourceServiceDeps): SourceService {
 
 	return {
 		async searchPlan(p) {
-			const scope = p.scope === "all" ? [...KINDS] : (p.scope ?? []).filter((k) => (KINDS as readonly string[]).includes(k));
+			// Custom kinds drop out here: no source searches them.
+			const scope = p.scope === "all" ? [...BUILTIN_KINDS] : (p.scope ?? []).filter(isBuiltinKind);
 			const plan = new Map<string, SearchPlanItem>();
 			for (const kind of scope) {
 				const primary = (await registry.searchChain(kind))[0];
@@ -282,7 +285,7 @@ export function createSourceService(deps: SourceServiceDeps): SourceService {
 			const q = String(p.q ?? "").trim();
 			if (!q) return { hits: [], error: null };
 			if (!(await registry.isEnabled(adapter.id))) return { hits: [], error: `${adapter.name} needs an API key. Add it in Settings.` };
-			const wanted = (p.kinds ?? []).filter((k) => adapter.kinds.includes(k));
+			const wanted = (p.kinds ?? []).filter(isBuiltinKind).filter((k) => adapter.kinds.includes(k));
 			const kinds = wanted.length ? wanted : adapter.kinds;
 			const t = track(String(p.requestId));
 			try {
@@ -474,8 +477,8 @@ export function createSourceService(deps: SourceServiceDeps): SourceService {
 			const query = q.trim();
 			if (!query) return [];
 			// Kinds that share a source chain are searched together.
-			const chains = new Map<string, { chain: SourceAdapter[]; kinds: Kind[] }>();
-			for (const kind of kinds) {
+			const chains = new Map<string, { chain: SourceAdapter[]; kinds: BuiltinKind[] }>();
+			for (const kind of kinds.filter(isBuiltinKind)) {
 				const chain = await registry.searchChain(kind);
 				if (!chain.length) continue;
 				const key = chain.map((a) => a.id).join(",");

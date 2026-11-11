@@ -1,4 +1,5 @@
 import type { Kind, Status, Unit } from "../../shared/rpc";
+import { kindLabel } from "./kinds";
 
 export const STATUS_ORDER: Status[] = ["in_progress", "caught_up", "hiatus", "on_hold", "revisit", "dropped", "backlog", "completed"];
 
@@ -24,22 +25,7 @@ export const STATUS_LABEL: Record<Status, string> = {
 	completed: "Completed",
 };
 
-export const KIND_LABEL: Record<Kind, string> = {
-	movie: "Movie",
-	show: "Show",
-	anime: "Anime",
-	manga: "Manga",
-	manhwa: "Manhwa",
-	manhua: "Manhua",
-	light_novel: "Light Novel",
-	web_novel: "Web Novel",
-	book: "Book",
-	comic: "Comic",
-	game: "Game",
-	album: "Album",
-};
-
-export const KINDS = Object.keys(KIND_LABEL) as Kind[];
+// Kind labels, verbs and default units live in the kind registry: see lib/kinds.ts.
 
 export const UNIT_LABEL: Record<Unit, string> = {
 	episode: "Episode",
@@ -105,24 +91,8 @@ export function titleHue(title: string): number {
 
 /** "Manga · 1997", or just "Manga" when the year is unknown. */
 export function kindYear(kind: Kind, year: number | null | undefined): string {
-	return year ? `${KIND_LABEL[kind]} · ${year}` : KIND_LABEL[kind];
+	return year ? `${kindLabel(kind)} · ${year}` : kindLabel(kind);
 }
-
-/** What you do with a kind: Read, Watched, Played, Listened to. */
-export const VERB: Record<Kind, string> = {
-	manga: "Read",
-	manhwa: "Read",
-	manhua: "Read",
-	light_novel: "Read",
-	web_novel: "Read",
-	book: "Read",
-	comic: "Read",
-	anime: "Watched",
-	show: "Watched",
-	movie: "Watched",
-	game: "Played",
-	album: "Listened to",
-};
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -158,22 +128,3 @@ export function longToday(now = new Date()): string {
 export function plural(n: number, one: string, many = `${one}s`): string {
 	return `${n} ${n === 1 ? one : many}`;
 }
-
-/** The unit a new work of this kind counts in. */
-export const DEFAULT_UNIT: Record<Kind, Unit> = {
-	movie: "none",
-	show: "episode",
-	anime: "episode",
-	manga: "chapter",
-	manhwa: "chapter",
-	manhua: "chapter",
-	web_novel: "chapter",
-	light_novel: "volume",
-	comic: "volume",
-	book: "none",
-	game: "none",
-	album: "none",
-};
-
-/** "Start Reread", "Start Rewatch"… for a finished entry. */
-export const AGAIN: Record<string, string> = { Read: "Reread", Watched: "Rewatch", Played: "Replay", "Listened to": "Relisten" };

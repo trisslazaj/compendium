@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import { isBuiltinKind } from "../../shared/kinds";
 import type { BrowseOptions, BrowseQuery, BrowseSort, CatalogHit, MediumGroup, Status } from "../../shared/rpc";
 import { api } from "../rpc";
 import { useUiActions } from "../state";
@@ -52,7 +53,8 @@ let seq = 0;
 
 export function BrowsePage() {
 	const meta = useQuery({ queryKey: ["libraryMeta"], queryFn: () => api.getLibraryMeta({}) });
-	const groups = meta.data?.groups ?? [];
+	// Only groups a source can browse: custom kinds are added by hand, so a group of only those has nothing here.
+	const groups = (meta.data?.groups ?? []).filter((g) => g.kinds.some(isBuiltinKind));
 	const [groupId, setGroupId] = useState<string | null>(memory.group);
 	const group = groups.find((g) => g.id === groupId) ?? groups[0];
 	const gid = group?.id ?? null;

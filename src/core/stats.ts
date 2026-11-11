@@ -7,29 +7,15 @@
 // - Imported entries without a finish date are counted as "undated" and never placed in a month.
 // - Provisional ratings are left out of anything rating-based unless includeProvisional is on.
 // - Notes are all-time; the lede and months are about the chosen year.
-import { CARD_SELECT, toCard, type CardRow } from "./library";
+import { cardContext, CARD_SELECT, toCard, type CardRow } from "./library";
+import type { KindRegistry } from "../shared/kinds";
 import type { EntryCard, Kind, MediumGroup, StatsMonth, StatsView } from "../shared/rpc";
 import type { Db } from "./db/database";
 import { systemClock, type Clock } from "./db/time";
-import { getSetting } from "./settings";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-/** Singular and plural nouns for sentences: "1 light novel", "3 manga". */
-const NOUN: Record<Kind, [string, string]> = {
-	movie: ["movie", "movies"],
-	show: ["show", "shows"],
-	anime: ["anime", "anime"],
-	manga: ["manga", "manga"],
-	manhwa: ["manhwa", "manhwa"],
-	manhua: ["manhua", "manhua"],
-	light_novel: ["light novel", "light novels"],
-	web_novel: ["web novel", "web novels"],
-	book: ["book", "books"],
-	comic: ["comic", "comics"],
-	game: ["game", "games"],
-	album: ["album", "albums"],
-};
+// Nouns for sentences ("1 light novel", "3 manga", "2 podcasts") come from the kind registry.
 
 // Spec, "★ vs ♥": loved with ★★★½ or lower, or ★★★★½ or higher without ♥ (ratings count half-stars).
 const LOVED_MAX_RATING = 7;
@@ -70,9 +56,9 @@ export function getStats(db: Db, p: { year: number | null; includeProvisional: b
 	const year = p.year ?? thisYear;
 	const prov = p.includeProvisional ? 1 : 0;
 	const ratingOk = "e.rating IS NOT NULL AND ($prov = 1 OR e.rating_provisional = 0)";
-	const groups = getSetting(db, "medium_groups");
-	const groupOf = new Map<string, string>();
-	for (const g of groups) for (const k of g.kinds) groupOf.set(k, g.id);
+	// Groups include the trailing "Other", so custom kinds you haven't placed still count.
+	const ctx = cardContext(db);
+	const { groups, kinds } = ctx;
 
 	// Years with any dated finish, newest first; the current year is always there.
 	const dated = db.query(`SELECT DISTINCT CAST(substr(e.finished_on, 1, 4) AS INTEGER) AS y FROM entries e WHERE ${FINISHED}`).all() as { y: number }[];
@@ -82,10 +68,10 @@ export function getStats(db: Db, p: { year: number | null; includeProvisional: b
 		db.query(`${CARD_SELECT} WHERE ${FINISHED} AND substr(e.finished_on, 1, 4) = $year ORDER BY e.finished_on, w.title COLLATE NOCASE`).all({
 			year: String(year),
 		}) as CardRow[]
-	).map((r) => ({ card: toCard(r, groupOf), finishedOn: r.finished_on! }));
+	).map((r) => ({ card: toCard(r, ctx), finishedOn: r.finished_on! }));
 
 	const months = monthRows(finished, year, now);
-	const lede = writeLede(db, { year, thisYear, finished: finished.map((f) => f.card), groups, prov });
+	const lede = writeLede(db, { year, thisYear, finished: finished.map((f) => f.card), groups, kinds, prov });
 
 	const undated = (db.query("SELECT COUNT(*) AS n FROM entries WHERE status = 'completed' AND finished_on IS NULL").get() as { n: number }).n;
 
@@ -95,7 +81,7 @@ export function getStats(db: Db, p: { year: number | null; includeProvisional: b
 		lede,
 		months,
 		allTime: writeAllTime(db, prov, ratingOk),
-		notes: [...genreNotes(db, groups, prov, ratingOk), ...loveNotes(db, prov, ratingOk), ...dropNotes(db)],
+		notes: [...genreNotes(db, groups, prov, ratingOk), ...loveNotes(db, prov, ratingOk), ...dropNotes(db, kinds)],
 		undated,
 	};
 }
@@ -118,7 +104,7 @@ function monthRows(finished: { card: EntryCard; finishedOn: string }[], year: nu
 
 function writeLede(
 	db: Db,
-	o: { year: number; thisYear: number; finished: EntryCard[]; groups: MediumGroup[]; prov: number },
+	o: { year: number; thisYear: number; finished: EntryCard[]; groups: MediumGroup[]; kinds: KindRegistry; prov: number },
 ): string {
 	const { year, finished } = o;
 	const y = String(year);
@@ -132,7 +118,7 @@ function writeLede(
 		const byKind = new Map<Kind, number>();
 		for (const c of finished) byKind.set(c.kind, (byKind.get(c.kind) ?? 0) + 1);
 		const kinds = [...byKind.entries()].sort((a, b) => b[1] - a[1] || order.indexOf(a[0]) - order.indexOf(b[0]));
-		const phrases = kinds.map(([k, n]) => count(n, NOUN[k][0], NOUN[k][1]));
+		const phrases = kinds.map(([k, n]) => count(n, o.kinds.info(k).noun, o.kinds.info(k).nounPlural));
 		parts.push(kinds.length === 1 ? `You finished ${phrases[0]} in ${year}.` : `You finished ${count(finished.length, "thing", "things")} in ${year}: ${listWords(phrases)}.`);
 
 		const fives = finished.filter((c) => c.rating === 10 && (o.prov === 1 || !c.provisional));
@@ -242,7 +228,7 @@ function loveNotes(db: Db, prov: number, ratingOk: string): string[] {
 }
 
 /** dropped ÷ (dropped + completed), overall and the kind you drop most (at least 5 either way). */
-function dropNotes(db: Db): string[] {
+function dropNotes(db: Db, kinds: KindRegistry): string[] {
 	const rows = db
 		.query(
 			`SELECT w.kind AS kind, SUM(e.status = 'dropped') AS dropped, SUM(e.status = 'completed') AS completed
@@ -263,7 +249,7 @@ function dropNotes(db: Db): string[] {
 	const perKind = rows.filter((r) => r.dropped + r.completed >= DROP_MIN_N && r.dropped > 0);
 	if (perKind.length > 1 || (perKind.length === 1 && rows.length > 1)) {
 		const worst = perKind.sort((a, b) => pct(b.dropped, b.completed) - pct(a.dropped, a.completed))[0]!;
-		notes.push(`Most dropped: ${NOUN[worst.kind][1]}, ${worst.dropped} of ${worst.dropped + worst.completed} (${pct(worst.dropped, worst.completed)}%).`);
+		notes.push(`Most dropped: ${kinds.info(worst.kind).nounPlural}, ${worst.dropped} of ${worst.dropped + worst.completed} (${pct(worst.dropped, worst.completed)}%).`);
 	}
 	return notes;
 }

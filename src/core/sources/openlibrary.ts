@@ -1,7 +1,7 @@
 // Open Library: the keyless fallback for books and comics, and their browse source. 1 request a second
 // (3 with a contact address in the User-Agent; the HTTP layer sets that). Covers come from covers.openlibrary.org
 // with ?default=false, so a missing cover is a 404 rather than a blank image; they redirect through archive.org.
-import type { Creator, Kind } from "../../shared/rpc";
+import type { BuiltinKind, Creator } from "../../shared/rpc";
 import {
 	type CallOpts,
 	type CatalogHit,
@@ -120,7 +120,7 @@ function plural(n: number, word: string): string {
 	return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
 
-function toHit(d: Doc, kind: Kind): CatalogHit {
+function toHit(d: Doc, kind: BuiltinKind): CatalogHit {
 	const label = kind === "comic" ? "Comic" : "Book";
 	return hit({
 		source: "openlibrary",
@@ -134,8 +134,8 @@ function toHit(d: Doc, kind: Kind): CatalogHit {
 	});
 }
 
-function kindFor(d: Doc, kinds: Kind[]): Kind | null {
-	const kind: Kind = isComic(d.subject) ? "comic" : "book";
+function kindFor(d: Doc, kinds: BuiltinKind[]): BuiltinKind | null {
+	const kind: BuiltinKind = isComic(d.subject) ? "comic" : "book";
 	if (kinds.includes(kind)) return kind;
 	// A comic is still a book: show it in a book-only search, but not the other way round.
 	if (kind === "comic" && kinds.includes("book")) return "book";
@@ -233,7 +233,7 @@ export function createOpenlibrary(ctx: SourceContext): SourceAdapter {
 			}
 
 			const subjects = work.subjects ?? doc?.subject ?? [];
-			const resolvedKind: Kind = kind === "book" || kind === "comic" ? kind : isComic(subjects) ? "comic" : "book";
+			const resolvedKind: BuiltinKind = kind === "book" || kind === "comic" ? kind : isComic(subjects) ? "comic" : "book";
 			const { genres, tags } = genresFromSubjects(subjects);
 			const year = doc?.first_publish_year ?? (work.first_publish_date ? Number.parseInt(work.first_publish_date.slice(-4), 10) || null : null);
 			const coverId = doc?.cover_i ?? (work.covers ?? []).find((c) => c > 0) ?? null;

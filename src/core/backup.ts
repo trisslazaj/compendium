@@ -4,10 +4,12 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { BackupInfo, CoreApi } from "../shared/rpc";
+import { adoptLibraryKinds } from "./customKinds";
 import { transaction, type Db } from "./db/database";
 import { currentSchemaVersion } from "./db/migrate";
 import { nowIso, stampLocal, todayLocal, type Clock } from "./db/time";
 import { writeCompendiumExport } from "./export/compendium";
+import { CustomKindsZ } from "./kinds";
 import { getSetting } from "./settings";
 
 export interface BackupServiceDeps {
@@ -164,6 +166,15 @@ export function validateBackup(data: unknown, schemaVersion: number): BackupFile
 		}
 		d[t] = rows;
 	}
+	// Custom kinds name what the works are, so a broken list is refused rather than half-restored.
+	const customKinds = (d.settings as Row[]).find((s) => s.key === "custom_kinds");
+	if (customKinds) {
+		let ok = false;
+		try {
+			ok = CustomKindsZ.safeParse(JSON.parse(String(customKinds.value))).success;
+		} catch {}
+		if (!ok) throw new BackupError("The backup's custom kinds are broken.");
+	}
 	return d as BackupFile;
 }
 
@@ -197,6 +208,9 @@ export function restoreRows(db: Db, backup: BackupFile): void {
 		for (const s of keep) {
 			db.query("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(s.key, s.value);
 		}
+		// Every kind your entries use must be a known kind afterwards; see adoptLibraryKinds.
+		const invalid = adoptLibraryKinds(db);
+		if (invalid.length) throw new BackupError(`The backup has works of a kind that can't exist ("${invalid[0]}").`);
 	});
 }
 

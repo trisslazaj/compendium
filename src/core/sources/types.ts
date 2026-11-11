@@ -1,6 +1,6 @@
 // The contract every data source implements. The rest of the app never knows which API a work came from.
 // See docs/SPEC.md, "Sources". Adapters are plain TypeScript running in the main process (Bun).
-import type { BrowseSort, CatalogHit, Kind, ReleaseStatus, SourceId, Unit, WorkDetails } from "../../shared/rpc";
+import type { BrowseSort, BuiltinKind, CatalogHit, ReleaseStatus, SourceId, Unit, WorkDetails } from "../../shared/rpc";
 import type { SecretAccount } from "../secrets";
 
 export type { BrowseSort, CatalogHit, SourceId };
@@ -71,11 +71,11 @@ export interface SourceDetails extends CatalogHit {
 	sourceUrl: string | null;
 	details: WorkDetails;
 	externalIds: { source: string; id: string }[];
-	related: { relation: "adaptation_of" | "sequel_of"; source: SourceId; sourceId: string; kind: Kind; title: string | null }[];
+	related: { relation: "adaptation_of" | "sequel_of"; source: SourceId; sourceId: string; kind: BuiltinKind; title: string | null }[];
 }
 
 export interface SourceBrowseQuery {
-	kinds: Kind[];
+	kinds: BuiltinKind[];
 	sort: BrowseSort;
 	genre?: string | null;
 	yearFrom?: number | null;
@@ -87,18 +87,18 @@ export interface SourceBrowseQuery {
 export interface SourceAdapter {
 	id: SourceId;
 	name: string;
-	kinds: Kind[];
+	kinds: BuiltinKind[];
 	/** Keychain accounts this source needs. Empty for keyless sources. */
 	keys: SecretAccount[];
 	/** Hosts this source's API and images live on. Added to the allowlist. */
 	hosts: string[];
 	/** Requests per second ceiling, burst and concurrency (see the spec's rate-limit table). */
 	limits: { perSecond: number; burst: number; concurrency?: number; perDay?: number };
-	search(q: string, kinds: Kind[], o?: CallOpts): Promise<CatalogHit[]>;
-	details(sourceId: string, kind: Kind, o?: CallOpts): Promise<SourceDetails>;
+	search(q: string, kinds: BuiltinKind[], o?: CallOpts): Promise<CatalogHit[]>;
+	details(sourceId: string, kind: BuiltinKind, o?: CallOpts): Promise<SourceDetails>;
 	browse?(q: SourceBrowseQuery, o?: CallOpts): Promise<{ hits: CatalogHit[]; hasMore: boolean }>;
 	browseSorts?: BrowseSort[];
-	genres?(kinds: Kind[]): Promise<string[]>;
+	genres?(kinds: BuiltinKind[]): Promise<string[]>;
 	/** Cheap request that proves the key works (Settings "Test"). */
 	test?(): Promise<void>;
 }

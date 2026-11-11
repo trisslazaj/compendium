@@ -7,7 +7,8 @@ import type { FetchFn } from "../net/http";
 import { RateLimiter } from "../net/ratelimit";
 import { createSourceHttp } from "../net/sourceFetch";
 import type { SecretAccount, SecretStore } from "../secrets";
-import type { Kind } from "../../shared/rpc";
+import { isBuiltinKind } from "../../shared/kinds";
+import type { BuiltinKind, Kind } from "../../shared/rpc";
 import { createHardcover } from "./hardcover";
 import { createIgdb } from "./igdb";
 import { createKitsu } from "./kitsu";
@@ -33,8 +34,8 @@ export const DEFAULT_FACTORIES: AdapterFactory[] = [
 	createLastfm,
 ];
 
-/** Search order per kind: the first enabled source is the primary, the rest are fallbacks. */
-export const SEARCH_ORDER: Record<Kind, SourceId[]> = {
+/** Search order per kind: the first enabled source is the primary, the rest are fallbacks. Custom kinds have none. */
+export const SEARCH_ORDER: Record<BuiltinKind, SourceId[]> = {
 	movie: ["tmdb"],
 	show: ["tmdb", "tvmaze"],
 	anime: ["kitsu"],
@@ -48,6 +49,9 @@ export const SEARCH_ORDER: Record<Kind, SourceId[]> = {
 	game: ["igdb"],
 	album: ["musicbrainz"],
 };
+
+/** The sources that search a kind, primary first. None for a custom kind: those are added by hand. */
+export const searchOrder = (kind: Kind): SourceId[] => (isBuiltinKind(kind) ? SEARCH_ORDER[kind] : []);
 
 /**
  * Browse source per medium group id (002_defaults.sql). The first enabled source that can browse
@@ -175,7 +179,7 @@ export function createSourceRegistry(deps: SourceRegistryDeps): SourceRegistry {
 		isEnabled,
 		hosts: () => [...ALLOWED_HOSTS, ...[...adapters.values()].flatMap((a) => a.hosts)],
 		async searchChain(kind) {
-			const ids = SEARCH_ORDER[kind] ?? [];
+			const ids = searchOrder(kind);
 			const enabled = await Promise.all(ids.map((id) => isEnabled(id)));
 			return ids.filter((_, i) => enabled[i]).map((id) => adapters.get(id)!);
 		},

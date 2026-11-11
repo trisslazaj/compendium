@@ -90,7 +90,7 @@ describe("migrations", () => {
 	test("apply cleanly to an empty database and create the full schema", () => {
 		const db = openDatabase(":memory:");
 		const r = migrate(db);
-		expect(r).toEqual({ from: 0, to: LATEST_SCHEMA_VERSION, applied: ["001_init", "002_defaults", "003_work_details"] });
+		expect(r).toEqual({ from: 0, to: LATEST_SCHEMA_VERSION, applied: ["001_init", "002_defaults", "003_work_details", "004_open_kinds"] });
 		const tables = (db.query("SELECT name FROM sqlite_master WHERE type IN ('table') ORDER BY name").all() as { name: string }[])
 			.map((t) => t.name)
 			.filter((n) => !n.startsWith("works_fts_") && !n.startsWith("sqlite_"));
@@ -158,17 +158,16 @@ describe("migrations", () => {
 			const db = openDatabase(join(dir, "compendium.db"));
 			migrate(db);
 			insertWork(db);
-			// Pretend 003 is new: undo it, so the next migrate() has something to apply.
-			db.exec("DELETE FROM schema_version WHERE version = 3");
-			db.exec("ALTER TABLE works DROP COLUMN release_date");
-			db.exec("ALTER TABLE works DROP COLUMN details");
+			// Pretend 004 is new: forget it, so the next migrate() has something to apply (rebuilding
+			// works again is harmless).
+			db.exec("DELETE FROM schema_version WHERE version = 4");
 			let snap: string | null = null;
 			migrate(db, { beforeMigrating: (from) => (snap = snapshotDatabase(db, join(dir, "snapshots"), `before-v${from}`)) });
 			expect(snap).not.toBeNull();
 			// Open the snapshot read-only: a snapshot must never be modified.
 			const copy = new Database(snap!, { readonly: true });
 			expect((copy.query("SELECT COUNT(*) AS n FROM works").get() as { n: number }).n).toBe(1);
-			expect((copy.query("SELECT MAX(version) AS v FROM schema_version").get() as { v: number }).v).toBe(2);
+			expect((copy.query("SELECT MAX(version) AS v FROM schema_version").get() as { v: number }).v).toBe(3);
 			copy.close();
 			for (let i = 0; i < 6; i++) {
 				snapshotDatabase(db, join(dir, "snapshots"), `t${i}`);
@@ -176,7 +175,7 @@ describe("migrations", () => {
 			}
 			const left = readdirSync(join(dir, "snapshots")).sort();
 			expect(left.length).toBe(5);
-			expect(left.some((f) => f.includes("before-v2"))).toBe(false); // the oldest went first
+			expect(left.some((f) => f.includes("before-v3"))).toBe(false); // the oldest went first
 			expect(left.some((f) => f.includes("-t5"))).toBe(true); // the newest stayed
 			db.close();
 		} finally {
@@ -249,7 +248,7 @@ describe("transactions", () => {
 		expect(() =>
 			transaction(db, () => {
 				insertWork(db);
-				insertWork(db, { kind: "podcast" }); // CHECK constraint
+				insertWork(db, { title: null }); // NOT NULL constraint
 			}),
 		).toThrow();
 		expect((db.query("SELECT COUNT(*) AS n FROM works").get() as { n: number }).n).toBe(0);

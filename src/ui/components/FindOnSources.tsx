@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
+import { isBuiltinKind } from "../../shared/kinds";
 import type { CatalogHit, Kind, SourceId, WorkView } from "../../shared/rpc";
 import { api } from "../rpc";
 import { useUiActions } from "../state";
 import { useRefreshLibrary } from "../lib/mutations";
-import { KIND_LABEL } from "../lib/format";
+import { isSquare, kindInfo, kindLabel } from "../lib/kinds";
 import { HitCover } from "./Cover";
 import { Dialog } from "./Dialog";
 
@@ -121,7 +122,8 @@ export function SourcePicker(p: {
 }) {
 	const { onClose } = p;
 	const [q, setQ] = useState(p.query);
-	const [anyKind, setAnyKind] = useState(false);
+	// No source searches a custom kind, so those start out looking everywhere.
+	const [anyKind, setAnyKind] = useState(!isBuiltinKind(p.kind));
 	const [busy, setBusy] = useState<string | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const { groups, searching } = useSourceSearch(q, anyKind ? null : [p.kind], { delay: 300 });
@@ -178,13 +180,13 @@ export function SourcePicker(p: {
 									onClick={() => choose(hit, g.name)}
 									className="flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left hover:bg-fill-2 disabled:opacity-60"
 								>
-									<HitCover title={hit.title} kind={hit.kind} url={hit.thumbUrl ?? hit.coverUrl} width={hit.kind === "album" ? 44 : 36} />
+									<HitCover title={hit.title} kind={hit.kind} url={hit.thumbUrl ?? hit.coverUrl} width={isSquare(hit.kind) ? 44 : 36} />
 									<span className="min-w-0 flex-1">
 										<span className="block truncate text-[13px] font-medium">
 											{hit.title} {hit.year && <span className="font-normal text-text-3">{hit.year}</span>}
 										</span>
 										<span className="block truncate text-[11.5px] text-text-2">
-											{[hit.creators[0]?.name, hit.subtitle, hit.kind !== work.kind ? KIND_LABEL[hit.kind] : null].filter(Boolean).join(" · ")}
+											{[hit.creators[0]?.name, hit.subtitle, hit.kind !== work.kind ? kindLabel(hit.kind) : null].filter(Boolean).join(" · ")}
 										</span>
 									</span>
 									{busy === key ? (
@@ -199,7 +201,9 @@ export function SourcePicker(p: {
 				))}
 				{!searching && q.trim() && groups.length === 0 && (
 					<p className="py-6 text-center text-[12.5px] text-text-2">
-						No source searches {anyKind ? "anything" : KIND_LABEL[work.kind].toLowerCase() + "s"} right now. Some need a key in Settings.
+						{anyKind || isBuiltinKind(work.kind)
+							? `No source searches ${anyKind ? "anything" : kindInfo(work.kind).nounPlural} right now. Some need a key in Settings.`
+							: `No source searches ${kindInfo(work.kind).nounPlural}. Turn on Any kind to look everywhere.`}
 					</p>
 				)}
 				{searching && groups.length === 0 && <p className="py-6 text-center text-[12.5px] text-text-3">Searching sources…</p>}

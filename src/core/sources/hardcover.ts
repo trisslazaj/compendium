@@ -1,6 +1,6 @@
 // Hardcover: books, comics, and the web/light novels it has. GraphQL over POST with a personal
 // access token (read:catalog scope). See docs/SPEC.md, "Hardcover and Open Library".
-import type { Creator, Kind, Unit } from "../../shared/rpc";
+import type { BuiltinKind, Creator, Unit } from "../../shared/rpc";
 import {
 	hit,
 	plainText,
@@ -28,11 +28,11 @@ const DETAILS = `query Book($id: Int!) {
 	}
 }`;
 
-const KIND_LABEL: Partial<Record<Kind, string>> = { book: "Book", comic: "Comic", web_novel: "Web novel", light_novel: "Light novel" };
-const UNIT: Partial<Record<Kind, Unit>> = { book: "none", comic: "volume", web_novel: "chapter", light_novel: "volume" };
+const KIND_LABEL: Partial<Record<BuiltinKind, string>> = { book: "Book", comic: "Comic", web_novel: "Web novel", light_novel: "Light novel" };
+const UNIT: Partial<Record<BuiltinKind, Unit>> = { book: "none", comic: "volume", web_novel: "chapter", light_novel: "volume" };
 
 /** Hardcover book_category_id → kind: 4 comic, 9 web novel, 10 light novel, anything else a book. */
-export function hardcoverKind(categoryId: number | null | undefined): Kind {
+export function hardcoverKind(categoryId: number | null | undefined): BuiltinKind {
 	if (categoryId === 4) return "comic";
 	if (categoryId === 9) return "web_novel";
 	if (categoryId === 10) return "light_novel";
@@ -43,7 +43,7 @@ export function hardcoverKind(categoryId: number | null | undefined): Kind {
  * A search hit's kind. A specific category wins. Otherwise, when the search was scoped to one kind
  * (say, comics), that's a better guess than "book", but it's only a guess.
  */
-function hitKind(categoryId: number | null | undefined, kinds: Kind[]): { kind: Kind; kindFrom: "source" | "heuristic" } {
+function hitKind(categoryId: number | null | undefined, kinds: BuiltinKind[]): { kind: BuiltinKind; kindFrom: "source" | "heuristic" } {
 	const fromSource = hardcoverKind(categoryId);
 	if (fromSource !== "book") return { kind: fromSource, kindFrom: "source" };
 	const scoped = kinds.filter((k) => k in KIND_LABEL);
@@ -98,9 +98,9 @@ function json<T>(v: T | string | null | undefined): T | null {
 
 const hex = (c: string | null | undefined) => (c && /^#[0-9a-f]{6}$/i.test(c) ? c.toLowerCase() : null);
 
-const subtitle = (kind: Kind, year: number | null) => [KIND_LABEL[kind], year].filter(Boolean).join(" · ");
+const subtitle = (kind: BuiltinKind, year: number | null) => [KIND_LABEL[kind], year].filter(Boolean).join(" · ");
 
-function toHit(doc: SearchDocument, kinds: Kind[]): CatalogHit {
+function toHit(doc: SearchDocument, kinds: BuiltinKind[]): CatalogHit {
 	const { kind, kindFrom } = hitKind(doc.book_category_id, kinds);
 	const year = doc.release_year ?? null;
 	const url = doc.image?.url ?? null;

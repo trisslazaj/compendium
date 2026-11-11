@@ -1,12 +1,13 @@
 import { z, ZodError } from "zod";
 import type { AppInfo, CoreApi, SourceStatus } from "../shared/rpc";
 import { CoverError, removeCover, setCover } from "./covers";
+import { getKinds, libraryKindCounts, readCustomKinds, saveCustomKinds } from "./customKinds";
 import { inspectSqlite, transaction, type Db } from "./db/database";
 import { currentSchemaVersion } from "./db/migrate";
 import type { Clock } from "./db/time";
 import * as entries from "./entries";
-import { Status } from "./kinds";
-import { listLibrary, tiers } from "./library";
+import { Status, UnknownKindError } from "./kinds";
+import { listLibrary, mediumGroups, tiers } from "./library";
 import type { FetchFn } from "./net/http";
 import { InvalidSecretError, isSecretAccount, type SecretStore } from "./secrets";
 import { getSetting, setSetting } from "./settings";
@@ -45,7 +46,7 @@ export interface CoreDeps {
 
 /** Turns expected failures into readable messages for the UI; anything else is a real bug and is rethrown. */
 function userError(e: unknown): string {
-	if (e instanceof entries.EntryError || e instanceof CoverError) return e.message;
+	if (e instanceof entries.EntryError || e instanceof CoverError || e instanceof UnknownKindError) return e.message;
 	if (e instanceof ZodError) return e.issues.map((i) => i.message).join("; ");
 	throw e;
 }
@@ -146,10 +147,26 @@ export function createCore(deps: CoreDeps): CoreApi {
 			return { ok: true };
 		},
 
+		// --- kinds -----------------------------------------------------------------------
+
+		async listKinds() {
+			return { kinds: [...getKinds(db).all], custom: readCustomKinds(db), works: libraryKindCounts(db) };
+		},
+
+		async saveCustomKinds(p) {
+			return saveCustomKinds(db, p?.kinds);
+		},
+
 		// --- library ---------------------------------------------------------------------
 
 		async getLibraryMeta() {
-			return { groups: getSetting(db, "medium_groups"), tiers: getSetting(db, "tiers") };
+			const kinds = getKinds(db);
+			return {
+				groups: mediumGroups(db, kinds),
+				tiers: getSetting(db, "tiers"),
+				kinds: [...kinds.all],
+				prefixes: getSetting(db, "palette_prefixes"),
+			};
 		},
 
 		async listLibrary(p) {
@@ -161,9 +178,10 @@ export function createCore(deps: CoreDeps): CoreApi {
 			const row = getWorkRow(db, workId);
 			if (!row) return null;
 			const entry = entries.getEntryForWork(db, workId);
+			const kinds = getKinds(db);
 			return {
-				work: toWorkView(row),
-				entry: entry ? entries.toEntryView(entry, row.kind) : null,
+				work: toWorkView(row, kinds),
+				entry: entry ? entries.toEntryView(entry, kinds.info(row.kind).unit) : null,
 				history: entry ? entries.listHistory(db, entry.id) : [],
 			};
 		},

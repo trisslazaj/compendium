@@ -4,11 +4,14 @@
 // "Export and backup". The parser in src/core/import/compendium.ts reads it back.
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Kind, Progress, Status, Unit } from "../../shared/rpc";
+import { isBuiltinKind, type KindRegistry } from "../../shared/kinds";
+import type { BuiltinKind, CustomKind, Kind, Progress, Status, Unit } from "../../shared/rpc";
+import { getKinds, readCustomKinds } from "../customKinds";
 import type { Db } from "../db/database";
 import { formatProgress } from "../entries";
-import { parseCompendium, titleSurvives, type CompendiumMeta } from "../import/compendium";
+import { parseCompendium, titleSurvives, type CompendiumMeta, type ParseOptions } from "../import/compendium";
 import { toCsv } from "../import/csv";
+import { mediumGroups, OTHER_GROUP } from "../library";
 import { getSetting } from "../settings";
 
 interface Row {
@@ -46,8 +49,8 @@ const SECTIONS: { header: string; status: Status }[] = [
 	{ header: "Dropped", status: "dropped" },
 ];
 
-/** How a kind is written when its group holds more than one kind. */
-const KIND_TOKEN: Record<Kind, string> = {
+/** How a built-in kind is written when its group holds more than one kind. A custom kind is "(its name)". */
+const KIND_TOKEN: Record<BuiltinKind, string> = {
 	web_novel: "WN",
 	light_novel: "LN",
 	manga: "(manga)",
@@ -70,33 +73,46 @@ const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 const OWN = /\bown(ed)?\b/i;
 
 /** Does this note come back unchanged from "(note)" at the end of a line? */
-function noteSurvives(note: string): boolean {
-	const it = parseCompendium(`IN PROGRESS\n- X — Y (${note})`).items;
+function noteSurvives(note: string, opts: ParseOptions): boolean {
+	const it = parseCompendium(`IN PROGRESS\n- X — Y (${note})`, opts).items;
 	return (
 		it.length === 1 && it[0]!.title === "X" && it[0]!.progress?.text === "Y" && it[0]!.note === note && !it[0]!.kindFromLine && it[0]!.timesCompleted === null
 	);
 }
 
 /** Does this progress text come back unchanged after " — "? */
-function progressTextSurvives(text: string): boolean {
-	const it = parseCompendium(`IN PROGRESS\n- X — ${text}`).items;
+function progressTextSurvives(text: string, opts: ParseOptions): boolean {
+	const it = parseCompendium(`IN PROGRESS\n- X — ${text}`, opts).items;
 	return it.length === 1 && it[0]!.progress?.text === text && it[0]!.progress.value === null && it[0]!.note === null && it[0]!.rating === null && !it[0]!.loved;
 }
 
+/** What renderLine needs beyond the row: the kinds, and how the parser will read the file back. */
+export interface LineContext {
+	kinds: KindRegistry;
+	/** Parser options with your custom kinds, so "does this read back the same?" checks know their names. */
+	parse: ParseOptions;
+}
+
+/** "WN", "(manga)", "(podcast)": how a line says its kind when its group header can't. */
+const kindToken = (kind: Kind, kinds: KindRegistry) => (isBuiltinKind(kind) ? KIND_TOKEN[kind] : `(${kinds.info(kind).noun})`);
+
 /** One item line (plus its "what it changed" line). */
-export function renderLine(r: Row, needsKindToken: boolean): string[] {
+export function renderLine(r: Row, needsKindToken: boolean, ctx: LineContext): string[] {
 	const meta: CompendiumMeta = { src: r.source };
 	if (r.source_id) meta.id = r.source_id;
+	// A custom kind's visible token is only its name, so the id travels in the comment.
+	if (!isBuiltinKind(r.kind)) meta.kind = r.kind;
 	const title = oneLine(r.title);
 	// Hand-made works have nothing but their title, so it always travels exactly.
-	if (r.source === "manual" || !titleSurvives(title)) meta.title = title;
+	if (r.source === "manual" || !titleSurvives(title, ctx.parse)) meta.title = title;
 
+	const novel = r.kind === "web_novel" || r.kind === "light_novel";
 	let head = title;
-	if (needsKindToken && (r.kind === "web_novel" || r.kind === "light_novel")) head += ` ${KIND_TOKEN[r.kind]}`;
+	if (needsKindToken && novel) head += ` ${kindToken(r.kind, ctx.kinds)}`;
 	const visibleTimes = r.times_completed >= 2 ? r.times_completed : r.status !== "completed" && r.times_completed >= 1 ? 1 : null;
 	if (r.times_completed >= 2) head += ` ×${r.times_completed}`;
 	if (r.status !== "completed" && r.times_completed >= 1) head += " (rereading)";
-	if (needsKindToken && r.kind !== "web_novel" && r.kind !== "light_novel") head += ` ${KIND_TOKEN[r.kind]}`;
+	if (needsKindToken && !novel) head += ` ${kindToken(r.kind, ctx.kinds)}`;
 	const impliedTimes = visibleTimes ?? (r.status === "completed" ? 1 : 0);
 	if (impliedTimes !== r.times_completed) meta.times = r.times_completed;
 
@@ -104,9 +120,9 @@ export function renderLine(r: Row, needsKindToken: boolean): string[] {
 	const progress: Progress = { season: r.progress_season, value: r.progress_value, unit: r.progress_unit, text: r.progress_text };
 	let label: string | null = null;
 	if (progress.text !== null) {
-		if (oneLine(progress.text) === progress.text && progressTextSurvives(progress.text)) label = progress.text;
+		if (oneLine(progress.text) === progress.text && progressTextSurvives(progress.text, ctx.parse)) label = progress.text;
 		else meta.ptext = progress.text;
-	} else label = formatProgress(progress, r.kind);
+	} else label = formatProgress(progress, ctx.kinds.info(r.kind).unit);
 	if (label === null || progress.text !== null) {
 		if (progress.value !== null) meta.value = progress.value;
 		if (progress.unit !== null) meta.unit = progress.unit;
@@ -118,7 +134,7 @@ export function renderLine(r: Row, needsKindToken: boolean): string[] {
 	let noteShown = false;
 	if (r.note !== null) {
 		const n = r.note.trim();
-		if (!/[\n\r]/.test(r.note) && noteSurvives(n)) {
+		if (!/[\n\r]/.test(r.note) && noteSurvives(n, ctx.parse)) {
 			line += ` (${n})`;
 			noteShown = true;
 		} else meta.note = r.note;
@@ -144,7 +160,11 @@ export function renderLine(r: Row, needsKindToken: boolean): string[] {
 
 /** The whole file, in the note's layout. */
 export function renderCompendium(db: Db): string {
-	const groups = getSetting(db, "medium_groups");
+	const kinds = getKinds(db);
+	const custom = readCustomKinds(db);
+	const ctx: LineContext = { kinds, parse: { customKinds: custom } };
+	// Your groups plus the trailing "Other" (custom kinds you haven't placed), whose lines always carry their kind.
+	const groups = mediumGroups(db, kinds);
 	const tiers = [...getSetting(db, "tiers")].sort((a, b) => b.rating - a.rating);
 	const rows = db
 		.query(
@@ -163,14 +183,14 @@ export function renderCompendium(db: Db): string {
 	};
 	const needsToken = (r: Row) => {
 		const g = groups[groupIndex(r.kind)]!;
-		return g.kinds.length > 1 || !g.kinds.includes(r.kind);
+		return g.id === OTHER_GROUP.id || g.kinds.length > 1 || !g.kinds.includes(r.kind);
 	};
 	const byGroup = (list: Row[], keepEmpty: boolean): string[] => {
 		const out: string[] = [];
 		groups.forEach((g, i) => {
 			const members = list.filter((r) => groupIndex(r.kind) === i);
 			if (!members.length && !keepEmpty) return;
-			out.push(g.name, ...members.flatMap((r) => renderLine(r, needsToken(r))), "");
+			out.push(g.name, ...members.flatMap((r) => renderLine(r, needsToken(r), ctx)), "");
 		});
 		return out;
 	};
@@ -180,7 +200,11 @@ export function renderCompendium(db: Db): string {
 	const out: string[] = ["COMPENDIUM"];
 	if (links.letterboxd) out.push(`Letterboxd: ${links.letterboxd}`);
 	if (links.backloggd) out.push(`Backloggd: ${links.backloggd}`);
-	out.push(LEGEND, "", DIVIDER, "", "IN PROGRESS", "", ...byGroup(withStatus("in_progress"), false), DIVIDER, "", "INCOMPLETE", "");
+	out.push(LEGEND);
+	// The custom kinds this file uses, so another library can import it without losing them.
+	const used: CustomKind[] = custom.filter((k) => rows.some((r) => r.kind === k.id));
+	if (used.length) out.push(`<!-- c-kinds:${JSON.stringify(used).replace(/</g, "\\u003c").replace(/>/g, "\\u003e")} -->`);
+	out.push("", DIVIDER, "", "IN PROGRESS", "", ...byGroup(withStatus("in_progress"), false), DIVIDER, "", "INCOMPLETE", "");
 	for (const s of SECTIONS) out.push(s.header, ...byGroup(withStatus(s.status), false), "");
 	out.push(DIVIDER, "", "BACKLOG", "", ...byGroup(withStatus("backlog"), false), DIVIDER, "", "RATINGS", "");
 	const done = withStatus("completed");
@@ -206,6 +230,7 @@ function readLinks(db: Db): { letterboxd?: string; backloggd?: string } {
 
 /** One row per entry with its work's fields, for a spreadsheet. */
 export function renderEntriesCsv(db: Db): string {
+	const kinds = getKinds(db);
 	const rows = db
 		.query(
 			`SELECT w.title, w.kind, w.year, w.creators, w.source, w.source_id, w.source_url, e.*
@@ -220,7 +245,7 @@ export function renderEntriesCsv(db: Db): string {
 			try {
 				creator = (JSON.parse(r.creators) as { name: string }[])[0]?.name ?? "";
 			} catch {}
-			const progress = formatProgress({ season: r.progress_season, value: r.progress_value, unit: r.progress_unit, text: r.progress_text }, r.kind);
+			const progress = formatProgress({ season: r.progress_season, value: r.progress_value, unit: r.progress_unit, text: r.progress_text }, kinds.info(r.kind).unit);
 			return [r.title, r.kind, r.year, creator, r.status, progress, r.rating === null ? "" : r.rating / 2, r.rating_provisional, r.loved, r.owned, r.started_on, r.finished_on, r.times_completed, r.note, r.why, r.source, r.source_id, r.source_url];
 		}),
 	);

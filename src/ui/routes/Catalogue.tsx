@@ -1,12 +1,14 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
-import type { HitRef, Kind, SourceId, Status } from "../../shared/rpc";
+import { isBuiltinKind } from "../../shared/kinds";
+import type { BuiltinKind, HitRef, SourceId, Status } from "../../shared/rpc";
 import { api } from "../rpc";
 import { requestWorkFocus, useUiActions } from "../state";
 import { useKeys } from "../lib/keys";
 import { useRefreshLibrary } from "../lib/mutations";
-import { KIND_LABEL, KINDS, STATUS_LABEL } from "../lib/format";
+import { STATUS_LABEL } from "../lib/format";
+import { kindLabel } from "../lib/kinds";
 import { DetailLayout, Hero, useBack, useSourceName, WorkSections } from "./Work";
 
 /**
@@ -22,8 +24,9 @@ const ADD_KEYS: Record<string, Status> = { b: "backlog", s: "in_progress", c: "c
 /** A Browse or palette hit (/c/$source/$kind/$sourceId): the work page, with add buttons in place of the entry row. */
 export function CataloguePage() {
 	const { source, kind, sourceId } = useParams({ from: "/c/$source/$kind/$sourceId" });
-	const ref: HitRef = { source: source as SourceId, kind: kind as Kind, sourceId };
-	const validKind = (KINDS as string[]).includes(kind);
+	// Hits come from sources, so only a built-in kind makes a valid link.
+	const validKind = isBuiltinKind(kind);
+	const ref: HitRef = { source: source as SourceId, kind: kind as BuiltinKind, sourceId };
 	const preview = useQuery({
 		queryKey: ["preview", source, kind, sourceId],
 		queryFn: () => api.previewHit(ref),
@@ -102,7 +105,7 @@ export function CataloguePage() {
 		const error = preview.data && "error" in preview.data ? preview.data.error : preview.error ? String(preview.error) : "Nothing came back.";
 		return (
 			<div className="px-9 pt-8">
-				<div className="text-[11.5px] font-semibold uppercase tracking-[0.04em] text-text-2">{KIND_LABEL[ref.kind]}</div>
+				<div className="text-[11.5px] font-semibold uppercase tracking-[0.04em] text-text-2">{kindLabel(ref.kind)}</div>
 				<h1 className="serif mt-1.5 text-[28px] font-semibold">Couldn't load the details</h1>
 				<p className="mt-2 max-w-[560px] text-[13px] text-text-2">
 					{sourceName} said: {error}

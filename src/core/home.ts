@@ -1,7 +1,9 @@
 // The Home view: what you're in the middle of, what you did lately, what's next.
 // Shelves reuse the library's cards; the Lately diary reads the events table (only changes made in
 // the app: an import's hundreds of "added" rows aren't something you did that day).
-import type { DiaryDay, DiaryLine, HomeView, Kind, Progress, Status } from "../shared/rpc";
+import type { KindRegistry } from "../shared/kinds";
+import type { DiaryDay, DiaryLine, HomeView, Kind, KindInfo, Progress, Status } from "../shared/rpc";
+import { getKinds } from "./customKinds";
 import type { Db } from "./db/database";
 import { systemClock, todayLocal, type Clock } from "./db/time";
 import { formatProgress } from "./entries";
@@ -36,21 +38,7 @@ export function getHome(db: Db, clock: Clock = systemClock): HomeView {
 }
 
 // --- the diary -----------------------------------------------------------------------------
-
-const VERB: Record<Kind, string> = {
-	manga: "Read",
-	manhwa: "Read",
-	manhua: "Read",
-	light_novel: "Read",
-	web_novel: "Read",
-	book: "Read",
-	comic: "Read",
-	anime: "Watched",
-	show: "Watched",
-	movie: "Watched",
-	game: "Played",
-	album: "Listened to",
-};
+// The words for each kind (Read, Watched, Finished, Started a rewatch…) come from the kind registry.
 
 const STATUS_NAME: Record<Status, string> = {
 	in_progress: "In Progress",
@@ -63,21 +51,10 @@ const STATUS_NAME: Record<Status, string> = {
 	completed: "Completed",
 };
 
-const finishVerb = (kind: Kind) => (kind === "movie" ? "Watched" : kind === "album" ? "Listened" : "Finished");
-
-const rereadPhrase = (kind: Kind) =>
-	kind === "anime" || kind === "show" || kind === "movie"
-		? "Started a rewatch"
-		: kind === "game"
-			? "Started a replay"
-			: kind === "album"
-				? "Listening again"
-				: "Started a reread";
-
-function statusPhrase(to: Status, from: Status | null, kind: Kind): string {
+function statusPhrase(to: Status, from: Status | null, kind: KindInfo): string {
 	switch (to) {
 		case "completed":
-			return finishVerb(kind);
+			return kind.finishVerb;
 		case "in_progress":
 			return from === "on_hold" || from === "dropped" || from === "hiatus" ? "Picked up again" : "Started";
 		case "caught_up":
@@ -95,10 +72,10 @@ function statusPhrase(to: Status, from: Status | null, kind: Kind): string {
 	}
 }
 
-function createdPhrase(status: Status, kind: Kind): string {
+function createdPhrase(status: Status, kind: KindInfo): string {
 	if (status === "backlog") return "Added to Backlog";
 	if (status === "in_progress") return "Started";
-	if (status === "completed") return finishVerb(kind);
+	if (status === "completed") return kind.finishVerb;
 	return `Added as ${STATUS_NAME[status]}`;
 }
 
@@ -151,8 +128,8 @@ interface EventRow {
 const parse = (v: string | null): unknown => (v === null ? null : JSON.parse(v));
 
 /** What a day's events (oldest first) for one entry add up to. Empty when nothing worth saying happened. */
-function linePhrases(events: EventRow[]): string[] {
-	const kind = events[0]!.kind;
+function linePhrases(events: EventRow[], kinds: KindRegistry): string[] {
+	const kind = kinds.info(events[0]!.kind);
 	const rereadAt = new Set(events.filter((e) => e.type === "reread").map((e) => e.at));
 	const provisionalAt = new Set(events.filter((e) => e.type === "provisional" && parse(e.to_value) === true).map((e) => e.at));
 	// Several bumps in a day read as one: only the furthest progress counts.
@@ -171,8 +148,8 @@ function linePhrases(events: EventRow[]): string[] {
 				break;
 			case "progress": {
 				if (e !== lastProgress) break;
-				const label = formatProgress(to as Progress, kind);
-				if (label) p = `${VERB[kind]} ${label}`;
+				const label = formatProgress(to as Progress, kind.unit);
+				if (label) p = `${kind.verb} ${label}`;
 				break;
 			}
 			case "rating": {
@@ -194,7 +171,7 @@ function linePhrases(events: EventRow[]): string[] {
 				if (to) p = "Added a note";
 				break;
 			case "reread":
-				p = rereadPhrase(kind);
+				p = kind.rereadPhrase;
 				break;
 		}
 		if (p && !out.includes(p)) out.push(p);
@@ -226,12 +203,13 @@ function diary(db: Db, clock: Clock): DiaryDay[] {
 	}
 
 	const today = todayLocal(clock);
+	const kinds = getKinds(db);
 	const days: DiaryDay[] = [];
 	let count = 0;
 	for (const { day, events } of groups.values()) {
 		if (count >= DIARY_LINES) break;
 		const chronological = [...events].reverse();
-		const phrases = linePhrases(chronological);
+		const phrases = linePhrases(chronological, kinds);
 		if (!phrases.length) continue;
 		const e = events[0]!;
 		const line: DiaryLine = {

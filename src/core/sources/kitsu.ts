@@ -2,8 +2,8 @@
 // but kitsu.app is the current home). Images live on media.kitsu.app (older records: media.kitsu.io).
 // No documented rate limit, so we stay polite. Anime and manga ids are separate number spaces, so a
 // source id is stored as "anime:41084" or "manga:8" (like TMDB's "movie:603").
-import { DEFAULT_UNIT } from "../kinds";
-import type { Creator, Kind, ReleaseStatus } from "../../shared/rpc";
+import { builtinRegistry } from "../../shared/kinds";
+import type { BuiltinKind, Creator, ReleaseStatus } from "../../shared/rpc";
 import {
 	type CallOpts,
 	type CatalogHit,
@@ -179,13 +179,13 @@ const LIST_FIELDS = {
 	manga: "canonicalTitle,titles,abbreviatedTitles,startDate,subtype,status,posterImage,chapterCount,volumeCount,slug",
 };
 
-function kindOf(r: Resource): Kind | null {
+function kindOf(r: Resource): BuiltinKind | null {
 	if (r.type === "anime") return "anime";
 	if (r.type === "manga") return SUBTYPE_KIND[r.attributes?.subtype ?? "manga"] ?? "manga";
 	return null;
 }
 
-function parseId(sourceId: string, kind: Kind): { type: "anime" | "manga"; id: string } {
+function parseId(sourceId: string, kind: BuiltinKind): { type: "anime" | "manga"; id: string } {
 	const m = /^(anime|manga):(\d+)$/.exec(sourceId);
 	if (m) return { type: m[1] as "anime" | "manga", id: m[2]! };
 	return { type: kind === "anime" ? "anime" : "manga", id: sourceId };
@@ -221,7 +221,7 @@ function altTitlesOf(a: Attrs, title: string): string[] {
 	return out;
 }
 
-function subtitleOf(kind: Kind, a: Attrs): string {
+function subtitleOf(kind: BuiltinKind, a: Attrs): string {
 	if (kind === "anime") {
 		const label = ANIME_SUBTYPE_LABEL[a.subtype ?? ""] ?? "Anime";
 		const eps = count(a.episodeCount);
@@ -277,7 +277,7 @@ function interleave<T>(a: T[], b: T[]): T[] {
 	return out;
 }
 
-function wantedMangaKinds(kinds: Kind[]): MangaKind[] {
+function wantedMangaKinds(kinds: BuiltinKind[]): MangaKind[] {
 	return MANGA_KINDS.filter((k) => kinds.includes(k));
 }
 
@@ -333,7 +333,7 @@ export function createKitsu(ctx: SourceContext): SourceAdapter {
 		if (q.sort === "trending" && !filtered) {
 			if (q.page > 1) return { hits: [], hasMore: false };
 			const doc = await get<Resource[]>(apiUrl(`/trending/${type}`, { limit: PAGE, [`fields[${type}]`]: LIST_FIELDS[type] }), "browse", o);
-			const wanted = new Set<Kind>(type === "anime" ? ["anime"] : mangaKinds);
+			const wanted = new Set<BuiltinKind>(type === "anime" ? ["anime"] : mangaKinds);
 			const hits = asList(doc.data)
 				.map(toHit)
 				.filter((h): h is CatalogHit => !!h && wanted.has(h.kind));
@@ -463,7 +463,7 @@ export function createKitsu(ctx: SourceContext): SourceAdapter {
 				if (m?.externalSite && m.externalId) externalIds.push({ source: m.externalSite, id: m.externalId });
 			}
 
-			const unit = DEFAULT_UNIT[base.kind];
+			const unit = builtinRegistry.info(base.kind).unit;
 			const totalUnits =
 				unit === "episode" ? count(a.episodeCount) : unit === "volume" ? count(a.volumeCount) : unit === "chapter" ? count(a.chapterCount) : null;
 			const country = base.kind === "manga" ? "JP" : base.kind === "manhwa" ? "KR" : base.kind === "manhua" ? "CN" : null;

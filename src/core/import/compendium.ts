@@ -1,6 +1,8 @@
 import { z } from "zod";
-import type { Kind, Progress, SourceId, Status } from "../../shared/rpc";
-import { KINDS, Unit } from "../kinds";
+import { builtinRegistry, isBuiltinKind } from "../../shared/kinds";
+import type { CustomKind, Kind, Progress, SourceId, Status } from "../../shared/rpc";
+import { CustomKindZ, Unit } from "../kinds";
+import { OTHER_GROUP } from "../library";
 import type { ImportDraft } from "./match";
 
 // Parses the COMPENDIUM note (pasted text or Notes' Markdown export) into items.
@@ -55,6 +57,8 @@ export const CompendiumMetaZ = z.object({
 	why: z.string().optional(),
 	/** The exact title, when the visible one would parse differently (or for hand-made works). */
 	title: z.string().optional(),
+	/** A custom kind's id. The visible "(podcast)" token only gives its name. */
+	kind: z.string().optional(),
 });
 export type CompendiumMeta = z.infer<typeof CompendiumMetaZ>;
 
@@ -62,6 +66,8 @@ export interface ParseResult {
 	items: ParsedItem[];
 	links: { letterboxd?: string; backloggd?: string };
 	skipped: { lineNo: number; text: string; reason: string }[];
+	/** Custom kinds the file defines (its <!-- c-kinds:[…] --> line) that this library doesn't have yet. */
+	newKinds: CustomKind[];
 }
 
 const ALL_KINDS: Kind[] = ["manga", "anime", "manhwa", "manhua", "light_novel", "web_novel", "show", "movie", "book", "comic", "game", "album"];
@@ -159,6 +165,61 @@ function splitProgress(body: string): { title: string; right: string | null } {
 	return { title: body.trim(), right: null };
 }
 
+/** The exported file's list of the custom kinds it uses (spec, "Format additions"). */
+export const KINDS_COMMENT = /^<!--\s*c-kinds:(\[[\s\S]*\])\s*-->$/;
+
+/** How custom kinds can be written in a file, and which of them the library doesn't have yet. */
+interface CustomKindWords {
+	/** A lowercase name, plural or id ("board game", "board games", "board_game") → the kind's id here. */
+	words: Map<string, Kind>;
+	/** A custom kind id a hidden comment may name → the kind's id here. */
+	ids: Map<string, Kind>;
+	newKinds: CustomKind[];
+}
+
+/**
+ * Your custom kinds, plus the ones an exported file brings along (from another library). A file's
+ * kind is yours when the id or the name matches; otherwise it's new and gets added on commit.
+ */
+function customKindWords(yours: CustomKind[], fromFile: CustomKind[]): CustomKindWords {
+	const out: CustomKindWords = { words: new Map(), ids: new Map(), newKinds: [] };
+	const add = (k: CustomKind, as: Kind) => {
+		for (const w of [k.name, k.plural, k.id.replace(/_/g, " "), k.id]) out.words.set(w.toLowerCase(), as);
+		out.ids.set(k.id, as);
+	};
+	for (const k of yours) add(k, k.id);
+	const byName = new Map<string, Kind>([...builtinRegistry.all, ...yours.map((k) => ({ id: k.id, label: k.name }))].map((k) => [k.label.toLowerCase(), k.id]));
+	for (const k of fromFile) {
+		if (isBuiltinKind(k.id) || out.ids.has(k.id)) continue;
+		const same = byName.get(k.name.toLowerCase());
+		add(k, same ?? k.id);
+		if (!same) {
+			out.newKinds.push(k);
+			byName.set(k.name.toLowerCase(), k.id);
+		}
+	}
+	return out;
+}
+
+/** The custom kinds listed in an exported file's <!-- c-kinds:[…] --> line. Broken entries are left out. */
+function kindsFromFile(lines: string[]): CustomKind[] {
+	for (const line of lines) {
+		const m = KINDS_COMMENT.exec(line.trim());
+		if (!m) continue;
+		try {
+			const list = JSON.parse(m[1]!) as unknown;
+			if (!Array.isArray(list)) return [];
+			return list.flatMap((k) => {
+				const r = CustomKindZ.safeParse(k);
+				return r.success ? [r.data] : [];
+			});
+		} catch {
+			return [];
+		}
+	}
+	return [];
+}
+
 function guessKind(hint: Kind[], progress: Progress | null): { kind: Kind; fromLine: boolean } {
 	const has = (k: Kind) => hint.includes(k);
 	if (progress?.season !== null && progress?.season !== undefined && has("show")) return { kind: "show", fromLine: true };
@@ -181,6 +242,8 @@ export interface ParseOptions {
 	aliases?: Record<string, string>;
 	/** Group names from medium_groups, so exported headers parse back. */
 	groupHeaders?: { name: string; kinds: Kind[] }[];
+	/** Your custom kinds, so "(podcast)" reads as a kind and an exported line's kind id is recognised. */
+	customKinds?: CustomKind[];
 }
 
 export function parseCompendium(input: string, opts: ParseOptions = {}): ParseResult {
@@ -190,7 +253,8 @@ export function parseCompendium(input: string, opts: ParseOptions = {}): ParseRe
 		new RegExp(`^${g.name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`),
 		g.kinds,
 	]);
-	const result: ParseResult = { items: [], links: {}, skipped: [] };
+	const custom = customKindWords(opts.customKinds ?? [], kindsFromFile(lines));
+	const result: ParseResult = { items: [], links: {}, skipped: [], newKinds: custom.newKinds };
 
 	let status: Status | null = null;
 	let inRatings = false;
@@ -211,6 +275,7 @@ export function parseCompendium(input: string, opts: ParseOptions = {}): ParseRe
 			return;
 		}
 		if (/^★\s*=/.test(line) || /^♥\s*=/.test(line)) return; // the legend
+		if (KINDS_COMMENT.test(line)) return; // read before the loop
 
 		// "> what it changed: …" belongs to the item above it
 		const why = /^>\s*(?:what it changed:\s*)?(.*)$/i.exec(line);
@@ -255,6 +320,12 @@ export function parseCompendium(input: string, opts: ParseOptions = {}): ParseRe
 				hintKnown = true;
 				return;
 			}
+			// The export's trailing "Other" group (kinds no group lists): every line under it names its kind.
+			if (lower === OTHER_GROUP.name.toLowerCase()) {
+				hint = ALL_KINDS;
+				hintKnown = false;
+				return;
+			}
 			result.skipped.push({ lineNo, text: line, reason: "Not a header or a list item" });
 			return;
 		}
@@ -263,14 +334,14 @@ export function parseCompendium(input: string, opts: ParseOptions = {}): ParseRe
 			result.skipped.push({ lineNo, text: line, reason: "Item before any status section" });
 			return;
 		}
-		result.items.push(...parseItem(item[1]!, lineNo, line, { status, inRatings, rating, hint, hintKnown, aliases }));
+		result.items.push(...parseItem(item[1]!, lineNo, line, { status, inRatings, rating, hint, hintKnown, aliases, custom }));
 	});
 
 	return result;
 }
 
 /** Peels trailing "(…)" groups off a string: kind words, a 4-digit year (kept), "(rereading)", or notes. */
-function stripTrailingParens(input: string): { rest: string; kind: Kind | null; notes: string[]; rereading: boolean } {
+function stripTrailingParens(input: string, custom: CustomKindWords): { rest: string; kind: Kind | null; notes: string[]; rereading: boolean } {
 	let body = input.trim();
 	let kind: Kind | null = null;
 	let rereading = false;
@@ -288,8 +359,9 @@ function stripTrailingParens(input: string): { rest: string; kind: Kind | null; 
 		}
 		if (open <= 0) break;
 		const inner = body.slice(open + 1, -1).trim();
-		const kw = KIND_WORDS.find(([re]) => re.test(inner));
-		if (kw) kind = kw[1];
+		// Your custom kinds' names first: a custom kind called "Webtoon" means that kind, not manhwa.
+		const kw = custom.words.get(inner.toLowerCase()) ?? KIND_WORDS.find(([re]) => re.test(inner))?.[1];
+		if (kw) kind = kw;
 		else if (/^\d{4}$/.test(inner)) break; // "Hunter x Hunter (2011)" is part of the title
 		else if (/^rereading$/i.test(inner)) rereading = true;
 		else notes.unshift(inner);
@@ -305,6 +377,7 @@ interface ItemContext {
 	hint: Kind[];
 	hintKnown: boolean;
 	aliases: Record<string, string>;
+	custom: CustomKindWords;
 }
 
 function parseItem(bodyIn: string, lineNo: number, raw: string, c: ItemContext): ParsedItem[] {
@@ -346,7 +419,7 @@ function parseItem(bodyIn: string, lineNo: number, raw: string, c: ItemContext):
 	// 2. trailing parentheticals: on the whole line ("— Ch. 173 (yes it's slop)") and, after the split,
 	//    on the title ("The Beginning After the End (web comic) — Ch. 249")
 	const takeParens = (s: string): string => {
-		const r = stripTrailingParens(s);
+		const r = stripTrailingParens(s, c.custom);
 		if (r.kind) kindToken = r.kind;
 		if (r.rereading) timesCompleted = Math.max(timesCompleted ?? 1, 1);
 		notes.unshift(...r.notes);
@@ -371,6 +444,8 @@ function parseItem(bodyIn: string, lineNo: number, raw: string, c: ItemContext):
 	}
 
 	if (fixedTitle) title = title.replace(TITLE_MARK, fixedTitle);
+	// An exported line names its custom kind in the hidden comment; a visible token still wins.
+	if (!kindToken && meta?.kind) kindToken = c.custom.ids.get(meta.kind) ?? (isBuiltinKind(meta.kind) ? meta.kind : null);
 
 	// "(own it)" can sit mid-title too: "Mistborn trilogy (own it) / more Sanderson"
 	if (!fixedTitle) title = title.replace(/\s*\(([^()]*\bown(?:ed)?\b[^()]*)\)\s*/gi, (_m, inner: string) => {
@@ -512,8 +587,6 @@ export function mergeItems(items: ParsedItem[]): ParsedItem[] {
 	return out;
 }
 
-export const isKind = (s: string): s is Kind => (KINDS as readonly string[]).includes(s);
-
 // --- drafts for the import service ------------------------------------------------------
 
 /** Parses and merges a COMPENDIUM note into import drafts. Unknown lines come back as skipped drafts, so nothing is dropped silently. */
@@ -523,7 +596,9 @@ export function compendiumDrafts(input: string, opts: ParseOptions = {}): { draf
 		const m = item.meta;
 		const ref: ImportDraft["ref"] = m?.src === "manual" ? { manual: true } : m?.src && m.id ? { source: m.src as SourceId, sourceId: m.id } : null;
 		const year = /\((\d{4})\)\s*$/.exec(item.title);
+		const newKind = parsed.newKinds.find((k) => k.id === item.kind);
 		return {
+			...(newKind ? { customKind: newKind } : {}),
 			lineNo: item.lineNo,
 			raw: item.raw,
 			title: item.title,
@@ -578,8 +653,8 @@ export function compendiumDrafts(input: string, opts: ParseOptions = {}): { draf
  * Would this title come back unchanged from a plain "- Title" line? The exporter asks, and writes the
  * exact title into the hidden comment when the answer is no (a trailing "(…)", a " — ", "… LN").
  */
-export function titleSurvives(title: string): boolean {
-	const items = parseCompendium(`IN PROGRESS\n- ${title}`).items;
+export function titleSurvives(title: string, opts: ParseOptions = {}): boolean {
+	const items = parseCompendium(`IN PROGRESS\n- ${title}`, opts).items;
 	const it = items[0];
 	return (
 		items.length === 1 &&

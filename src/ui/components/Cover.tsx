@@ -2,13 +2,13 @@ import { memo, useState, type CSSProperties, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, inApp } from "../rpc";
 import type { Kind } from "../../shared/rpc";
-import { KIND_LABEL } from "../lib/format";
+import { isSquare, kindLabel } from "../lib/kinds";
 
 interface Props {
 	title: string;
 	kind: Kind;
 	src: string | null;
-	/** Width in px; height follows the cover's shape (2:3, albums 1:1). */
+	/** Width in px; height follows the kind's cover shape (2:3, or 1:1 for albums and square custom kinds). */
 	width: number;
 	/** Provisional rating: a dashed outline 3 px outside the cover. */
 	dashed?: boolean;
@@ -26,7 +26,7 @@ interface Props {
 
 /** Corner radius: 4% of the width, never under 3 px. */
 export const coverRadius = (width: number) => Math.max(3, Math.round(width * 0.04));
-export const coverHeight = (kind: Kind, width: number) => (kind === "album" ? width : Math.round(width * 1.5));
+export const coverHeight = (kind: Kind, width: number) => (isSquare(kind) ? width : Math.round(width * 1.5));
 
 /**
  * The one cover component, used at every size: the image, or generated placeholder art when there
@@ -38,7 +38,7 @@ export function Cover({ title, kind, src, width, dashed, className = "", creator
 	const showImage = Boolean(src) && failed !== src;
 	return (
 		<div
-			className={`cover${kind === "album" ? " sq" : ""}${dashed ? " prov" : ""} ${className}`}
+			className={`cover${isSquare(kind) ? " sq" : ""}${dashed ? " prov" : ""} ${className}`}
 			data-vt={vt}
 			style={{ width, height, ["--r" as string]: `${coverRadius(width)}px`, viewTransitionName, ...style }}
 		>
@@ -156,7 +156,7 @@ function recipeFor(title: string, kind: Kind): Recipe {
 	const p = PALETTES[h % PALETTES.length]!;
 	const marks = ["peaks", "ring", "dot", "block"] as const;
 	const tpls: Recipe["tpl"][] =
-		kind === "album"
+		isSquare(kind)
 			? ["album"]
 			: kind === "book" || kind === "comic"
 				? ["field", "sun", "type", "noise"]
@@ -248,7 +248,7 @@ const PlaceholderArt = memo(function PlaceholderArt({ title, kind, width, creato
 					key="by"
 					style={{ left: 10, right: 10, top: "calc(15% + 13px)", font: "600 7px/1 var(--font-sans)", letterSpacing: ".22em", color: v.acc, whiteSpace: "nowrap", overflow: "hidden" }}
 				>
-					{(creator ?? KIND_LABEL[kind]).toUpperCase()}
+					{(creator ?? kindLabel(kind)).toUpperCase()}
 				</i>,
 			);
 			text = (
@@ -327,7 +327,7 @@ const PlaceholderArt = memo(function PlaceholderArt({ title, kind, width, creato
 	}
 
 	return (
-		<div className={`cvs${kind === "album" ? " sq" : ""}`} style={{ transform: `scale(${width / 150})` }}>
+		<div className={`cvs${isSquare(kind) ? " sq" : ""}`} style={{ transform: `scale(${width / 150})` }}>
 			<div className="cv" style={{ background: `linear-gradient(180deg,${v.a},${v.b})` }}>
 				{art}
 				{text}

@@ -56,7 +56,7 @@ describe("JSON backups", () => {
 		const r = await s.svc.backupNow({});
 		expect(r).toEqual({ ok: true, path: join(s.backupDir, "compendium-backup-2026-11-06-0900.json") });
 		const file = JSON.parse(readFileSync((r as { path: string }).path, "utf8"));
-		expect(file).toMatchObject({ format_version: 1, schema_version: 3, app_version: "0.1.0-test", exported_at: "2026-11-06T" + file.exported_at.slice(11) });
+		expect(file).toMatchObject({ format_version: 1, schema_version: 4, app_version: "0.1.0-test", exported_at: "2026-11-06T" + file.exported_at.slice(11) });
 		for (const t of BACKUP_TABLES) expect(Array.isArray(file[t])).toBe(true);
 		expect(file.works).toHaveLength(2);
 		expect(file.works.every((w: object) => !("raw" in w))).toBe(true);

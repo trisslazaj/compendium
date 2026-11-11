@@ -3,6 +3,7 @@ import { join } from "node:path";
 import m001 from "./migrations/001_init.sql" with { type: "text" };
 import m002 from "./migrations/002_defaults.sql" with { type: "text" };
 import m003 from "./migrations/003_work_details.sql" with { type: "text" };
+import m004 from "./migrations/004_open_kinds.sql" with { type: "text" };
 import { type Db, transaction } from "./database";
 import { nowIso, stampLocal, type Clock, systemClock } from "./time";
 
@@ -10,6 +11,11 @@ export interface Migration {
 	version: number;
 	name: string;
 	sql: string;
+	/**
+	 * Rebuilds a table that other tables point at (drop and re-create), so it must run with foreign
+	 * keys off: with them on, the DROP TABLE would cascade-delete every child row.
+	 */
+	foreignKeysOff?: boolean;
 }
 
 /** Every migration, in order. Add new files here; never edit one that has shipped. */
@@ -17,6 +23,7 @@ export const MIGRATIONS: Migration[] = [
 	{ version: 1, name: "001_init", sql: m001 },
 	{ version: 2, name: "002_defaults", sql: m002 },
 	{ version: 3, name: "003_work_details", sql: m003 },
+	{ version: 4, name: "004_open_kinds", sql: m004, foreignKeysOff: true },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;
@@ -67,17 +74,44 @@ export function migrate(db: Db, opts: MigrateOptions = {}): MigrateResult {
 
 	const applied: string[] = [];
 	for (const m of pending) {
-		transaction(db, () => {
+		const apply = () => {
 			db.exec(m.sql);
 			db.query("INSERT INTO schema_version (version, name, applied_at) VALUES (?, ?, ?)").run(
 				m.version,
 				m.name,
 				nowIso(clock),
 			);
-		});
+		};
+		if (m.foreignKeysOff) withForeignKeysOff(db, apply);
+		else transaction(db, apply);
 		applied.push(m.name);
 	}
 	return { from, to: currentSchemaVersion(db), applied };
+}
+
+const foreignKeysOn = (db: Db) => (db.query("PRAGMA foreign_keys").get() as { foreign_keys: number }).foreign_keys === 1;
+
+/**
+ * Runs a table-rebuild migration the way sqlite.org/lang_altertable.html prescribes: foreign keys
+ * off, one transaction, PRAGMA foreign_key_check before commit, foreign keys back on. The pragma
+ * is silently ignored inside a transaction, so it's switched here, outside one, and read back:
+ * if it didn't take, nothing runs at all rather than risk cascading deletes.
+ */
+function withForeignKeysOff(db: Db, apply: () => void) {
+	const wasOn = foreignKeysOn(db);
+	db.exec("PRAGMA foreign_keys = OFF");
+	try {
+		if (foreignKeysOn(db)) throw new Error("Couldn't switch foreign keys off for a migration (is a transaction open?), so it didn't run.");
+		const brokenRefs = () => db.query("PRAGMA foreign_key_check").all().length;
+		transaction(db, () => {
+			const before = brokenRefs(); // 0 in any library made by this app; compared so an old oddity can't block a launch
+			apply();
+			const after = brokenRefs();
+			if (after > before) throw new Error(`The migration would break ${after - before} reference(s) between tables, so it was rolled back.`);
+		});
+	} finally {
+		if (wasOn) db.exec("PRAGMA foreign_keys = ON");
+	}
 }
 
 /**

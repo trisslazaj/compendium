@@ -1,4 +1,4 @@
-import type { CatalogHit, HitRef, Kind, Progress, SourceId, Status } from "../../shared/rpc";
+import type { CatalogHit, CustomKind, HitRef, Kind, Progress, SourceId, Status } from "../../shared/rpc";
 import type { Db } from "../db/database";
 import { normalizeTitle } from "./compendium";
 
@@ -34,6 +34,8 @@ export interface ImportDraft {
 	skip?: boolean;
 	/** Always needs a look, even with a perfect match ("Ep. 183 / Ch. 61" split into two). */
 	review?: boolean;
+	/** A custom kind the imported file defines and this library doesn't have yet: added when the line is committed. */
+	customKind?: CustomKind;
 }
 
 export type Choice = { hit: HitRef } | { manual: true } | { skip: true };

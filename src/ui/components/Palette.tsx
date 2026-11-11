@@ -4,7 +4,8 @@ import { useNavigate } from "@tanstack/react-router";
 import type { CatalogHit, EntryCard, Kind, MediumGroup, Status } from "../../shared/rpc";
 import { api } from "../rpc";
 import { useRefreshLibrary } from "../lib/mutations";
-import { KIND_LABEL, STATUS_LABEL } from "../lib/format";
+import { STATUS_LABEL } from "../lib/format";
+import { isSquare, kindLabel, libraryMetaQuery } from "../lib/kinds";
 import { requestWorkFocus } from "../state";
 import { Cover, HitCover } from "./Cover";
 import { scaleIn } from "./Dialog";
@@ -14,7 +15,10 @@ import { WorkForm } from "./WorkForm";
 // The ⌘K palette: the add flow (SPEC "Command palette"). Your library answers instantly; the
 // sources answer after 250 ms of quiet. ↓ moves into the results, where b / s / c act on a row.
 
-/** Kind prefixes: "mg: berserk" searches manga only. */
+/**
+ * Kind prefixes: "mg: berserk" searches manga only. These are the defaults (002_defaults.sql); the
+ * palette uses your palette_prefixes setting from the core, which may point at custom kinds too.
+ */
 export const PREFIXES: Record<string, Kind> = {
 	m: "movie",
 	s: "show",
@@ -43,11 +47,11 @@ export interface ParsedQuery {
  * Tab scope. The whole run of letters before the colon is the prefix, so "mg:" is manga, never
  * "m:" (movies) followed by "g": the longest prefix always wins.
  */
-export function parsePaletteQuery(q: string, scope: MediumGroup | null): ParsedQuery {
+export function parsePaletteQuery(q: string, scope: MediumGroup | null, prefixes: Record<string, Kind> = PREFIXES): ParsedQuery {
 	const start = q.trimStart();
 	const m = /^([a-z]{1,3}):\s*/i.exec(start);
-	const kind = m ? PREFIXES[m[1]!.toLowerCase()] : undefined;
-	if (m && kind) return { text: start.slice(m[0].length).trim(), kinds: [kind], label: KIND_LABEL[kind] };
+	const kind = m ? prefixes[m[1]!.toLowerCase()] : undefined;
+	if (m && kind) return { text: start.slice(m[0].length).trim(), kinds: [kind], label: kindLabel(kind) };
 	return { text: q.trim(), kinds: scope ? scope.kinds : null, label: scope ? scope.name : "All" };
 }
 
@@ -83,9 +87,9 @@ export function Palette({ onClose }: { onClose: () => void }) {
 	const panel = useRef<HTMLDivElement>(null);
 	const list = useRef<HTMLDivElement>(null);
 
-	const meta = useQuery({ queryKey: ["libraryMeta"], queryFn: () => api.getLibraryMeta({}) });
+	const meta = useQuery(libraryMetaQuery);
 	const groups = meta.data?.groups ?? [];
-	const parsed = parsePaletteQuery(q, groups.find((g) => g.id === scope) ?? null);
+	const parsed = parsePaletteQuery(q, groups.find((g) => g.id === scope) ?? null, meta.data?.prefixes);
 	const { text, kinds } = parsed;
 	const inScope = (k: Kind) => !kinds || kinds.includes(k);
 
@@ -429,9 +433,9 @@ function PaletteRow({
 		<div data-on={on || undefined} className={base} onMouseMove={onHover} onClick={onClick}>
 			<span className="shrink-0">
 				{isCard ? (
-					<Cover title={title} kind={kind} src={row.card.thumb} width={kind === "album" ? 30 : 24} />
+					<Cover title={title} kind={kind} src={row.card.thumb} width={isSquare(kind) ? 30 : 24} />
 				) : (
-					<HitCover title={title} kind={kind} url={row.hit.thumbUrl ?? row.hit.coverUrl} width={kind === "album" ? 30 : 24} />
+					<HitCover title={title} kind={kind} url={row.hit.thumbUrl ?? row.hit.coverUrl} width={isSquare(kind) ? 30 : 24} />
 				)}
 			</span>
 			<div className="min-w-0 flex-1">
@@ -441,7 +445,7 @@ function PaletteRow({
 						title={guessed ? "Kind guessed from the source; change it on the work page" : undefined}
 						className={`ml-1 rounded px-1.5 py-px text-[10.5px] font-semibold ${solid ? "bg-white/20 text-white/85" : "bg-fill text-text-2"}`}
 					>
-						{KIND_LABEL[kind]}
+						{kindLabel(kind)}
 						{guessed ? "?" : ""}
 					</span>
 				</div>

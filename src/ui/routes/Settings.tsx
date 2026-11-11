@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../rpc";
 import type { KeyFieldStatus, Result, SourceStatus } from "../../shared/rpc";
-import { KIND_LABEL } from "../lib/format";
+import { kindLabel } from "../lib/kinds";
 import { Stars } from "../components/Stars";
 
 // --- appearance --------------------------------------------------------------------------
@@ -38,7 +38,7 @@ if (typeof document !== "undefined") applyTheme(storedTheme(), false);
 
 // --- the page ----------------------------------------------------------------------------
 
-const kindList = (kinds: string[]) => kinds.map((k) => KIND_LABEL[k as keyof typeof KIND_LABEL] ?? k).join(", ");
+const kindList = (kinds: string[]) => kinds.map(kindLabel).join(", ");
 
 export function SettingsPage() {
 	const sources = useQuery({ queryKey: ["sources"], queryFn: () => api.getSources({}) });

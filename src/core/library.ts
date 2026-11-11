@@ -1,8 +1,10 @@
 import { z } from "zod";
-import type { EntryCard, LibraryQuery, MediumGroup, Status as StatusT, TierGroup, TierSection } from "../shared/rpc";
+import type { KindRegistry } from "../shared/kinds";
+import type { EntryCard, Kind, LibraryQuery, MediumGroup, Status as StatusT, TierGroup, TierSection } from "../shared/rpc";
+import { getKinds } from "./customKinds";
 import type { Db } from "./db/database";
 import { formatProgress, type EntryRow } from "./entries";
-import { Kind, Status, STATUSES } from "./kinds";
+import { KindId, Status, STATUSES } from "./kinds";
 import { getSetting } from "./settings";
 import { coverUrls, mainCreator } from "./works";
 
@@ -17,13 +19,13 @@ const SORTS = {
 export const LibraryQueryZ = z.object({
 	status: z.union([Status, z.literal("all")]),
 	group: z.string().nullable().optional(),
-	kind: Kind.nullable().optional(),
+	kind: KindId.nullable().optional(),
 	q: z.string().max(200).optional(),
 	sort: z.enum(["updated", "added", "title", "rating", "year"]),
 });
 
 export type CardRow = EntryRow & {
-	kind: z.infer<typeof Kind>;
+	kind: Kind;
 	title: string;
 	year: number | null;
 	creators: string;
@@ -39,18 +41,45 @@ export const CARD_SELECT = `
 	       w.total_units AS total_units
 	FROM entries e JOIN works w ON w.id = e.work_id`;
 
-export function groupIndex(groups: MediumGroup[]) {
-	const byKind = new Map<string, string>();
-	for (const g of groups) for (const k of g.kinds) byKind.set(k, g.id);
-	return byKind;
+/** The trailing group for kinds no medium group lists. */
+export const OTHER_GROUP: Pick<MediumGroup, "id" | "name"> = { id: "_other", name: "Other" };
+
+/**
+ * Your medium groups, plus a trailing "Other" group for kinds none of them list: your custom kinds
+ * until you place them in a group, and any kind a work in your library uses that no group mentions.
+ * So nothing ever vanishes from the Library, Tiers, Stats or the export. Other only appears when
+ * there's something to put in it.
+ */
+export function mediumGroups(db: Db, kinds: KindRegistry): MediumGroup[] {
+	const groups = getSetting(db, "medium_groups");
+	const listed = new Set(groups.flatMap((g) => g.kinds));
+	const used = (db.query("SELECT DISTINCT w.kind AS kind FROM works w JOIN entries e ON e.work_id = w.id").all() as { kind: string }[]).map((r) => r.kind);
+	const custom = kinds.all.filter((k) => !k.builtin).map((k) => k.id);
+	const loose = [...new Set([...custom, ...used])].filter((k) => !listed.has(k));
+	return loose.length ? [...groups, { ...OTHER_GROUP, kinds: loose }] : groups;
 }
 
-export function toCard(r: CardRow, groupOf: Map<string, string>): EntryCard {
+/** What turning rows into cards needs: the kinds, the groups, and which group each kind is in. */
+export interface CardContext {
+	kinds: KindRegistry;
+	groups: MediumGroup[];
+	groupOf: Map<string, string>;
+}
+
+export function cardContext(db: Db): CardContext {
+	const kinds = getKinds(db);
+	const groups = mediumGroups(db, kinds);
+	const groupOf = new Map<string, string>();
+	for (const g of groups) for (const k of g.kinds) groupOf.set(k, g.id);
+	return { kinds, groups, groupOf };
+}
+
+export function toCard(r: CardRow, ctx: CardContext): EntryCard {
 	return {
 		entryId: r.id,
 		workId: r.work_id,
 		kind: r.kind,
-		groupId: groupOf.get(r.kind) ?? "other",
+		groupId: ctx.groupOf.get(r.kind) ?? OTHER_GROUP.id,
 		title: r.title,
 		year: r.year,
 		creator: mainCreator(r.creators),
@@ -59,7 +88,7 @@ export function toCard(r: CardRow, groupOf: Map<string, string>): EntryCard {
 		status: r.status,
 		progressLabel: formatProgress(
 			{ season: r.progress_season, value: r.progress_value, unit: r.progress_unit, text: r.progress_text },
-			r.kind,
+			ctx.kinds.info(r.kind).unit,
 		),
 		rating: r.rating,
 		provisional: r.rating_provisional === 1,
@@ -88,13 +117,12 @@ function searchClause(q: string, params: Record<string, unknown>): string | null
 
 export function listLibrary(db: Db, raw: LibraryQuery) {
 	const query = LibraryQueryZ.parse(raw);
-	const groups = getSetting(db, "medium_groups");
-	const groupOf = groupIndex(groups);
+	const ctx = cardContext(db);
 
 	const where: string[] = [];
 	const params: Record<string, unknown> = {};
 	if (query.group) {
-		const g = groups.find((x) => x.id === query.group);
+		const g = ctx.groups.find((x) => x.id === query.group);
 		const kinds = g?.kinds ?? [];
 		where.push(`w.kind IN (${kinds.map((_, i) => `$gk${i}`).join(", ") || "NULL"})`);
 		kinds.forEach((k, i) => (params[`gk${i}`] = k));
@@ -118,24 +146,23 @@ export function listLibrary(db: Db, raw: LibraryQuery) {
 	const statusWhere = query.status === "all" ? base : `${base ? `${base} AND` : "WHERE"} e.status = $status`;
 	const listParams = query.status === "all" ? params : { ...params, status: query.status };
 	const rows = db.query(`${CARD_SELECT} ${statusWhere} ORDER BY ${SORTS[query.sort]}`).all(listParams as never) as CardRow[];
-	return { cards: rows.map((r) => toCard(r, groupOf)), counts };
+	return { cards: rows.map((r) => toCard(r, ctx)), counts };
 }
 
 /** One section per tier (10 → 2), one row per medium group, alphabetical inside; then completed-but-unrated. */
 export function tiers(db: Db, lovedOnly: boolean): { tiers: TierSection[]; unrated: TierGroup[] } {
-	const groups = getSetting(db, "medium_groups");
+	const ctx = cardContext(db);
 	const labels = getSetting(db, "tiers");
-	const groupOf = groupIndex(groups);
 	const loved = lovedOnly ? "AND e.loved = 1" : "";
 	const rated = (db.query(`${CARD_SELECT} WHERE e.rating IS NOT NULL ${loved} ORDER BY w.title COLLATE NOCASE`).all() as CardRow[]).map((r) =>
-		toCard(r, groupOf),
+		toCard(r, ctx),
 	);
 	const unratedCards = (
 		db.query(`${CARD_SELECT} WHERE e.rating IS NULL AND e.status = 'completed' ${loved} ORDER BY w.title COLLATE NOCASE`).all() as CardRow[]
-	).map((r) => toCard(r, groupOf));
+	).map((r) => toCard(r, ctx));
 
 	const byGroup = (cards: EntryCard[]): TierGroup[] =>
-		groups.map((g) => ({ id: g.id, name: g.name, cards: cards.filter((c) => c.groupId === g.id) }));
+		ctx.groups.map((g) => ({ id: g.id, name: g.name, cards: cards.filter((c) => c.groupId === g.id) }));
 
 	return {
 		tiers: [...labels]

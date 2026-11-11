@@ -1,7 +1,7 @@
 // TMDB: movies and shows. Needs the v4 "API Read Access Token", sent as a Bearer header on v3 endpoints.
 // Movie and TV ids are separate number spaces, so sourceIds are namespaced: "movie:603", "tv:1399".
 // See docs/SPEC.md, "TMDB: movies and shows".
-import type { Kind, ReleaseStatus } from "../../shared/rpc";
+import type { BuiltinKind, ReleaseStatus } from "../../shared/rpc";
 import {
 	hit,
 	plainText,
@@ -74,11 +74,11 @@ interface TmdbDetails {
 	credits?: TmdbCredits;
 }
 
-const typeOf = (kind: Kind): MediaType => (kind === "show" ? "tv" : "movie");
-const kindOf = (type: MediaType): Kind => (type === "tv" ? "show" : "movie");
+const typeOf = (kind: BuiltinKind): MediaType => (kind === "show" ? "tv" : "movie");
+const kindOf = (type: MediaType): BuiltinKind => (type === "tv" ? "show" : "movie");
 
 /** "movie:603" → { type: "movie", id: 603 }. A bare number falls back to the kind. */
-export function parseTmdbId(sourceId: string, kind: Kind): { type: MediaType; id: number } {
+export function parseTmdbId(sourceId: string, kind: BuiltinKind): { type: MediaType; id: number } {
 	const m = /^(movie|tv):(\d+)$/.exec(sourceId);
 	if (m) return { type: m[1] as MediaType, id: Number(m[2]) };
 	if (/^\d+$/.test(sourceId)) return { type: typeOf(kind), id: Number(sourceId) };
@@ -268,7 +268,7 @@ export function createTmdb(ctx: SourceContext): SourceAdapter {
 		};
 	}
 
-	const typesFor = (kinds: Kind[]): MediaType[] => {
+	const typesFor = (kinds: BuiltinKind[]): MediaType[] => {
 		const types: MediaType[] = [];
 		if (kinds.length === 0 || kinds.includes("movie")) types.push("movie");
 		if (kinds.length === 0 || kinds.includes("show")) types.push("tv");

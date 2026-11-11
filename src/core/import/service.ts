@@ -4,15 +4,19 @@
 // See docs/SPEC.md, "Import" and "Matching and the review queue".
 import { readFileSync, statSync } from "node:fs";
 import { z } from "zod";
-import type { CatalogHit, CoreApi, EntryPatch, HitRef, ImportItemView, ImportOrigin, ImportSessionView } from "../../shared/rpc";
+import { BUILTIN_KINDS, isBuiltinKind, type KindRegistry } from "../../shared/kinds";
+import type { BuiltinKind, CatalogHit, CoreApi, EntryPatch, HitRef, ImportItemView, ImportOrigin, ImportSessionView, Kind, SourceId } from "../../shared/rpc";
+import { ensureCustomKind, getKinds, readCustomKinds } from "../customKinds";
 import { transaction, type Db } from "../db/database";
 import { nowIso, type Clock } from "../db/time";
 import { ulid } from "../db/ulid";
 import { formatProgress, getEntryForWork, insertEntry, updateEntry, type EntryRow } from "../entries";
-import { Kind } from "../kinds";
+import { BuiltinKind as BuiltinKindZ } from "../kinds";
+import { mediumGroups } from "../library";
 import { getSetting } from "../settings";
+import { searchOrder } from "../sources/registry";
 import type { SourceService } from "../sources/service";
-import { insertManualWork } from "../works";
+import { getWorkRow, insertManualWork, updateWorkFields } from "../works";
 import { backloggdDrafts } from "./backloggd";
 import { compendiumDrafts } from "./compendium";
 import { filesFromText, letterboxdDrafts, readLetterboxdPath } from "./letterboxd";
@@ -79,7 +83,7 @@ interface Resolution {
 const MAX_TEXT = 5 * 1024 * 1024;
 
 const ChoiceZ = z.union([
-	z.object({ hit: z.object({ source: z.string().min(1), sourceId: z.string().min(1), kind: Kind }) }).strict(),
+	z.object({ hit: z.object({ source: z.string().min(1), sourceId: z.string().min(1), kind: BuiltinKindZ }) }).strict(),
 	z.object({ manual: z.literal(true) }).strict(),
 	z.object({ skip: z.literal(true) }).strict(),
 ]);
@@ -92,6 +96,13 @@ const StartZ = z.object({
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const refOf = (h: CatalogHit | HitRef): HitRef => ({ source: h.source, sourceId: h.sourceId, kind: h.kind });
 const sameRef = (a: HitRef, b: HitRef) => a.source === b.source && a.sourceId === b.sourceId;
+
+/**
+ * A hit's kind is always a built-in one. An exported line you'd filed under a custom kind still names
+ * its source's work, so it's asked for as a kind that source serves (the commit puts your kind back).
+ */
+const hitKind = (source: SourceId, kind: Kind): BuiltinKind =>
+	isBuiltinKind(kind) ? kind : (BUILTIN_KINDS.find((k) => searchOrder(k).includes(source)) ?? "book");
 
 function readTextFile(path: string): string {
 	const st = statSync(path);
@@ -157,7 +168,7 @@ export function createImportService(deps: ImportServiceDeps): ImportService {
 		return { choice, library };
 	}
 
-	function itemView(row: ItemRow, index: LibraryIndex): ImportItemView {
+	function itemView(row: ItemRow, index: LibraryIndex, kinds: KindRegistry): ImportItemView {
 		const draft = JSON.parse(row.parsed) as ImportDraft;
 		const res = resolutionOf(row);
 		const candidates = row.candidates ? (JSON.parse(row.candidates) as CatalogHit[]) : [];
@@ -177,7 +188,7 @@ export function createImportService(deps: ImportServiceDeps): ImportService {
 			kind: draft.kind,
 			status: draft.status,
 			rating: draft.rating,
-			progressLabel: draft.progress ? formatProgress(draft.progress, draft.kind) : null,
+			progressLabel: draft.progress ? formatProgress(draft.progress, kinds.info(draft.kind).unit) : null,
 			note: draft.note,
 			warnings: draft.warnings,
 			state: row.state,
@@ -238,9 +249,11 @@ export function createImportService(deps: ImportServiceDeps): ImportService {
 	function quickMatch(draft: ImportDraft, index: LibraryIndex): { auto: Choice | null; library: string | null } | null {
 		if (draft.ref && "manual" in draft.ref) return { auto: { manual: true }, library: findByTitle(index, [draft.title], [draft.kind]) };
 		if (draft.ref) {
-			const hit: HitRef = { source: draft.ref.source, sourceId: draft.ref.sourceId, kind: draft.kind };
+			const hit: HitRef = { source: draft.ref.source, sourceId: draft.ref.sourceId, kind: hitKind(draft.ref.source, draft.kind) };
 			return { auto: { hit }, library: findBySource(index, hit.source, hit.sourceId) };
 		}
+		// Custom kinds are manual-only: no source to search, so the line becomes a hand-made work.
+		if (draft.kinds.length && !draft.kinds.some(isBuiltinKind)) return { auto: { manual: true }, library: findByTitle(index, [draft.title], [draft.kind]) };
 		// Hand-made library works still get a search, so commit can link them to a source.
 		const library = findByTitle(index, [draft.title], draft.kinds, { sourcedOnly: true });
 		return library ? { auto: null, library } : null;
@@ -311,7 +324,11 @@ export function createImportService(deps: ImportServiceDeps): ImportService {
 		}
 		const body = text ?? (path ? readTextFile(path) : "");
 		if (origin === "backloggd") return backloggdDrafts(body);
-		const { drafts, links } = compendiumDrafts(body, { aliases: getSetting(db, "aliases"), groupHeaders: getSetting(db, "medium_groups") });
+		const { drafts, links } = compendiumDrafts(body, {
+			aliases: getSetting(db, "aliases"),
+			groupHeaders: mediumGroups(db, getKinds(db)),
+			customKinds: readCustomKinds(db),
+		});
 		// The note's Letterboxd/Backloggd links go back into the exported file's header.
 		if (links.letterboxd || links.backloggd) {
 			db.query("INSERT INTO settings (key, value) VALUES ('profile_links', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(
@@ -383,7 +400,8 @@ export function createImportService(deps: ImportServiceDeps): ImportService {
 			if (!s) return null;
 			resumeIfNeeded(s);
 			const index = buildLibraryIndex(db);
-			return { session: sessionView(s), items: sessionItems(s.id).map((r) => itemView(r, index)) };
+			const kinds = getKinds(db);
+			return { session: sessionView(s), items: sessionItems(s.id).map((r) => itemView(r, index, kinds)) };
 		},
 
 		async listImportSessions() {
@@ -430,9 +448,10 @@ export function createImportService(deps: ImportServiceDeps): ImportService {
 				)
 				.all() as (ItemRow & { origin: ImportOrigin })[];
 			const index = buildLibraryIndex(db);
+			const kinds = getKinds(db);
 			return {
 				items: rows.map((r) => ({
-					...itemView(r, index),
+					...itemView(r, index, kinds),
 					sessionId: r.session_id,
 					origin: r.origin,
 					searching: r.candidates === null && running.has(r.session_id),
@@ -545,6 +564,8 @@ export function createImportService(deps: ImportServiceDeps): ImportService {
 				try {
 					transaction(db, () => {
 						let workId = plan.library ?? plan.workId ?? null;
+						// A kind the file brought along (an export from another library) is added before its first work.
+						if (d.customKind) ensureCustomKind(db, d.customKind);
 						if (!workId && choice && "manual" in choice) {
 							const key = `${d.kind}:${matchKey(d.title)}`;
 							workId = madeByHand.get(key) ?? null;
@@ -554,6 +575,10 @@ export function createImportService(deps: ImportServiceDeps): ImportService {
 							}
 						}
 						if (!workId) throw new Error("Nothing to add.");
+						// An exported sourced work you'd filed under a custom kind goes back under it, saved as a hand edit.
+						if (d.ref && !("manual" in d.ref) && !isBuiltinKind(d.kind) && getWorkRow(db, workId)?.kind !== d.kind) {
+							updateWorkFields(db, workId, { kind: d.kind }, deps.clock);
+						}
 						const existing = getEntryForWork(db, workId);
 						let entryId: string;
 						if (existing) {

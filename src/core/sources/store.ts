@@ -5,7 +5,8 @@ import type { Creator, Kind, Unit, WorkDetails } from "../../shared/rpc";
 import type { Db } from "../db/database";
 import { nowIso, type Clock } from "../db/time";
 import { ulid } from "../db/ulid";
-import { DEFAULT_UNIT, KINDS, UNITS } from "../kinds";
+import { builtinRegistry, isBuiltinKind } from "../../shared/kinds";
+import { UNITS } from "../kinds";
 import { DetailsZ, getWorkRow, yearOf } from "../works";
 import type { SourceDetails } from "./types";
 
@@ -52,7 +53,8 @@ export function cleanWorkDetails(raw: unknown): WorkDetails {
 }
 
 export function cleanDetails(d: SourceDetails): CleanDetails {
-	const kind = (KINDS as readonly string[]).includes(d.kind) ? d.kind : "book";
+	// Sources only know the built-in kinds.
+	const kind = isBuiltinKind(d.kind) ? d.kind : "book";
 	const releaseDate = typeof d.releaseDate === "string" && /^\d{4}(-\d{2}(-\d{2})?)?$/.test(d.releaseDate) ? d.releaseDate : null;
 	const creators = (Array.isArray(d.creators) ? d.creators : [])
 		.filter((c) => c && typeof c.name === "string" && c.name.trim())
@@ -75,7 +77,7 @@ export function cleanDetails(d: SourceDetails): CleanDetails {
 		synopsis: typeof d.synopsis === "string" && d.synopsis.trim() ? d.synopsis.trim().slice(0, 20_000) : null,
 		country: typeof d.country === "string" && d.country ? d.country : null,
 		totalUnits: positive(d.totalUnits),
-		unit: (UNITS as readonly string[]).includes(d.unit) ? d.unit : DEFAULT_UNIT[kind],
+		unit: (UNITS as readonly string[]).includes(d.unit) ? d.unit : builtinRegistry.info(kind).unit,
 		seasonEpisodes: seasons.length ? seasons : null,
 		details: cleanWorkDetails(d.details),
 		coverUrl: d.coverUrl || null,

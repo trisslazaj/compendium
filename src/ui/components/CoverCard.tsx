@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, type ReactNode } from "react";
 import type { EntryCard } from "../../shared/rpc";
 import { kindYear } from "../lib/format";
+import { kindInfo } from "../lib/kinds";
 import { bump as bumpAnim, pop, roll } from "../lib/motion";
 import { useOpenWork } from "../lib/selection";
 import { useUiActions } from "../state";
@@ -71,7 +72,7 @@ export const CoverCard = memo(function CoverCard({ card, width = 150, bind, vari
 						<>
 							{(card.rereading || card.timesCompleted > 1 || card.needsWhy) && (
 								<div className="cover-badges">
-									{card.rereading && <span className="pill">Reread</span>}
+									{card.rereading && <span className="pill">{kindInfo(card.kind).again}</span>}
 									{!card.rereading && card.timesCompleted > 1 && <span className="pill">×{card.timesCompleted}</span>}
 									{card.needsWhy && <span className="pill why">Why?</span>}
 								</div>

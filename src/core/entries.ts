@@ -1,9 +1,10 @@
 import { z } from "zod";
 import type { EntryPatch, EntryView, HistoryEvent, Progress } from "../shared/rpc";
+import { getKinds } from "./customKinds";
 import { transaction, type Db } from "./db/database";
 import { nowIso, systemClock, todayLocal, type Clock } from "./db/time";
 import { ulid } from "./db/ulid";
-import { DEFAULT_UNIT, HALF_STEP_UNITS, Status, UNFINISHED, Unit, type Kind } from "./kinds";
+import { HALF_STEP_UNITS, Status, UNFINISHED, Unit } from "./kinds";
 import { getWorkRow } from "./works";
 
 // Your relationship to a work: exactly one entry per work. Every change writes events rows in the
@@ -53,10 +54,11 @@ export class EntryError extends Error {
 
 const num = (v: number) => (Number.isInteger(v) ? String(v) : String(Math.round(v * 100) / 100));
 
-export function formatProgress(p: Progress, kind: Kind): string | null {
+/** "Ch. 42", "S2 E5"… `kindUnit` is the kind's default unit (registry), used when the progress names none. */
+export function formatProgress(p: Progress, kindUnit: Unit): string | null {
 	if (p.text) return p.text;
 	if (p.value === null) return null;
-	const unit = p.unit ?? DEFAULT_UNIT[kind];
+	const unit = p.unit ?? kindUnit;
 	const v = num(p.value);
 	switch (unit) {
 		case "chapter":
@@ -81,14 +83,14 @@ const progressOf = (r: EntryRow): Progress => ({
 	text: r.progress_text,
 });
 
-export function toEntryView(r: EntryRow, kind: Kind): EntryView {
+export function toEntryView(r: EntryRow, kindUnit: Unit): EntryView {
 	const progress = progressOf(r);
 	return {
 		id: r.id,
 		workId: r.work_id,
 		status: r.status,
 		progress,
-		progressLabel: formatProgress(progress, kind),
+		progressLabel: formatProgress(progress, kindUnit),
 		rating: r.rating,
 		provisional: r.rating_provisional === 1,
 		loved: r.loved === 1,
@@ -371,7 +373,7 @@ function applyPatch(ctx: Ctx, entryId: string, patch: z.infer<typeof EntryPatchZ
 		});
 		for (const [type, from, to] of events) writeEvent(db, entryId, type, from, to, now, origin);
 	}
-	return { entry: toEntryView(next, work.kind), confirmRating };
+	return { entry: toEntryView(next, getKinds(db).info(work.kind).unit), confirmRating };
 }
 
 // --- progress ------------------------------------------------------------------------
@@ -388,7 +390,7 @@ export function bumpProgress(ctx: Ctx, entryId: string, delta: 1 | 0.5): BumpRes
 		const row = getEntryRow(ctx.db, entryId);
 		if (!row) throw new EntryError("That entry no longer exists.");
 		const work = getWorkRow(ctx.db, row.work_id)!;
-		const unit = row.progress_unit ?? work.unit ?? DEFAULT_UNIT[work.kind];
+		const unit = row.progress_unit ?? work.unit ?? getKinds(ctx.db).info(work.kind).unit;
 		if (unit === "none") throw new EntryError("This doesn't track progress.");
 		if (delta === 0.5 && !HALF_STEP_UNITS.has(unit)) throw new EntryError("Half steps only work for chapters and volumes.");
 

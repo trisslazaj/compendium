@@ -10,7 +10,8 @@ import { PageChrome } from "../components/Shell";
 import { useEntryKeys } from "../lib/cardKeys";
 import { useReflow } from "../lib/motion";
 import { useGridSelection, useOpenWork, type GridSelection } from "../lib/selection";
-import { KIND_LABEL, kindYear, longToday } from "../lib/format";
+import { kindYear, longToday } from "../lib/format";
+import { isSquare, kindLabel } from "../lib/kinds";
 import { showLibraryTab } from "./Library";
 import { StarText, Stars } from "../components/Stars";
 
@@ -110,7 +111,7 @@ export function HomePage() {
 									sub={(c) =>
 										c.rating ? (
 											<>
-												<Stars className="stars-s" rating={c.rating} /> · {KIND_LABEL[c.kind]}
+												<Stars className="stars-s" rating={c.rating} /> · {kindLabel(c.kind)}
 											</>
 										) : (
 											kindYear(c.kind, c.year)
@@ -168,10 +169,10 @@ function Diary({ days, onOpen }: { days: DiaryDay[]; onOpen: (workId: string) =>
 					<div>
 						{day.lines.map((l) => (
 							<button key={l.entryId} type="button" className="drow" onClick={() => onOpen(l.workId)}>
-								<Cover title={l.title} kind={l.kind} src={l.thumb} width={l.kind === "album" ? 26 : 20} className="flat" />
+								<Cover title={l.title} kind={l.kind} src={l.thumb} width={isSquare(l.kind) ? 26 : 20} className="flat" />
 								<span className="title">
 									<b>{l.title}</b>
-									<span className="kind">{KIND_LABEL[l.kind]}</span>
+									<span className="kind">{kindLabel(l.kind)}</span>
 								</span>
 								<span className="what">
 									<StarText text={l.text} starClass="st" />

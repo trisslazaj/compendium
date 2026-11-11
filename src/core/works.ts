@@ -1,9 +1,11 @@
 import { z } from "zod";
-import type { Creator, WorkDetails, WorkInput, WorkView } from "../shared/rpc";
+import type { KindRegistry } from "../shared/kinds";
+import type { Creator, Kind, WorkDetails, WorkInput, WorkView } from "../shared/rpc";
+import { assertKnownKind, getKinds } from "./customKinds";
 import type { Db } from "./db/database";
 import { nowIso, type Clock } from "./db/time";
 import { ulid } from "./db/ulid";
-import { DEFAULT_UNIT, Kind, Unit } from "./kinds";
+import { KindId, Unit } from "./kinds";
 
 // --- validation --------------------------------------------------------------------
 
@@ -27,7 +29,7 @@ export const DetailsZ = z
 
 export const WorkInputZ = z.object({
 	title: z.string().trim().min(1, "A title is needed").max(500),
-	kind: Kind,
+	kind: KindId, // well-formed here; known (built-in or custom) is checked against the registry on write
 	altTitles: z.array(z.string().trim().min(1)).max(50).optional(),
 	releaseDate: ReleaseDate.nullable().optional(),
 	releaseStatus: ReleaseStatus.nullable().optional(),
@@ -90,7 +92,7 @@ export function coverUrls(row: Pick<WorkRow, "id" | "cover_file" | "updated_at">
 	};
 }
 
-export function toWorkView(row: WorkRow): WorkView {
+export function toWorkView(row: WorkRow, kinds: KindRegistry): WorkView {
 	return {
 		id: row.id,
 		kind: row.kind,
@@ -105,7 +107,7 @@ export function toWorkView(row: WorkRow): WorkView {
 		synopsis: row.synopsis,
 		country: row.country,
 		totalUnits: row.total_units,
-		unit: row.unit ?? DEFAULT_UNIT[row.kind],
+		unit: row.unit ?? kinds.info(row.kind).unit,
 		seasonEpisodes: row.season_episodes ? z.array(z.number()).parse(JSON.parse(row.season_episodes)) : null,
 		details: DetailsZ.parse(JSON.parse(row.details)) as WorkDetails,
 		cover: coverUrls(row),
@@ -128,6 +130,8 @@ export function mainCreator(creatorsJson: string): string | null {
 /** Inserts a hand-made work. Call inside a transaction. */
 export function insertManualWork(db: Db, input: WorkInput, clock?: Clock): string {
 	const w = WorkInputZ.parse(input);
+	const kinds = getKinds(db);
+	assertKnownKind(kinds, w.kind);
 	const id = ulid();
 	const now = nowIso(clock);
 	db.query(
@@ -147,7 +151,7 @@ export function insertManualWork(db: Db, input: WorkInput, clock?: Clock): strin
 		genres: JSON.stringify(w.genres ?? []),
 		synopsis: w.synopsis ?? null,
 		total_units: w.totalUnits ?? null,
-		unit: w.unit ?? DEFAULT_UNIT[w.kind],
+		unit: w.unit ?? kinds.info(w.kind).unit,
 		season_episodes: w.seasonEpisodes ? JSON.stringify(w.seasonEpisodes) : null,
 		details: JSON.stringify(w.details ?? {}),
 		now,
@@ -179,6 +183,8 @@ export function updateWorkFields(db: Db, id: string, patch: Partial<WorkInput>, 
 	const row = getWorkRow(db, id);
 	if (!row) throw new Error("No such work.");
 	const p = WorkInputZ.partial().parse(patch);
+	// Only a changed kind is checked: a work whose custom kind was removed can still have other fields edited.
+	if (p.kind !== undefined && p.kind !== row.kind) assertKnownKind(getKinds(db), p.kind);
 	const sets: string[] = [];
 	const params: Record<string, unknown> = { id, now: nowIso(clock) };
 	for (const [key, value] of Object.entries(p) as [keyof WorkInput, unknown][]) {

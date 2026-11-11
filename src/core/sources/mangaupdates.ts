@@ -1,8 +1,8 @@
 // MangaUpdates: web novels, and the fallback for manga, manhwa, manhua and light novels. Keyless, 1 request a
 // second (a polite ceiling; 412 is treated like 429 by the HTTP layer). Credit MangaUpdates on the detail page.
 // Its search ranks multi-word queries poorly, so we fetch 25 and re-rank by title tokens here.
-import { DEFAULT_UNIT } from "../kinds";
-import type { Creator, Kind, ReleaseStatus, Unit } from "../../shared/rpc";
+import { builtinRegistry } from "../../shared/kinds";
+import type { BuiltinKind, Creator, ReleaseStatus, Unit } from "../../shared/rpc";
 import { type CatalogHit, type SourceAdapter, type SourceContext, type SourceDetails, SourceError, hit, plainText } from "./types";
 
 const API = "https://api.mangaupdates.com/v1";
@@ -39,7 +39,7 @@ interface MuSearch {
 type Country = "KR" | "CN" | "JP";
 
 /** MangaUpdates comic types → our kinds. The regional comic types (Thai, Filipino, …) count as manga. */
-const COMIC_TYPE_KIND: Record<string, Kind> = {
+const COMIC_TYPE_KIND: Record<string, BuiltinKind> = {
 	Manga: "manga",
 	Manhwa: "manhwa",
 	Manhua: "manhua",
@@ -50,7 +50,7 @@ const COMIC_TYPE_KIND: Record<string, Kind> = {
 const SKIP_TYPES = new Set(["Artbook", "Drama CD"]);
 
 /** The MangaUpdates types to ask for, per kind. */
-const KIND_TYPES: Partial<Record<Kind, string[]>> = {
+const KIND_TYPES: Partial<Record<BuiltinKind, string[]>> = {
 	manga: ["Manga", "OEL"],
 	manhwa: ["Manhwa"],
 	manhua: ["Manhua"],
@@ -101,11 +101,11 @@ export function novelCountry(description: string | null | undefined, originalPub
 }
 
 /** The spec's heuristic for MangaUpdates "Novel": KR or CN → web novel, JP → light novel, otherwise web novel. */
-export function novelKind(country: Country | null): Kind {
+export function novelKind(country: Country | null): BuiltinKind {
 	return country === "JP" ? "light_novel" : "web_novel";
 }
 
-function kindOf(type: string | null | undefined, country: Country | null): { kind: Kind; kindFrom: "source" | "heuristic" } | null {
+function kindOf(type: string | null | undefined, country: Country | null): { kind: BuiltinKind; kindFrom: "source" | "heuristic" } | null {
 	if (!type || SKIP_TYPES.has(type)) return null;
 	if (type === "Novel") return { kind: novelKind(country), kindFrom: "heuristic" };
 	return { kind: COMIC_TYPE_KIND[type] ?? "manga", kindFrom: "source" };
@@ -271,7 +271,7 @@ export function createMangaupdates(ctx: SourceContext): SourceAdapter {
 				if (a.name && !creators.some((c) => c.name === a.name && c.role === role)) creators.push({ name: a.name, role });
 			}
 
-			const parsed = parseStatus(s.status, DEFAULT_UNIT[base.kind]);
+			const parsed = parseStatus(s.status, builtinRegistry.info(base.kind).unit);
 			const country: string | null =
 				guessed ?? (s.type === "Manhwa" ? "KR" : s.type === "Manhua" ? "CN" : s.type === "Manga" ? "JP" : null);
 
@@ -303,7 +303,7 @@ export function createMangaupdates(ctx: SourceContext): SourceAdapter {
 				releaseDate: base.year ? String(base.year) : null,
 				releaseStatus: parsed.release,
 				totalUnits: parsed.total,
-				unit: parsed.unit ?? DEFAULT_UNIT[base.kind],
+				unit: parsed.unit ?? builtinRegistry.info(base.kind).unit,
 				seasonEpisodes: null,
 				country,
 				coverColor: null,

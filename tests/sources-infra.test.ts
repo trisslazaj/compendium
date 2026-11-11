@@ -13,7 +13,7 @@ import { createSourceService } from "../src/core/sources/service";
 import { findWorkBySource, upsertWorkFromDetails } from "../src/core/sources/store";
 import { hit, SourceError, type SourceAdapter, type SourceDetails } from "../src/core/sources/types";
 import { getWorkRow, insertManualWork, updateWorkFields } from "../src/core/works";
-import type { CatalogHit, Kind } from "../src/shared/rpc";
+import type { BuiltinKind, CatalogHit, Kind } from "../src/shared/rpc";
 
 // --- helpers ---------------------------------------------------------------------------
 
@@ -118,7 +118,7 @@ function fakeKitsu(log: string[] = []): (ctx: unknown) => SourceAdapter {
 const fakeKeyed = (id: "tmdb" | "tvmaze", keys: SourceAdapter["keys"]) => (): SourceAdapter => ({
 	id,
 	name: id.toUpperCase(),
-	kinds: ["show", ...(id === "tmdb" ? (["movie"] as Kind[]) : [])],
+	kinds: ["show", ...(id === "tmdb" ? (["movie"] as BuiltinKind[]) : [])],
 	keys,
 	hosts: [],
 	limits: { perSecond: 100, burst: 100 },

@@ -2,7 +2,8 @@ import { useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { EntryCard, Kind, Tier } from "../../shared/rpc";
 import { api } from "../rpc";
-import { KIND_LABEL, relDay, STATUS_LABEL, shortDate, stars } from "../lib/format";
+import { relDay, STATUS_LABEL, shortDate, stars } from "../lib/format";
+import { isSquare, kindLabel } from "../lib/kinds";
 import { Cover, HitCover } from "./Cover";
 import { StarText } from "./Stars";
 
@@ -118,7 +119,7 @@ function Panel({ item, onOpen }: { item: QuickLookItem; onOpen: () => void }) {
 	const facts = [...item.facts];
 	if (w?.genres.length) facts.push({ label: "Genres", value: w.genres.slice(0, 4).join(", ") });
 	if (e?.finishedOn) facts.push({ label: "Finished", value: shortDate(e.finishedOn) });
-	const size = item.kind === "album" ? 260 : 220;
+	const size = isSquare(item.kind) ? 260 : 220;
 	const cover = { title: item.title, kind: item.kind, width: size, viewTransitionName: item.vt, className: "flat" };
 	return (
 		<div className="qlp" style={{ ["--c" as string]: item.coverColor ?? undefined }} onDoubleClick={onOpen}>
@@ -130,7 +131,7 @@ function Panel({ item, onOpen }: { item: QuickLookItem; onOpen: () => void }) {
 				)}
 			</div>
 			<div className="min-w-0">
-				<div className="eyebrow">{item.year ? `${KIND_LABEL[item.kind]} · ${item.year}` : KIND_LABEL[item.kind]}</div>
+				<div className="eyebrow">{item.year ? `${kindLabel(item.kind)} · ${item.year}` : kindLabel(item.kind)}</div>
 				<h2 className="ql-title">
 					{item.title}
 					{item.loved && <span className="love ml-2 text-[18px]">♥</span>}
