@@ -43,10 +43,10 @@ function setup() {
 describe("home", () => {
 	test("a new library is empty everywhere", () => {
 		const { db, clock } = setup();
-		expect(getHome(db, clock)).toEqual({ empty: true, continue: [], waiting: [], lately: [], hasDiary: false, upNext: [] });
+		expect(getHome(db, clock)).toEqual({ empty: true, continue: [], lately: [], hasDiary: false, upNext: [] });
 	});
 
-	test("shelves: continue by last update, waiting, up next oldest first", () => {
+	test("shelves: continue by last update, up next oldest first", () => {
 		const { db, clock, add, update } = setup();
 		const berserk = add("Berserk", "manga", "in_progress");
 		const frieren = add("Frieren", "anime", "in_progress");
@@ -60,7 +60,6 @@ describe("home", () => {
 		const home = getHome(db, clock);
 		expect(home.empty).toBe(false);
 		expect(home.continue.map((c) => c.workId)).toEqual([berserk.workId, frieren.workId]);
-		expect(home.waiting.map((c) => c.title)).toEqual(["Sakamoto Days", "Hunter x Hunter"]);
 		expect(home.upNext.map((c) => c.workId)).toEqual([first.workId, second.workId]);
 	});
 

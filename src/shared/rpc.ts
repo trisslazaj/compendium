@@ -346,7 +346,6 @@ export interface HomeView {
 	/** No entries at all: Home shows the welcome instead. */
 	empty: boolean;
 	continue: EntryCard[]; // in progress, most recently updated first
-	waiting: EntryCard[]; // caught up
 	lately: LatelyDay[]; // the last 7 days (today included), newest first; at most 24 cards
 	/** The Diary has any days at all, so a quiet week still shows Lately's heading and its link. */
 	hasDiary: boolean;

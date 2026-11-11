@@ -846,7 +846,7 @@ The app has eight views in a left sidebar (Home, Library, Tiers, Browse, Stats, 
 
 ### Home
 
-- **Shelves and lines:** a Continue shelf (in progress, most recently updated first), a "Waiting on new releases" line (caught up), Lately (the last 7 days of the diary as covers, grouped by day; finishes are there too, so there's no Recently Finished shelf), then Up Next (backlog, oldest first).
+- **Shelves and lines:** a Continue shelf (in progress, most recently updated first), Lately (the last 7 days of the diary as covers, grouped by day; finishes are there too, so there's no Recently Finished shelf), then Up Next (backlog, oldest first).
 - **Lately → Diary:** "Show All" next to Lately opens the Diary. A quiet week keeps the heading and the link, with "Nothing in the last week."; with no diary at all, Lately is hidden.
 - **First launch:** an empty library shows a welcome instead: Search or Add (opens the palette), Import, and Restore from a File… (a JSON backup or an Export Everything ZIP, for a new Mac; no confirm, because there's nothing to replace and the core keeps a copy anyway). Under them, while the library is new (no `preset` chosen and no entries), the preset choice: "Plain" or "The original", previewed on hover and applied on click (see [Presets](#presets)).
 

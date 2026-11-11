@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { EntryCard, LatelyCard, LatelyDay, Status } from "../../shared/rpc";
@@ -92,20 +92,6 @@ export function HomePage() {
 								<Shelf cards={shelves.cont} bind={sel.bind} onPlus={entryKeys.bump} sub={(c) => c.progressLabel ?? kindYear(c.kind, c.year)} />
 							) : (
 								<p className="quiet">Nothing in progress. Start something from Up Next.</p>
-							)}
-							{d.waiting.length > 0 && (
-								<p className="waiting">
-									Waiting on new releases:{" "}
-									{d.waiting.map((c, i) => (
-										<Fragment key={c.entryId}>
-											{i > 0 && ", "}
-											<button type="button" onClick={() => void openWork(c.workId)}>
-												{c.title}
-											</button>
-											{c.status === "hiatus" && " (on hiatus)"}
-										</Fragment>
-									))}
-								</p>
 							)}
 						</section>
 

@@ -24,7 +24,6 @@ export function getHome(db: Db, clock: Clock = systemClock): HomeView {
 	return {
 		empty: !db.query("SELECT 1 FROM entries LIMIT 1").get(),
 		continue: cards("in_progress", "updated").slice(0, SHELF),
-		waiting: [...cards("caught_up", "updated"), ...cards("hiatus", "updated")],
 		lately: week,
 		// Whether the Diary shows anything: a week with lines proves it; otherwise look for its newest
 		// day with the same walk the Diary page does.
