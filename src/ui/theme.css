@@ -323,9 +323,11 @@ textarea,
 		color: var(--color-text-3);
 	}
 
+	/* Positioned for the floating notices (.notices), which sit over the content's bottom edge. */
 	.main-col {
+		position: relative;
 		display: grid;
-		grid-template-rows: 52px auto minmax(0, 1fr) 30px;
+		grid-template-rows: 52px auto minmax(0, 1fr);
 		grid-template-columns: minmax(0, 1fr);
 		min-width: 0;
 		min-height: 0;
@@ -1249,68 +1251,70 @@ textarea,
 		color: var(--color-text-3);
 	}
 
-	/* --- status bar ------------------------------------------------------------------- */
+	/* --- floating notices --------------------------------------------------------------- */
 
-	.status {
+	/* Confirmations and the rate-limit line float at the bottom of the content area (never over the
+	   sidebar): above the page and Quick Look (z 40), under the palette (60), dialogs (70) and menus
+	   (80). The column itself is empty when there's nothing to say and never takes a click. */
+	.notices {
+		position: absolute;
+		right: 0;
+		bottom: 16px;
+		left: 0;
+		z-index: 50;
 		display: flex;
+		flex-direction: column;
 		align-items: center;
-		gap: 16px;
-		padding: 0 16px 0 24px;
-		border-top: 1px solid var(--color-line);
-		font-size: 11.5px;
-		color: var(--color-text-2);
-		white-space: nowrap;
-		view-transition-name: status;
+		gap: 6px;
+		padding: 0 24px;
+		pointer-events: none;
 	}
-	.status-sel {
+	/* Frosted like the menus; each pill has its own view-transition name so it stays put while the
+	   page changes under it. */
+	.notice {
 		display: flex;
-		flex: 1 1 auto;
 		align-items: center;
 		gap: 10px;
-		min-width: 0;
-		overflow: hidden;
+		max-width: min(560px, 100%);
+		min-height: 28px;
+		padding: 4px 14px;
+		border-radius: 14px;
+		font-size: 11.5px;
+		color: var(--color-text);
+		white-space: nowrap;
+		background: var(--color-menu);
+		backdrop-filter: blur(20px) saturate(1.5);
+		-webkit-backdrop-filter: blur(20px) saturate(1.5);
+		box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.5), inset 0 0 0 0.5px rgb(255 255 255 / 0.1), 0 8px 24px rgb(0 0 0 / 0.3);
+		pointer-events: auto;
+		animation: note-in 220ms var(--ease-mac);
+		view-transition-name: notice;
 	}
-	.status-sel > span {
+	.notice > span {
 		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
-	.status-sel b {
-		font-weight: 500;
-		color: var(--color-text);
-	}
-	.status-sel .label {
-		color: var(--color-text-3);
-	}
-	.status-sel .note {
-		color: var(--color-text);
-		animation: note-in 220ms var(--ease-mac);
-	}
-	.status-sel .note.error {
+	.notice.error {
 		color: var(--color-danger);
 	}
-	.status-sel .btn {
+	.notice.queue {
+		gap: 14px;
+		color: var(--color-text-2);
+		view-transition-name: queue-line;
+	}
+	.notice:has(> .btn) {
+		padding-right: 4px;
+	}
+	.notice .btn {
 		height: 20px;
 		padding: 0 9px;
-		border-radius: 5px;
+		border-radius: 10px;
 		font-size: 11.5px;
 	}
-	.status-right {
-		display: flex;
-		flex: none;
-		align-items: center;
-		gap: 14px;
-		margin-left: auto;
-	}
-	.hints {
-		display: flex;
-		gap: 10px;
-		color: var(--color-text-3);
-	}
-	@media (max-width: 1180px) {
-		.hints {
-			display: none;
-		}
+	.notice.out {
+		animation: fade-out 180ms ease-in forwards;
+		pointer-events: none;
 	}
 	@media (max-width: 960px) {
 		.search {
@@ -1352,7 +1356,7 @@ textarea,
 }
 
 /* Navigation: the old page fades out in 160 ms; the new one fades in and rises 8 px over 300 ms.
-   Named covers (cv-<workId>) morph between views. Sidebar and status bar stay put. */
+   Named covers (cv-<workId>) morph between views. The sidebar and floating notices stay put. */
 ::view-transition-group(*) {
 	animation-duration: 420ms;
 	animation-timing-function: var(--ease-mac);
@@ -1364,7 +1368,8 @@ textarea,
 	animation: 300ms var(--ease-mac) both rise-in;
 }
 ::view-transition-group(side),
-::view-transition-group(status) {
+::view-transition-group(notice),
+::view-transition-group(queue-line) {
 	animation-duration: 0s;
 }
 /* Reflow (filters, status changes) and Quick Look: the page itself swaps at once; only named

@@ -21,7 +21,7 @@ const emitMenu = (action: MenuAction) => menuListeners.forEach((l) => l(action))
 type QueueListener = (status: UiMessages["queue"]) => void;
 const queueListeners = new Set<QueueListener>();
 
-/** Subscribe to rate-limit updates for the status bar ("Kitsu is rate-limiting · 4 lookups queued"). */
+/** Subscribe to rate-limit updates for the floating rate-limit line ("Kitsu is rate-limiting · 4 lookups queued"). */
 export function onQueue(listener: QueueListener): () => void {
 	queueListeners.add(listener);
 	return () => queueListeners.delete(listener);

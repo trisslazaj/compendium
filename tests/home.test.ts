@@ -43,30 +43,44 @@ function setup() {
 describe("home", () => {
 	test("a new library is empty everywhere", () => {
 		const { db, clock } = setup();
-		expect(getHome(db, clock)).toEqual({ continue: [], waiting: [], lately: [], finished: [], upNext: [] });
+		expect(getHome(db, clock)).toEqual({ empty: true, continue: [], waiting: [], lately: [], hasDiary: false, upNext: [] });
 	});
 
-	test("shelves: continue by last update, waiting, finished by date, up next oldest first", () => {
+	test("shelves: continue by last update, waiting, up next oldest first", () => {
 		const { db, clock, add, update } = setup();
 		const berserk = add("Berserk", "manga", "in_progress");
 		const frieren = add("Frieren", "anime", "in_progress");
 		add("Sakamoto Days", "manga", "caught_up");
 		add("Hunter x Hunter", "manga", "hiatus");
-		const dune = add("Dune", "book", "completed", { finishedOn: "2026-10-01" });
-		const blame = add("BLAME!", "manga", "completed", { finishedOn: "2026-11-01" });
-		add("Added today", "movie", "completed");
+		add("Dune", "book", "completed", { finishedOn: "2026-10-01" });
 		const first = add("Iron Gold", "book", "backlog");
 		const second = add("Elden Ring", "game", "backlog");
 		update(berserk.entryId, { note: "RIP Miura" }); // touched last, so first on the shelf
 
 		const home = getHome(db, clock);
+		expect(home.empty).toBe(false);
 		expect(home.continue.map((c) => c.workId)).toEqual([berserk.workId, frieren.workId]);
 		expect(home.waiting.map((c) => c.title)).toEqual(["Sakamoto Days", "Hunter x Hunter"]);
-		// Added in the app as completed, so it's dated today and comes first.
-		expect(home.finished.map((c) => c.title)).toEqual(["Added today", "BLAME!", "Dune"]);
-		expect(home.finished[1]!.workId).toBe(blame.workId);
-		expect(home.finished[2]!.workId).toBe(dune.workId);
 		expect(home.upNext.map((c) => c.workId)).toEqual([first.workId, second.workId]);
+	});
+
+	test("a quiet week keeps Lately's way to the Diary; no diary at all hides it", () => {
+		const { db, clock, add, update } = setup(); // Thu Nov 5
+		// An imported list only: entries, but nothing you did in the app, so no diary.
+		const imported = insertManualWork(db, { title: "Imported", kind: "movie" }, clock);
+		const entryId = entries.insertEntry({ db, clock, origin: "import" }, imported, { status: "completed" });
+		expect(getHome(db, clock)).toMatchObject({ empty: false, lately: [], hasDiary: false });
+		// A rough finish date ("Roughly when?") is in the app but says nothing in the diary either.
+		update(entryId, { finishedOn: "2019" });
+		expect(getHome(db, clock)).toMatchObject({ lately: [], hasDiary: false });
+
+		add("Dune", "book", "completed");
+		expect(getHome(db, clock)).toMatchObject({ hasDiary: true });
+		expect(getHome(db, clock).lately).toHaveLength(1);
+		// A week and a day later Lately is empty, but the Diary still has that day.
+		clock.advance(8 * DAY);
+		expect(getHome(db, clock)).toMatchObject({ lately: [], hasDiary: true });
+		expect(getDiary(db, { before: null, group: null }, clock).days.map((d) => d.day)).toEqual(["2026-11-05"]);
 	});
 
 	test("lately: one card per work per day, events merged in order, verbs by kind", () => {

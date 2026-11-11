@@ -1,20 +1,17 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
-import type { EntryCard, UiMessages } from "../shared/rpc";
+import type { UiMessages } from "../shared/rpc";
 
-// Small app-wide state the Shell owns: the card the status bar describes, short confirmations that
-// replace it for a moment, the rate-limit line, and which overlay (palette, add form) is open.
+// Small app-wide state the Shell owns: short confirmations, the rate-limit line (both float at the
+// bottom of the window, components/Notices.tsx), and which overlay (palette, add form) is open.
 //
-// Two contexts: one for values that change (status bar, overlays) and one for the stable setters.
-// Grids that only need to act (notify, setFocused) use the setters and never re-render on a change.
+// Two contexts: one for values that change (notices, overlays) and one for the stable setters.
+// Grids that only need to act (notify) use the setters and never re-render on a change.
 
-interface Toast {
+/** A short confirmation or error, optionally with one follow-up button. */
+export interface Notice {
 	id: number;
 	text: string;
 	tone: "info" | "error";
-}
-
-/** A short confirmation shown in the status bar, optionally with one follow-up button. */
-export interface Notice extends Toast {
 	action?: { label: string; run: () => void };
 }
 
@@ -28,42 +25,31 @@ export interface NotifyOptions {
 export type QueueStatus = UiMessages["queue"];
 
 interface UiValues {
-	focused: EntryCard | null;
-	/** A plain line for the status bar when the selection isn't a library card (Browse, a work page). */
-	statusText: string | null;
 	notice: Notice | null;
+	/** Sources with lookups waiting (queued or rate-limited); empty when nothing waits. */
 	queue: QueueStatus[];
 	addOpen: boolean;
 	paletteOpen: boolean;
-	/** Kept for older callers; the newest is also shown as the notice. */
-	toasts: Toast[];
 }
 
 interface UiActions {
-	setFocused: (c: EntryCard | null) => void;
-	setStatusText: (text: string | null) => void;
 	setAddOpen: (open: boolean) => void;
 	setPaletteOpen: (open: boolean | ((open: boolean) => boolean)) => void;
-	/** Status bar confirmation. Same as notify(text, { tone }). */
-	toast: (text: string, tone?: Toast["tone"]) => void;
+	/** A plain confirmation. Same as notify(text, { tone }). */
+	toast: (text: string, tone?: Notice["tone"]) => void;
 	notify: (text: string, opts?: NotifyOptions) => void;
 	clearNotice: () => void;
 	setQueue: (s: QueueStatus) => void;
 }
 
-type UiState = UiValues & UiActions;
-
 const ValuesCtx = createContext<UiValues | null>(null);
 const ActionsCtx = createContext<UiActions | null>(null);
 
 export function UiProvider({ children }: { children: ReactNode }) {
-	const [focused, setFocused] = useState<EntryCard | null>(null);
-	const [statusText, setStatusText] = useState<string | null>(null);
 	const [notice, setNotice] = useState<Notice | null>(null);
 	const [queue, setQueueList] = useState<QueueStatus[]>([]);
 	const [addOpen, setAddOpen] = useState(false);
 	const [paletteOpen, setPaletteOpen] = useState(false);
-	const [toasts, setToasts] = useState<Toast[]>([]);
 	const seq = useRef(0);
 	const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -71,17 +57,13 @@ export function UiProvider({ children }: { children: ReactNode }) {
 		const id = ++seq.current;
 		const tone = opts.tone ?? "info";
 		setNotice({ id, text, tone, action: opts.action });
-		setToasts((t) => [...t.slice(-4), { id, text, tone }]);
 		clearTimeout(timer.current);
 		const ms = opts.ms ?? (opts.action ? 9000 : tone === "error" ? 6000 : 2200);
-		timer.current = setTimeout(() => {
-			setNotice((n) => (n?.id === id ? null : n));
-			setToasts((t) => t.filter((x) => x.id !== id));
-		}, ms);
+		timer.current = setTimeout(() => setNotice((n) => (n?.id === id ? null : n)), ms);
 	}, []);
 
 	const clearNotice = useCallback(() => setNotice(null), []);
-	const toast = useCallback((text: string, tone: Toast["tone"] = "info") => notify(text, { tone }), [notify]);
+	const toast = useCallback((text: string, tone: Notice["tone"] = "info") => notify(text, { tone }), [notify]);
 	const setQueue = useCallback((s: QueueStatus) => {
 		setQueueList((list) => {
 			const rest = list.filter((q) => q.source !== s.source);
@@ -90,23 +72,18 @@ export function UiProvider({ children }: { children: ReactNode }) {
 	}, []);
 
 	const actions = useMemo<UiActions>(
-		() => ({ setFocused, setStatusText, setAddOpen, setPaletteOpen, toast, notify, clearNotice, setQueue }),
+		() => ({ setAddOpen, setPaletteOpen, toast, notify, clearNotice, setQueue }),
 		[toast, notify, clearNotice, setQueue],
 	);
 	const values = useMemo<UiValues>(
-		() => ({ focused, statusText, notice, queue, addOpen, paletteOpen, toasts }),
-		[focused, statusText, notice, queue, addOpen, paletteOpen, toasts],
+		() => ({ notice, queue, addOpen, paletteOpen }),
+		[notice, queue, addOpen, paletteOpen],
 	);
 	return (
 		<ActionsCtx.Provider value={actions}>
 			<ValuesCtx.Provider value={values}>{children}</ValuesCtx.Provider>
 		</ActionsCtx.Provider>
 	);
-}
-
-/** Everything at once. Re-renders on every status bar change; grids should prefer useUiActions(). */
-export function useUi(): UiState {
-	return { ...useUiValues(), ...useUiActions() };
 }
 
 /** The stable setters only: never causes a re-render. */
@@ -122,7 +99,7 @@ export function useUiValues(): UiValues {
 	return v;
 }
 
-/** Status bar confirmations: notify("Moved to Backlog") or with a follow-up button. */
+/** Short confirmations: notify("Moved to Backlog"), or with a follow-up button. */
 export const useNotify = () => useUiActions().notify;
 
 // The work page reads this once when it opens, to focus the rating or the note (keys r and e on a card).

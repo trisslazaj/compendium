@@ -99,7 +99,7 @@ export function shortDate(d: string | null | undefined, now = new Date()): strin
 	return date.getFullYear() === now.getFullYear() ? md : `${md}, ${date.getFullYear()}`;
 }
 
-/** Capitalised relative day for lists and the status bar: Today, Yesterday, 3 days ago, Last week, Nov 4. */
+/** Capitalised relative day for lists and Quick Look: Today, Yesterday, 3 days ago, Last week, Nov 4. */
 export function relDay(iso: string | null | undefined, now = new Date()): string {
 	if (!iso) return "";
 	const then = iso.length <= 10 ? new Date(`${iso}T12:00:00`) : new Date(iso);

@@ -111,7 +111,7 @@ export interface Progress {
 	text: string | null;
 }
 
-/** Everything a cover card and the status bar need. */
+/** Everything a cover card, the list view and Quick Look need. */
 export interface EntryCard {
 	entryId: string;
 	workId: string;
@@ -343,10 +343,13 @@ export interface LatelyDay {
 }
 
 export interface HomeView {
+	/** No entries at all: Home shows the welcome instead. */
+	empty: boolean;
 	continue: EntryCard[]; // in progress, most recently updated first
 	waiting: EntryCard[]; // caught up
 	lately: LatelyDay[]; // the last 7 days (today included), newest first; at most 24 cards
-	finished: EntryCard[]; // recently completed
+	/** The Diary has any days at all, so a quiet week still shows Lately's heading and its link. */
+	hasDiary: boolean;
 	upNext: EntryCard[]; // backlog, oldest first
 }
 

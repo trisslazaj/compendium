@@ -106,7 +106,7 @@ This section is for anyone proposing UI or visual design. Everything outside it 
 **Screens.**
 
 - **Shell:** a left sidebar with eight views (Home, Library, Tiers, Browse, Stats, Review, Import, Settings). The Cmd+K palette and a quiet status line for rate limiting and offline state work from every view.
-- **Home:** the Continue shelf, the Lately diary with a link to the full Diary, and the Recently Finished and Up Next shelves. An empty library gets a welcome instead (see [Home](#home)).
+- **Home:** the Continue shelf, the Lately diary with a link to the full Diary, and the Up Next shelf. An empty library gets a welcome instead (see [Home](#home)).
 - **Library:** status tabs with counts, medium chips, and a kind dropdown. The grid has 150 px cards at 2:3 (albums 1:1, and any custom kind with a square cover), and there is a list/table toggle.
 - **Tiers:** one section per half-star tier with its label. Inside each, one row per medium group, in your own order (drag to rank). A final Unrated section.
 - **Diary and Roughly when?:** two pages with no sidebar item. The Diary is the whole history, day by day. Roughly when? gives undated finished entries a year or a month.
@@ -846,8 +846,8 @@ The app has eight views in a left sidebar (Home, Library, Tiers, Browse, Stats, 
 
 ### Home
 
-- **Shelves and lines:** a Continue shelf (in progress, most recently updated first), a "Waiting on new releases" line (caught up), Lately (the last 8 diary lines), then Recently Finished and Up Next (backlog, oldest first).
-- **Lately → Diary:** "Show All" next to Lately opens the Diary.
+- **Shelves and lines:** a Continue shelf (in progress, most recently updated first), a "Waiting on new releases" line (caught up), Lately (the last 7 days of the diary as covers, grouped by day; finishes are there too, so there's no Recently Finished shelf), then Up Next (backlog, oldest first).
+- **Lately → Diary:** "Show All" next to Lately opens the Diary. A quiet week keeps the heading and the link, with "Nothing in the last week."; with no diary at all, Lately is hidden.
 - **First launch:** an empty library shows a welcome instead: Search or Add (opens the palette), Import, and Restore from a File… (a JSON backup or an Export Everything ZIP, for a new Mac; no confirm, because there's nothing to replace and the core keeps a copy anyway). Under them, while the library is new (no `preset` chosen and no entries), the preset choice: "Plain" or "The original", previewed on hover and applied on click (see [Presets](#presets)).
 
 ### Diary
@@ -875,7 +875,7 @@ Home is now the first view (see [Home](#home)); the heading keeps its old name s
   - a progress chip
   - small markers only: ♥, a "Reread" badge or "×2", the dashed border for provisional ratings, and "why?"
   - the title under the cover (max 2 lines)
-- **Status bar** at the bottom: the focused or hovered card's full summary (title · creator · status and progress · stars with tier label · ♥), plus key hints on the right. This replaces stars under every card.
+- **No status bar:** a card's full summary (title · creator · status and progress · stars with tier label · ♥) is in Quick Look and on the work page, which replaces stars under every card. Short confirmations and the rate-limit line float in a small pill at the bottom of the content, only while there's something to say.
 - **"All" tab** is grouped into status sections in COMPENDIUM order, each with its count. Other tabs are a single grid.
 - **Clicking or Enter** opens the full detail page.
 - **Progress:**

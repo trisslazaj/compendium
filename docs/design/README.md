@@ -75,9 +75,7 @@ These map one to one onto the `@theme` block in `src/ui/theme.css`. Dark is the 
   - View-specific tools, such as the grid/list switch.
   - The `/` filter field, and a + button that opens the palette.
 - **Scope bar:** only where a view has filters. Text tabs with counts on the left; popup menus (Sort, media group, genre, year) on the right. It's hidden when empty.
-- **Status bar:**
-  - Left: the selected work (title · creator · status and progress · ~★ with its tier label · ♥). Short confirmations replace it for about 2 s, with an inline button when there's a follow-up, such as "Mark Completed".
-  - Right: the rate-limit line and key hints. The hints hide below about 1180 px.
+- **Floating notice** (the app has no status bar): a small frosted pill at the bottom of the content area, there only while there's something to say: a short confirmation for about 2 s (with an inline button when there's a follow-up, such as "Mark Completed"), or the rate-limit line while lookups wait. It sits above Quick Look and below the palette, and never covers the sidebar.
 
 ## Components
 
@@ -105,7 +103,7 @@ These map one to one onto the `@theme` block in `src/ui/theme.css`. Dark is the 
 
 | Screen | Route | What it is |
 |---|---|---|
-| Home | `#/home` | "Continue" shelf with progress, a "Waiting on new releases" line, the "Lately" diary (8 lines), then Recently Finished and Up Next shelves. In the app, Lately is a shelf of covers for the last 7 days, grouped under day labels, each card saying what happened that day ("Watched 3 episodes", "Finished · ★★★★½"); "Show All" opens the Diary |
+| Home | `#/home` | "Continue" shelf with progress, a "Waiting on new releases" line, the "Lately" diary (8 lines), then Recently Finished and Up Next shelves. In the app there's no Recently Finished shelf (finishes are in Lately), and Lately is a shelf of covers for the last 7 days, grouped under day labels, each card saying what happened that day ("Watched 3 episodes", "Finished · ★★★★½"); "Show All" opens the Diary, and a quiet week keeps the heading and link with "Nothing in the last week." |
 | First-run welcome | `#/home` on an empty library (app only) | "Welcome to Compendium" with Search or Add, Import and Restore from a File…, then "Pick a starting point": a Plain / The original segmented control that previews three tier labels on hover. *Built, not in the mock; not yet reviewed in a real window.* |
 | Library | `#/library` | Status tabs with counts. Grid in status sections, or list view. Sort and media popups |
 | Work | `#/work/:id` | Big cover on the left (sticky) and the work's colour tinting the top of the page. Right side: title, creator, alt title, genres, synopsis, source link, entry row, journal fields, then the series strip, "More from", adaptations and history. In the app, also: tags as one quiet line under the genres, "Prequels & Sequels", the source's suggestions (26 px rows with Dismiss and Confirm, a few then "Show More"), and an "Add to Series…" dialog from the ⋯ menu. *Those additions are built, not in the mock; not yet reviewed in a real window.* |
@@ -123,7 +121,7 @@ All page changes go through same-document View Transitions (`document.startViewT
 
 - **Covers morph between views.** Every cover carries `view-transition-name: cv-<key>`, so the same work animates from grid, Home, Tiers or Browse into its detail page and back, and into Quick Look. Names must be unique per page. The mock drops the grid cover's name while Quick Look is open.
 - **Reflow:** changing a filter or a status moves cards to their new places (each card's cover and caption are named).
-- **Navigation:** the old page fades out in 160 ms; the new one fades in and rises 8 px over 300 ms. The sidebar and status bar don't animate.
+- **Navigation:** the old page fades out in 160 ms; the new one fades in and rises 8 px over 300 ms. The sidebar and the floating notice don't animate.
 - **Overlays:** Quick Look and the palette scale in from 96–98%, and menus appear in 120 ms.
 - **Progress:** the number rolls like an odometer (260 ms) and bars ease to the new width.
 - **Small moments:** ♥ pops (scale 1.45 → 0.9 → 1, 420 ms), stars fill one after another (45 ms apart), and the + button bumps when pressed.
@@ -136,9 +134,9 @@ All page changes go through same-document View Transitions (`document.startViewT
 
 These aren't in SPEC.md yet. Fold them in, or drop them, when M1 starts:
 
-1. **A Home view** at the top of the sidebar: the Continue shelf, the Lately diary, and the Recently Finished and Up Next shelves. The view shortcuts become ⌘1–⌘7 (Home first) instead of ⌘1–⌘6.
+1. **A Home view** at the top of the sidebar: the Continue shelf, the Lately diary, and the Recently Finished and Up Next shelves (the app later dropped Recently Finished: finishes show in Lately). The view shortcuts become ⌘1–⌘7 (Home first) instead of ⌘1–⌘6.
 2. **Space for Quick Look**, a preview that opens only when you ask, so it doesn't break the no-modals rule.
-3. **No stars on Library grid cards.** Ratings show in the status bar, the list view, Tiers, Home's Recently Finished shelf and Quick Look. The spec lists "small stars and ♥" on cards.
+3. **No stars on Library grid cards.** Ratings show in the list view, Tiers, Home's Lately cards ("Finished · ★★★★½") and Quick Look. The spec lists "small stars and ♥" on cards.
 4. **"All" is the first status tab**, not the last, and statuses with zero entries are hidden.
 5. **Medium chips become an "All Media" popup** in the scope bar.
 6. **Stats is a year in covers with a written summary,** instead of "one scrolling page of eight panels". The mock covers the Activity panel's idea. The other seven panels still need designing in the same plain-language-plus-covers style: no charts or tiles unless they earn it.

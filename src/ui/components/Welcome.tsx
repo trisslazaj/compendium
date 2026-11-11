@@ -11,7 +11,7 @@ import { Stars } from "./Stars";
 /**
  * "Restore from a File…" in Home's welcome, for a new Mac: a JSON backup or an Export Everything
  * ZIP. No "are you sure?": the welcome only shows for an empty library, and the core keeps a copy anyway.
- * Once it lands the library isn't empty, so the welcome gives way to Home and the result shows in the status bar.
+ * Once it lands the library isn't empty, so the welcome gives way to Home and the result shows as a notice.
  */
 export function WelcomeRestore() {
 	const { notify } = useUiActions();

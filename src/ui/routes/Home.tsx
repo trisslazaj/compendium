@@ -10,9 +10,8 @@ import { useEntryKeys } from "../lib/cardKeys";
 import { useReflow } from "../lib/motion";
 import { useGridSelection, useOpenWork, type GridSelection } from "../lib/selection";
 import { kindYear, longToday } from "../lib/format";
-import { kindLabel } from "../lib/kinds";
 import { showLibraryTab } from "./Library";
-import { StarText, Stars } from "../components/Stars";
+import { StarText } from "../components/Stars";
 import { WelcomePresets, WelcomeRestore } from "../components/Welcome";
 
 type Item = EntryCard & { key: string };
@@ -37,14 +36,14 @@ export function HomePage() {
 			...day,
 			cards: day.cards.map((c) => ({ ...c, key: `lately-${day.day}-${c.workId}` })),
 		}));
-		return { cont: keyed(d?.continue), lately, finished: keyed(d?.finished), upNext: keyed(d?.upNext) };
+		return { cont: keyed(d?.continue), lately, upNext: keyed(d?.upNext) };
 	}, [d]);
 	// A card that changes shelf (finished, started) slides to its new place.
 	const order = (xs: Item[]) => xs.map((c) => c.key).join(",");
 	const loaded = useRef(false);
 	const [shelves] = useReflow(
 		[data],
-		`${order(data.cont)}|${order(data.lately.flatMap((g) => g.cards))}|${order(data.finished)}|${order(data.upNext)}`,
+		`${order(data.cont)}|${order(data.lately.flatMap((g) => g.cards))}|${order(data.upNext)}`,
 		loaded.current,
 	);
 	useEffect(() => {
@@ -52,7 +51,7 @@ export function HomePage() {
 	}, [d]);
 	// In the order they sit on the page.
 	const items = useMemo(
-		() => [...shelves.cont, ...shelves.lately.flatMap((g) => g.cards), ...shelves.finished, ...shelves.upNext],
+		() => [...shelves.cont, ...shelves.lately.flatMap((g) => g.cards), ...shelves.upNext],
 		[shelves],
 	);
 	// Shelves open on a single click; arrows and Space still work on the selection.
@@ -62,7 +61,7 @@ export function HomePage() {
 		showLibraryTab(status);
 		void navigate({ to: "/library" });
 	};
-	const empty = d && !d.continue.length && !d.waiting.length && !d.lately.length && !d.finished.length && !d.upNext.length;
+	const empty = d?.empty;
 
 	return (
 		<>
@@ -110,7 +109,8 @@ export function HomePage() {
 							)}
 						</section>
 
-						{shelves.lately.length > 0 && (
+						{/* A quiet week keeps the heading, so the way to the Diary doesn't vanish with it. */}
+						{(shelves.lately.length > 0 || d.hasDiary) && (
 							<section className="section">
 								<h2 className="sh">
 									Lately
@@ -118,31 +118,11 @@ export function HomePage() {
 										Show All
 									</button>
 								</h2>
-								<LatelyShelf days={shelves.lately} bind={sel.bind} />
-							</section>
-						)}
-
-						{shelves.finished.length > 0 && (
-							<section className="section">
-								<h2 className="sh">
-									Recently Finished
-									<button type="button" className="sh-link" onClick={() => showAll("completed")}>
-										Show All
-									</button>
-								</h2>
-								<Shelf
-									cards={shelves.finished}
-									bind={sel.bind}
-									sub={(c) =>
-										c.rating ? (
-											<>
-												<Stars className="stars-s" rating={c.rating} /> · {kindLabel(c.kind)}
-											</>
-										) : (
-											kindYear(c.kind, c.year)
-										)
-									}
-								/>
+								{shelves.lately.length ? (
+									<LatelyShelf days={shelves.lately} bind={sel.bind} />
+								) : (
+									<p className="quiet">Nothing in the last week.</p>
+								)}
 							</section>
 						)}
 

@@ -2,9 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { flushSync } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import type { EntryCard } from "../../shared/rpc";
 import { api } from "../rpc";
-import { useUiActions } from "../state";
 import { autoQuickLook, quickLook, type QuickLookItem } from "../components/QuickLook";
 import { centerX, dialogOpen, isTyping, layoutRows, neighbour, type Dir } from "./keys";
 
@@ -30,8 +28,6 @@ export interface GridSelectionOptions<T> {
 	id?: string;
 	/** What Space shows. Library cards and source-hit-shaped items work without it. */
 	quickLook?: (item: T) => QuickLookItem | null;
-	/** A status bar line for items that aren't library cards. */
-	statusText?: (item: T) => string | null;
 }
 
 export interface GridSelection {
@@ -53,7 +49,6 @@ interface Placed {
 export function useGridSelection<T extends { key: string }>(items: T[], opts: GridSelectionOptions<T>): GridSelection {
 	const path = useRouterState({ select: (s) => s.location.pathname });
 	const page = opts.id ?? path;
-	const ui = useUiActions();
 	const meta = useQuery({ queryKey: ["libraryMeta"], queryFn: () => api.getLibraryMeta({}) });
 	const [chosen, setChosen] = useState<string | null>(() => remembered.get(page) ?? null);
 	const [qlOpen, setQlOpen] = useState(false);
@@ -116,25 +111,6 @@ export function useGridSelection<T extends { key: string }>(items: T[], opts: Gr
 	useLayoutEffect(() => {
 		setMorphTarget(qlOpen ? null : cardEl(selectedKey));
 	});
-
-	// Status bar: library cards describe themselves; anything else can pass a line.
-	useEffect(() => {
-		const it = selected as unknown as Partial<EntryCard> | null;
-		if (it && typeof it.entryId === "string" && typeof it.workId === "string") {
-			ui.setFocused(it as EntryCard);
-			ui.setStatusText(null);
-		} else {
-			ui.setFocused(null);
-			ui.setStatusText(selected && live.current.opts.statusText ? live.current.opts.statusText(selected) : null);
-		}
-	}, [selected, ui]);
-	useEffect(
-		() => () => {
-			ui.setFocused(null);
-			ui.setStatusText(null);
-		},
-		[ui],
-	);
 
 	// --- Quick Look ---
 	const qlItem = useCallback((item: T): QuickLookItem | null => {

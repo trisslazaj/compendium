@@ -50,7 +50,7 @@ export interface CoreDeps {
 	clock?: Clock;
 	/** Injected in tests, so cover downloads never touch the network. */
 	fetch?: FetchFn;
-	/** Rate-limit status for the status bar. */
+	/** Rate-limit status for the window's rate-limit line. */
 	onQueue?: SourceServiceDeps["onQueue"];
 	/** The main process passes its own, so it can also run the daily and on-quit backups. */
 	backups?: BackupService;

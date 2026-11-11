@@ -164,16 +164,6 @@ describe("dates on entries", () => {
 		expect(() => add("Later", "book", "completed", { finishedOn: "2027" })).toThrow("That's in the future.");
 		expect(entries.updateEntry(ctx, entryId, { finishedOn: "2026-11" }).entry.finishedOn).toBe("2026-11");
 	});
-
-	test("Home's recently finished: newest first, a month or year after the days inside it, undated last", () => {
-		const { db, clock, add } = setup();
-		add("Undated", "manga", "completed", {}, null, "import");
-		add("Year", "manga", "completed", { finishedOn: "2019" }, null, "import");
-		add("Day", "manga", "completed", { finishedOn: "2019-03-04" }, null, "import");
-		add("Month", "manga", "completed", { finishedOn: "2019-03" }, null, "import");
-		add("Later", "manga", "completed", { finishedOn: "2020" }, null, "import");
-		expect(getHome(db, clock).finished.map((c) => c.title)).toEqual(["Later", "Day", "Month", "Year", "Undated"]);
-	});
 });
 
 describe("stats with dates of mixed precision", () => {

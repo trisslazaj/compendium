@@ -4,7 +4,6 @@ import { kindYear } from "../lib/format";
 import { kindInfo } from "../lib/kinds";
 import { bump as bumpAnim, pop, roll } from "../lib/motion";
 import { useOpenWork } from "../lib/selection";
-import { useUiActions } from "../state";
 import { Cover, placeholderColor } from "./Cover";
 
 type Bind = { "data-sel-key": string; "aria-selected": boolean; onClick: () => void; onDoubleClick: () => void };
@@ -28,12 +27,11 @@ interface Props {
 }
 
 /**
- * A cover with its title: the unit of every grid and shelf. Minimal on purpose: details live in the
- * status bar and on the work page. Selection (lift, accent ring, tinted glow) is styled from
+ * A cover with its title: the unit of every grid and shelf. Minimal on purpose: details live in
+ * Quick Look and on the work page. Selection (lift, accent ring, tinted glow) is styled from
  * aria-selected in theme.css.
  */
 export const CoverCard = memo(function CoverCard({ card, width = 150, bind, variant = "grid", sub, onPlus, inLibrary, tip }: Props) {
-	const { setFocused } = useUiActions();
 	const openWork = useOpenWork();
 	const pills = variant === "grid" && width >= 120;
 	const glow = card.coverColor ?? placeholderColor(card.title, card.kind);
@@ -49,14 +47,8 @@ export const CoverCard = memo(function CoverCard({ card, width = 150, bind, vari
 		was.current = { loved: card.loved, progress: card.progressLabel };
 	}, [card.loved, card.progressLabel]);
 
-	// Standalone cards (no selection model) open on click and describe themselves on hover.
-	const standalone = bind
-		? {}
-		: {
-				onClick: () => void openWork(card.workId),
-				onMouseEnter: () => setFocused(card),
-				onMouseLeave: () => setFocused(null),
-			};
+	// Standalone cards (no selection model) open on click.
+	const standalone = bind ? {} : { onClick: () => void openWork(card.workId) };
 
 	return (
 		<div className={`card ${variant}`} style={{ width, ["--c" as string]: glow }} title={tip} {...bind} {...standalone}>

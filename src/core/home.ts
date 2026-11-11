@@ -3,7 +3,6 @@
 // app: an import's hundreds of "added" rows aren't something you did that day). Home's "Lately" is
 // the diary's last 7 days as a shelf of cards; the Diary page pages through all of it (getDiary).
 import { z } from "zod";
-import { compareDates } from "../shared/dates";
 import { UNIT_PLURAL, type KindRegistry } from "../shared/kinds";
 import type { DiaryDay, DiaryLine, DiaryPage, HomeView, Kind, KindInfo, LatelyDay, Progress, Status } from "../shared/rpc";
 import { getKinds } from "./customKinds";
@@ -21,20 +20,15 @@ const DIARY_PAGE_LINES = 40;
 
 export function getHome(db: Db, clock: Clock = systemClock): HomeView {
 	const cards = (status: Status, sort: "updated" | "added") => listLibrary(db, { status, sort }).cards;
-
-	// Recently finished: by finish date, newest first; undated (imported) ones after, by last update.
-	// A finish known only by its month or year sorts as that period's first day (compareDates), so
-	// "2019" comes after everything dated within 2019.
-	const finished = cards("completed", "updated")
-		.map((c, i) => ({ c, i, d: c.finishedOn }))
-		.sort((a, b) => (a.d && b.d ? compareDates(b.d, a.d) : Number(a.d === null) - Number(b.d === null)) || a.i - b.i)
-		.map((x) => x.c);
-
+	const week = lately(db, clock);
 	return {
+		empty: !db.query("SELECT 1 FROM entries LIMIT 1").get(),
 		continue: cards("in_progress", "updated").slice(0, SHELF),
 		waiting: [...cards("caught_up", "updated"), ...cards("hiatus", "updated")],
-		lately: lately(db, clock),
-		finished: finished.slice(0, SHELF),
+		lately: week,
+		// Whether the Diary shows anything: a week with lines proves it; otherwise look for its newest
+		// day with the same walk the Diary page does.
+		hasDiary: week.length > 0 || !diaryDays(db, null, null, clock).next().done,
 		upNext: cards("backlog", "added").reverse().slice(0, SHELF),
 	};
 }

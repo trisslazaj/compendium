@@ -28,7 +28,7 @@ export interface SourceServiceDeps {
 	clock?: Clock;
 	/** Injected in tests; defaults to global fetch. */
 	fetch?: FetchFn;
-	/** Called when a source's queue backs up or recovers, for the status bar ("Kitsu is rate-limiting, 4 lookups queued"). */
+	/** Called when a source's queue backs up or recovers, for the window's rate-limit line ("Kitsu is rate-limiting, 4 lookups queued"). */
 	onQueue?: (status: QueueStatus) => void;
 	/** Tests: replace the 9 real adapters. */
 	factories?: AdapterFactory[];

@@ -255,7 +255,7 @@ describe("library", () => {
 		expect(titles.slice(-3)).toEqual(["Mr. Robot", "The Beginning After the End", "Unrated thing"]);
 	});
 
-	test("cards carry what the grid and status bar show", () => {
+	test("cards carry what the grid and Quick Look show", () => {
 		const { db } = seeded();
 		const berserk = listLibrary(db, { status: "hiatus", sort: "title" }).cards[0]!;
 		expect(berserk).toMatchObject({ progressLabel: "Ch. 371", rating: 10, needsWhy: true, thumb: null, groupId: "manga_anime" });

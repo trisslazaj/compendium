@@ -5,14 +5,15 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, inApp, onInvalidate, onMenu, onQueue } from "../rpc";
 import { NAV } from "../nav";
 import { useUiActions, useUiValues } from "../state";
+import { Notices } from "./Notices";
 import { Palette } from "./Palette";
 import { QuickLookHost } from "./QuickLook";
-import { StatusBar } from "./StatusBar";
 import { WorkForm } from "./WorkForm";
 import type { LibraryQuery, MenuAction } from "../../shared/rpc";
 
-// The window: sidebar, toolbar (back/forward, view title, view tools, +), scope bar, the scrolling
-// content, and the status bar. Pages fill the toolbar and scope bar with <PageChrome>.
+// The window: sidebar, toolbar (back/forward, view title, view tools, +), scope bar, and the scrolling
+// content, with short notices floating over its bottom edge. Pages fill the toolbar and scope bar
+// with <PageChrome>.
 
 interface Slots {
 	title: HTMLElement | null;
@@ -200,7 +201,7 @@ export function Shell() {
 					>
 						<Outlet />
 					</main>
-					<StatusBar />
+					<Notices />
 				</div>
 			</div>
 			<QuickLookHost />

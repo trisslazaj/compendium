@@ -6,7 +6,7 @@ import type { BrowseOptions, BrowseQuery, BrowseSort, CatalogHit, MediumGroup, S
 import { api } from "../rpc";
 import { useUiActions } from "../state";
 import { PageChrome, PopButton, type PopOption } from "../components/Shell";
-import { HitCard, hitKey, hitSubline } from "../components/HitCard";
+import { HitCard, hitKey } from "../components/HitCard";
 import { KeyHint } from "../components/KeyHint";
 import { useGridSelection, useOpenWork } from "../lib/selection";
 import { useReflow } from "../lib/motion";
@@ -199,11 +199,6 @@ export function BrowsePage() {
 			if (!status) return false;
 			void add(item.hit, status);
 			return true;
-		},
-		statusText: (item) => {
-			const h = item.hit;
-			const by = h.creators[0]?.name;
-			return [h.title, by, hitSubline(h), h.inLibrary ? "In your library" : "b s c to add"].filter(Boolean).join(" · ");
 		},
 	});
 
