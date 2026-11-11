@@ -61,7 +61,8 @@ export const COMMAND_EXAMPLES: ExampleRow[] = [
 	{ example: "read tbate 250", label: "Up to Ch. 250" },
 	{ example: "watched severance +3", label: "Three more" },
 	{ example: "finish dune 4.5 2019", label: "Done, ★★★★½, in 2019" },
-	{ example: "rate dune 4", label: "★★★★" },
 	{ example: "add blood meridian", label: "To the Backlog" },
+	// A note takes anything after the word; @ attaches a work.
+	{ example: "note what a panel @berserk", label: "A note on Berserk" },
 	{ example: "delete dune", label: "Out of your library" },
 ];

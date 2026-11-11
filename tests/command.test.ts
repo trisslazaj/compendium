@@ -1,7 +1,8 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createClip, deleteClip, updateClip } from "../src/core/clips";
 import { createCommands } from "../src/core/command";
 import { openDatabase, transaction } from "../src/core/db/database";
 import { migrate } from "../src/core/db/migrate";
@@ -10,8 +11,8 @@ import { memoryStore } from "../src/core/secrets";
 import { createSourceService } from "../src/core/sources/service";
 import { hit, type SourceAdapter, type SourceDetails } from "../src/core/sources/types";
 import { insertManualWork } from "../src/core/works";
-import { completeAction, parseArgs, readCommand, titleScore } from "../src/shared/command";
-import type { CommandPick, Kind, Status, WorkInput } from "../src/shared/rpc";
+import { completeAction, noteMention, parseArgs, pasteIsNote, readCommand, readNote, titleScore } from "../src/shared/command";
+import type { CommandNote, CommandPick, CommandRequest, Kind, Status, WorkInput } from "../src/shared/rpc";
 
 // The ⌘K bar's commands: the grammar (src/shared/command.ts), and resolving, previewing, running
 // and undoing them against an in-memory library (src/core/command.ts).
@@ -186,7 +187,7 @@ function setup() {
 		},
 	});
 	const service = createSourceService({ db, dataDir, secrets: memoryStore(), clock, fetch: async () => new Response(null, { status: 404 }), factories: [fakeBooks] });
-	const commands = createCommands({ db, clock, addFromHit: (p) => service.addFromHit(p) });
+	const commands = createCommands({ db, clock, dataDir, addFromHit: (p) => service.addFromHit(p) });
 
 	const add = (title: string, kind: Kind, status: Status, extra: Partial<entries.EntryInit> = {}, work: Partial<WorkInput> = {}) =>
 		transaction(db, () => {
@@ -204,7 +205,7 @@ function setup() {
 		clock.advance();
 		return r;
 	};
-	return { db, clock, commands, add, row, eventIds, plan, run };
+	return { db, clock, dataDir, commands, add, row, eventIds, plan, run };
 }
 
 /** The library the awkward cases need. */
@@ -711,12 +712,12 @@ describe("running and undoing", () => {
 		s.add("Dune", "book", "completed", { rating: 9, note: "the spice", progress: { value: 3 } });
 		s.add("Mr. Robot", "show", "backlog");
 		const p = s.plan("delete dune");
-		expect(p.preview).toBe("Remove Dune from your library: its progress, rating, notes and history go too");
+		expect(p.preview).toBe("Remove Dune from your library: its progress, rating, entry notes and history go too");
 		expect(p.effect).toEqual({
 			title: "Dune",
 			kind: null,
 			danger: true,
-			changes: [{ text: "Remove from your library: its progress, rating, notes and history go too" }],
+			changes: [{ text: "Remove from your library: its progress, rating, entry notes and history go too" }],
 		});
 		expect(s.plan("remove mr robot").preview).toBe("Remove Mr. Robot from your library: its history goes too");
 		expect(s.plan("delete zzzz").problem).toBe("Nothing in your library matches “zzzz”.");
@@ -819,5 +820,227 @@ describe("running and undoing", () => {
 		lib.plan("add blood meridian", { hit: { source: "openlibrary", sourceId: "OL1", kind: "book", title: "Blood Meridian" } });
 		expect(count()).toEqual(before);
 		expect(lib.row(lib.ids.dune)).toEqual(snapshot);
+	});
+});
+
+// --- notes for the Commonplace --------------------------------------------------------------------------
+
+/** The smallest bytes readImageHeader takes as a PNG (its signature and IHDR chunk), as a data: URL. */
+function tinyPng(width: number, height: number): string {
+	const b = new Uint8Array(33);
+	b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+	const view = new DataView(b.buffer);
+	view.setUint32(16, width);
+	view.setUint32(20, height);
+	b.set([8, 6, 0, 0, 0], 24);
+	return `data:image/png;base64,${Buffer.from(b).toString("base64")}`;
+}
+
+describe("notes", () => {
+	/** The bar's request once its note chip is settled: the word, and the note apart from it. */
+	const note = (body: string, workIds: string[] = [], extra: Partial<CommandNote> = {}): CommandRequest => ({
+		text: "note",
+		kinds: null,
+		note: { body, workIds, picture: false, ...extra },
+	});
+	const clips = (s: { db: ReturnType<typeof setup>["db"] }) => s.db.query("SELECT * FROM clips ORDER BY rowid").all() as { id: string; body: string; image_file: string | null; image_w: number | null; image_h: number | null; updated_at: string }[];
+	const links = (s: { db: ReturnType<typeof setup>["db"] }) => s.db.query("SELECT work_id, at_progress FROM clip_works ORDER BY rowid").all();
+	const workOf = (s: { row: (id: string) => entries.EntryRow }, entryId: string) => s.row(entryId).work_id;
+	/** Plans, runs what the preview showed (with a picture when given), and moves the clock on. */
+	const keep = async (s: ReturnType<typeof setup>, req: CommandRequest, image?: string) => {
+		s.clock.advance();
+		const p = s.commands.plan(req);
+		const r = await s.commands.run({ ...req, expect: p.preview ?? "", image: image ? { data: image } : null });
+		s.clock.advance();
+		return r;
+	};
+
+	test("one word, and everything after it is the note as typed: no title, no amount", () => {
+		expect(readCommand("note the panel 250")?.action).toBe("note");
+		expect(readNote("Note  “Guts,”\n  he said 4.5 ")).toEqual({ word: "Note", body: " “Guts,”\n  he said 4.5 " });
+		expect(readNote("note\nsecond line")).toEqual({ word: "note", body: "second line" });
+		// Searches that start like it stay searches.
+		expect(readNote("notes from underground")).toBeNull();
+		expect(readNote("note")).toBeNull();
+		expect(readNote("death note")).toBeNull();
+		expect(completeAction("no")).toEqual({ accept: "note ", hint: "te" });
+		expect(completeAction("notes")).toBeNull();
+	});
+
+	test("what a paste into the empty bar means: a note, or search and command text as before", () => {
+		for (const t of ["Berserk", "Berserk\n", "read tbate 250", "Tsuihou Sareta Tensei Juukishi wa Game Sashiki de Musou Suru", "Re:Zero", "   "]) expect(pasteIsNote(t)).toBe(false);
+		for (const t of ["line one\nline two", "https://x.com/a/status/1", "see www.example.com", "x".repeat(81), "“The night is darkest just before the dawn.”", '"Struggle."'])
+			expect(pasteIsNote(t)).toBe(true);
+	});
+
+	test("an @ being typed runs from the @ to the caret", () => {
+		expect(noteMention("great panel @bers")).toEqual({ at: 12, query: "bers" });
+		expect(noteMention("@blood mer")).toEqual({ at: 0, query: "blood mer" });
+		expect(noteMention("line\n@86")).toEqual({ at: 5, query: "86" });
+		expect(noteMention("kill him.@vinl")).toEqual({ at: 9, query: "vinl" });
+		expect(noteMention("(@berserk")).toEqual({ at: 1, query: "berserk" });
+		for (const t of ["mail me@example", "a lone @", "@ berserk", "@berserk\nnext line", "no at all"]) expect(noteMention(t)).toBeNull();
+	});
+
+	test("nothing to keep yet: the line says what to type", () => {
+		const s = setup();
+		expect(s.commands.plan(note("  \n "))).toMatchObject({ action: "note", preview: null, effect: null, problem: "Type or paste anything worth keeping. @ attaches a work." });
+	});
+
+	test("the line: its first words, a picture, and each work with where you are in it", () => {
+		const s = library();
+		expect(s.commands.plan(note("Guts never gives up")).preview).toBe("“Guts never gives up”");
+		const body = "The night is darkest just before the dawn, and then it gets darker";
+		const p = s.commands.plan(note(body, [workOf(s, s.ids.berserk), workOf(s, s.ids.severance), workOf(s, s.ids.robot)], { picture: true }));
+		expect(p.preview).toBe("“The night is darkest just before the dawn, and…” · with a picture · on Berserk at Ch. 300 · on Severance at S2 E3 · on Mr. Robot");
+		expect(p.effect).toEqual({
+			title: "“The night is darkest just before the dawn, and…”",
+			kind: null,
+			danger: false,
+			changes: [{ text: "with a picture" }, { text: "on Berserk at", to: "Ch. 300" }, { text: "on Severance at", to: "S2 E3" }, { text: "on Mr. Robot" }],
+		});
+		expect(p.problem).toBeNull();
+		// A picture alone; a pasted quotation isn't quoted twice; one long word (a link) is cut.
+		expect(s.commands.plan(note("", [], { picture: true })).preview).toBe("A picture");
+		expect(s.commands.plan(note("“Struggle.”")).preview).toBe("“Struggle.”");
+		expect(s.commands.plan(note("“I have no enemies.”\nThorfinn, to the man who\nhad come to kill him.")).preview).toBe("“I have no enemies.” Thorfinn, to the man who…");
+		expect(s.commands.plan(note(`https://example.com/${"a".repeat(60)}`)).preview).toBe(`“https://example.com/${"a".repeat(28)}…”`);
+		// Typed in one go, it's a note with no works; a number in it is just a word.
+		expect(s.plan("note read tbate 250").preview).toBe("“read tbate 250”");
+	});
+
+	test("two attached works with one title are each named with their kind", () => {
+		const s = setup();
+		const manga = s.add("The Beginning After the End", "manga", "caught_up", { progress: { value: 249 } });
+		const novel = s.add("The Beginning After the End", "web_novel", "in_progress", { progress: { value: 9, unit: "volume" } }, { unit: "volume" });
+		expect(s.commands.plan(note("Arthur!", [workOf(s, manga), workOf(s, novel)])).preview).toBe(
+			"“Arthur!” · on The Beginning After the End (Manga) at Ch. 249 · on The Beginning After the End (Web Novel) at Vol. 9",
+		);
+	});
+
+	test("an @ lists the library titles it could mean, the attached ones left out", () => {
+		const s = library();
+		const titles = (req: CommandRequest) => s.commands.plan(req).candidates.map((c) => c.title);
+		expect(titles(note("so good @bla", [], { mention: "bla" })).sort()).toEqual(["Blade Runner", "Blade Runner 2049"]);
+		expect(titles(note("so good @bla", [workOf(s, s.ids.br)], { mention: "bla" }))).toEqual(["Blade Runner 2049"]);
+		// Initials and abbreviations work as they do for a title.
+		expect(titles(note("@tbate", [], { mention: "tbate" }))).toEqual(["The Beginning After the End"]);
+		// Typed a letter at a time: a one-typo match shows only when nothing names it better.
+		expect(titles(note("@sever", [], { mention: "sever" }))).toEqual(["Severance"]);
+		expect(titles(note("@severence", [], { mention: "severence" }))).toEqual(["Severance"]);
+		expect(titles(note("@bers", [], { mention: "bers" }))).toEqual(["Berserk"]);
+		// Words that stop naming anything: no rows, and the @ stays plain text.
+		expect(titles(note("@berserk is great", [], { mention: "berserk is great" }))).toEqual([]);
+		// Without an @ being typed, the library isn't looked at.
+		expect(titles(note("so good"))).toEqual([]);
+	});
+
+	test("what can't be kept says why, in plain words", () => {
+		const s = setup();
+		expect(s.commands.plan(note("x".repeat(50_001))).problem).toBe("That note is too long.");
+		expect(s.commands.plan(note("hi", ["no-such-work"])).problem).toBe("One of those works isn't in Compendium any more.");
+	});
+
+	test("planning writes nothing, not even a picture", () => {
+		const s = library();
+		const count = () => s.db.query("SELECT (SELECT COUNT(*) FROM clips) + (SELECT COUNT(*) FROM clip_works) + (SELECT COUNT(*) FROM events) AS n").get();
+		const before = count();
+		s.commands.plan(note("a thought", [workOf(s, s.ids.berserk)], { picture: true }));
+		s.commands.plan(note("", [workOf(s, s.ids.dune)], { picture: true }));
+		s.plan("note typed in one go");
+		expect(count()).toEqual(before);
+		expect(existsSync(join(s.dataDir, "clips"))).toBe(false);
+	});
+
+	test("↩ keeps it as typed, stamped where you are; Undo deletes it again", async () => {
+		const s = library();
+		const berserk = workOf(s, s.ids.berserk);
+		const history = s.eventIds(s.ids.berserk);
+		const r = await keep(s, note("  “Struggle.”\r\n\n  — Guts  ", [berserk, workOf(s, s.ids.frieren)]));
+		expect(r).toEqual({ ok: true, message: "Saved to Commonplace", undo: expect.any(String), open: null });
+		// Line endings made plain and the ends trimmed (createClip's rule); everything else verbatim.
+		expect(clips(s).map((c) => c.body)).toEqual(["“Struggle.”\n\n  — Guts"]);
+		expect(links(s)).toEqual([
+			{ work_id: berserk, at_progress: JSON.stringify({ season: null, value: 300, unit: "chapter", text: null }) },
+			{ work_id: workOf(s, s.ids.frieren), at_progress: JSON.stringify({ season: null, value: 12, unit: "episode", text: null }) },
+		]);
+		// A note isn't an entry change: no history.
+		expect(s.eventIds(s.ids.berserk)).toEqual(history);
+		expect(s.commands.undo({ token: (r as { undo: string }).undo })).toEqual({ ok: true });
+		expect(clips(s)).toEqual([]);
+		expect(links(s)).toEqual([]);
+		// Undone once; the token is spent.
+		expect(s.commands.undo({ token: (r as { undo: string }).undo }).ok).toBe(false);
+	});
+
+	test("a picture's bytes come only with ↩; Undo takes the file away too", async () => {
+		const s = setup();
+		const req = note("", [], { picture: true });
+		expect(await keep(s, req)).toEqual({ ok: false, error: "The picture didn't come with the note. Paste it again." });
+		expect(await keep(s, req, `data:image/png;base64,${Buffer.from("not a picture").toString("base64")}`)).toEqual({
+			ok: false,
+			error: "A note can keep a PNG, JPEG, WebP or GIF picture, and that isn't one.",
+		});
+		expect(clips(s)).toEqual([]);
+		const r = (await keep(s, req, tinyPng(40, 30))) as { ok: true; undo: string };
+		expect(r.ok).toBe(true);
+		const [clip] = clips(s);
+		expect(clip).toMatchObject({ body: "", image_w: 40, image_h: 30 });
+		const file = join(s.dataDir, "clips", clip!.image_file!);
+		expect(existsSync(file)).toBe(true);
+		expect(s.commands.undo({ token: r.undo })).toEqual({ ok: true });
+		expect(existsSync(file)).toBe(false);
+		expect(readdirSync(join(s.dataDir, "clips"))).toEqual([]);
+		// Words and a picture.
+		expect(await keep(s, note("this panel", [], { picture: true }), tinyPng(10, 10))).toMatchObject({ ok: true });
+		expect(clips(s)).toMatchObject([{ body: "this panel", image_w: 10 }]);
+	});
+
+	test("Undo leaves a note alone once it's changed or gone, as it does an entry", async () => {
+		const s = setup();
+		const clipsCtx = { db: s.db, dataDir: s.dataDir, clock: s.clock };
+		const first = (await keep(s, note("first"))) as { undo: string };
+		updateClip(clipsCtx, { id: clips(s)[0]!.id, body: "first, edited" });
+		expect(s.commands.undo({ token: first.undo })).toEqual({ ok: false, error: "That note changed since, so it stays as it is." });
+		expect(clips(s).map((c) => c.body)).toEqual(["first, edited"]);
+		const second = (await keep(s, note("second"))) as { undo: string };
+		deleteClip(clipsCtx, clips(s)[1]!.id);
+		expect(s.commands.undo({ token: second.undo })).toEqual({ ok: false, error: "That note is already gone." });
+	});
+
+	test("it's the bar's one undo: the next command takes its place", async () => {
+		const s = library();
+		const kept = (await keep(s, note("a thought"))) as { undo: string };
+		await s.run("read tbate 250");
+		expect(s.commands.undo({ token: kept.undo })).toEqual({ ok: false, error: "Only the last command can be undone." });
+		expect(clips(s)).toHaveLength(1);
+	});
+
+	test("the line is what runs: a stamp that moved since the preview doesn't run", async () => {
+		const s = library();
+		const req = note("ouch", [workOf(s, s.ids.berserk)]);
+		const p = s.commands.plan(req);
+		expect(p.preview).toBe("“ouch” · on Berserk at Ch. 300");
+		s.clock.advance();
+		entries.bumpProgress({ db: s.db, clock: s.clock, origin: "app" }, s.ids.berserk, 1);
+		expect((await s.commands.run({ ...req, expect: p.preview! })).ok).toBe(false);
+		expect(clips(s)).toEqual([]);
+		expect(s.commands.plan(req).preview).toBe("“ouch” · on Berserk at Ch. 301");
+	});
+
+	test("delete: the entry's own notes go, notes in the Commonplace stay, and the line says so", async () => {
+		const s = setup();
+		const id = s.add("Dune", "book", "completed", { note: "the spice" });
+		const workId = workOf(s, id);
+		createClip({ db: s.db, dataDir: s.dataDir, clock: s.clock }, { body: "Fear is the mind-killer.", workIds: [workId] });
+		expect(s.plan("delete dune").preview).toBe("Remove Dune from your library: its entry notes and history go too; its note in the Commonplace stays");
+		createClip({ db: s.db, dataDir: s.dataDir, clock: s.clock }, { body: "Walk without rhythm.", workIds: [workId] });
+		expect(s.plan("delete dune").effect?.changes).toEqual([{ text: "Remove from your library: its entry notes and history go too; its 2 notes in the Commonplace stay" }]);
+		const r = (await s.run("delete dune")) as { ok: true; undo: string };
+		expect(r.ok).toBe(true);
+		// The work stays, so its notes keep their links; undoing the delete has nothing of theirs to put back.
+		expect(links(s)).toHaveLength(2);
+		expect(s.commands.undo({ token: r.undo })).toEqual({ ok: true });
+		expect(links(s)).toHaveLength(2);
 	});
 });

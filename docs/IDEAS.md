@@ -7,20 +7,23 @@ Short notes, not specs. Nothing here is built unless it says so.
 - **Command bar** — ⌘K reads `action media quantifier`, with autofill, a preview line and Undo.
 - **Hotkeys** — sidebar item and `?` open an overlay listing every shortcut.
 - **Floating bar** — open the command bar from any app (Settings → Command Bar, off by default).
+- **Commonplace** — one kind of note that takes anything: words, a pasted picture, a link. On zero, one or several works. `note` in the bar, or just paste.
+- **Map** — node graph of the library: notes, same story, same people, similar themes. Hover, focus, "worth a look".
+- **Stats** — a written portrait that needs no dates; the years sit underneath.
+- **Moments (start)** — one old note a day on Home.
 
 ## Next up
 
-- **Commonplace tab** — quotes, notes, images, links. Attached to a work or standing alone.
-- **Stats page redo** — looks better, same plain voice.
 - **Wrapped** — a Spotify Wrapped-style year in review?
 - **Better motion**
 - **Screen pass** — go through every screen and note what I'd change. Home is done.
+- **Date the finished ones** — 128 of 129 have no finish date (Roughly When). Wrapped and Eras wait on this.
 
 ## Later
 
 - **Eras** — a timeline of phases ("the 2023 manhwa phase").
 - **New chapters / episodes** — tell me when something I'm caught up on has more.
-- **Moments** — resurface old entries and finishes on Home.
+- **Moments** — resurface old finishes on Home too (notes already do).
 
 ## Parked
 

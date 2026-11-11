@@ -25,7 +25,8 @@ import * as relations from "./relations";
 import type { ImportOrigin } from "../shared/rpc";
 import { listRoughlyWhen, setRoughDate } from "./roughlyWhen";
 import { createCommands } from "./command";
-import { createClipService } from "./clips";
+import { createClipService, linkInClip } from "./clips";
+import { getGraph } from "./graph"; // --- map ---
 
 /** OS actions the core asks the shell for, so the core stays independent of Electrobun. */
 export interface Shell {
@@ -107,7 +108,7 @@ export function createCore(deps: CoreDeps): CoreApi {
 	// Covers a JSON restore couldn't bring download in the background, through the source service's
 	// image cache and rate limiters; each batch that lands refreshes the views that show covers.
 	// Commands in the ⌘K bar add from the sources through the palette's own add path.
-	const commands = createCommands({ db, clock: deps.clock, addFromHit: (p) => sources.addFromHit(p) });
+	const commands = createCommands({ db, clock: deps.clock, dataDir: deps.app.dataDir, addFromHit: (p) => sources.addFromHit(p) });
 	const coverRefill = createCoverRefill({
 		db,
 		dataDir: deps.app.dataDir,
@@ -479,5 +480,16 @@ export function createCore(deps: CoreDeps): CoreApi {
 		updateClip: (p) => clips.updateClip(p),
 		deleteClip: (p) => clips.deleteClip(p),
 		undoDeleteClip: (p) => clips.undoDeleteClip(p),
+		// Only a link that's really in that note's words, never any URL the window sends.
+		async openClipLink(p) {
+			const { id, url } = z.object({ id: z.string().max(200), url: z.string().max(4000) }).parse(p);
+			const link = linkInClip(db, id, url);
+			if (!link) return { ok: false, error: "That link isn't in the note any more." };
+			shell.openExternal(link);
+			return { ok: true };
+		},
+
+		// --- map --- (src/core/graph.ts): the library as a graph, laid out, with connections worth a look.
+		getGraph: async () => getGraph(db),
 	};
 }

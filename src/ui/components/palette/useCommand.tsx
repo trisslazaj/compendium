@@ -1,23 +1,20 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { readCommand } from "../../../shared/command";
 import type { CommandAction, CommandPick, CommandPlan, Kind } from "../../../shared/rpc";
-import { useRefreshLibrary } from "../../lib/mutations";
 import { api } from "../../rpc";
-import { useUiActions, useUiValues, type Notice, type NotifyOptions } from "../../state";
 import { useSourceSearch } from "../FindOnSources";
 import type { Line } from "./EffectLine";
 import { rowKey, rowPick, type Row, type TitleRow } from "./rows";
+import type { Runner } from "./useRunner";
 
 // Commands in the ⌘K bar, typed as chips: the action, the title, then the amount ("read", "The
 // Beginning After the End", "250"). The chips are only ever turned into text for the core, which
 // reads it and answers with a plan: the rows to choose from and exactly what ↩ records
 // (src/core/command.ts). Once the title is a chip, the text says where it ends (titleEnd) and which
 // work it is (pick), so the core reads the command exactly as the chips show it. Running asks for
-// the plan once more and runs it only if it still says the same, so what was shown is what happens.
-
-/** How long Undo stays offered: the pill's own time for a notice with a button (state.tsx). */
-const UNDO_MS = 9000;
+// the plan once more and runs it only if it still says the same, so what was shown is what happens
+// (palette/useRunner, which notes share).
 
 /** The action chip: the word as typed ("Watched"), and what it does. */
 export interface ActionChip {
@@ -34,12 +31,6 @@ export interface TitleChip {
 	shared: boolean;
 }
 
-/** What the bar says after a command, or when one fails. */
-export interface BarMessage {
-	text: string;
-	tone: "done" | "error";
-}
-
 /** Actions that look on the sources while a title is typed even when your library has a match: they're how things get added. */
 const ADDS: ReadonlySet<CommandAction> = new Set(["add", "start", "finish"]);
 
@@ -51,19 +42,6 @@ export function commandText(action: ActionChip, title: TitleChip | null, typed: 
 	return { text: amount ? `${head} ${amount}` : head, titleEnd: head.length };
 }
 
-/**
- * The app's notices, when this palette sits inside the UiProvider. The system-wide bar's window may
- * not have one, so the palette works without it.
- */
-function useNoticeBoard(): { notice: Notice | null; notify: (text: string, opts?: NotifyOptions) => void } | null {
-	try {
-		const { notice } = useUiValues();
-		return { notice, notify: useUiActions().notify };
-	} catch {
-		return null;
-	}
-}
-
 export function useCommand(o: {
 	action: ActionChip | null;
 	title: TitleChip | null;
@@ -72,14 +50,9 @@ export function useCommand(o: {
 	/** A value highlighted under the amount segment: planned (and run) in place of what's typed. */
 	amount: string | null;
 	prefixes: Record<string, Kind>;
-	/** The command ran: clear the bar for the next one. */
-	onRan: () => void;
-	setMsg: (msg: BarMessage | null) => void;
-	openWork: (workId: string) => void;
-	focusInput: () => void;
+	/** ↩, and Undo after it. */
+	runner: Runner;
 }) {
-	const refresh = useRefreshLibrary();
-	const board = useNoticeBoard();
 	const active = o.action !== null;
 	const typingTitle = active && !o.title;
 	const req = o.action ? commandText(o.action, o.title, o.input) : { text: "", titleEnd: null };
@@ -157,76 +130,14 @@ export function useCommand(o: {
 	// The work the line is about: the row it was planned with, or the title chip.
 	const subject: TitleRow | null = o.title ? o.title.row : selected && selected.type !== "manual" && shown?.target ? selected : null;
 
-	// --- undo ------------------------------------------------------------------------------
-	const [undoable, setUndoable] = useState<{ token: string; run: () => void } | null>(null);
-	useEffect(() => {
-		if (!undoable) return;
-		const t = setTimeout(() => setUndoable(null), UNDO_MS);
-		return () => clearTimeout(t);
-	}, [undoable]);
-	// Only while its pill is up: another notice replacing it, or its own Undo, ends the offer.
-	const undoLive = undoable !== null && (!board || board.notice?.action?.run === undoable.run);
-
-	const undo = async (token: string) => {
-		setUndoable(null);
-		try {
-			const r = await api.undoCommand({ token });
-			refresh();
-			if (r.ok) {
-				board?.notify("Undone.");
-				o.setMsg({ text: "Undone.", tone: "done" });
-			} else {
-				board?.notify(r.error, { tone: "error" });
-				o.setMsg({ text: r.error, tone: "error" });
-			}
-		} catch (e) {
-			o.setMsg({ text: e instanceof Error ? e.message : String(e), tone: "error" });
-		}
-		o.focusInput();
-	};
-
 	// --- running ---------------------------------------------------------------------------
-	const [busy, setBusy] = useState(false);
-	// A ref too, so a second ↩ in the same moment can't start a second run.
-	const running = useRef(false);
 	const latest = useRef(shownReq.text);
 	latest.current = shownReq.text;
 
 	const run = async () => {
-		if (!active || running.current) return;
+		if (!active) return;
 		const r0 = { text: shownReq.text, kinds: null, pick: pick ?? chipPick, titleEnd: shownReq.titleEnd };
-		running.current = true;
-		setBusy(true);
-		try {
-			// The line as it stands now, never a cached one: ↩ right after typing still runs what's typed.
-			const now = await api.planCommand(r0);
-			if (now.problem || now.preview === null) return;
-			const r = await api.runCommand({ ...r0, expect: now.preview });
-			if (!r.ok) {
-				o.setMsg({ text: r.error, tone: "error" });
-				return refresh();
-			}
-			refresh();
-			if (r.open) return o.openWork(r.open);
-			// Done: the bar clears for the next command (unless you've started typing one while an add
-			// was fetching), and the pill offers Undo for a while.
-			if (latest.current === r0.text) {
-				o.onRan();
-				setPickKey(null);
-			}
-			o.setMsg({ text: r.message, tone: "done" });
-			if (r.undo) {
-				const token = r.undo;
-				const action = { token, run: () => void undo(token) };
-				setUndoable(action);
-				board?.notify(r.message, { action: { label: "Undo", run: action.run }, ms: UNDO_MS });
-			} else board?.notify(r.message);
-		} catch (e) {
-			o.setMsg({ text: e instanceof Error ? e.message : String(e), tone: "error" });
-		} finally {
-			running.current = false;
-			setBusy(false);
-		}
+		await o.runner.run(r0, { current: () => latest.current === r0.text, cleared: () => setPickKey(null) });
 	};
 
 	return {
@@ -242,12 +153,10 @@ export function useCommand(o: {
 		selected,
 		line,
 		subject,
-		busy,
+		busy: o.runner.busy,
 		/** The sources search behind the title rows, when there is one. */
 		search,
 		sources,
-		undoLive,
-		undo: () => undoable && undoable.run(),
 		run,
 		/** ↑ ↓ among the title rows. */
 		move: (delta: 1 | -1) => {

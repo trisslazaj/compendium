@@ -19,6 +19,8 @@ const ABOUT: { action: CommandAction; word: string; does: string; rest: string }
 	{ action: "finish", word: "finish", does: "mark it completed, with stars and a date", rest: "dune 4.5 2019" },
 	{ action: "start", word: "start", does: "mark it in progress", rest: "mr robot" },
 	{ action: "add", word: "add", does: "put it in your Backlog", rest: "blood meridian" },
+	// No title and no amount: whatever follows is the note, and @ attaches a work.
+	{ action: "note", word: "note", does: "keep anything in the Commonplace", rest: "what a panel @berserk" },
 	{ action: "rate", word: "rate", does: "give it stars", rest: "dune 4" },
 	{ action: "love", word: "love", does: "give it a ♥", rest: "frieren" },
 	{ action: "hold", word: "hold", does: "put it on hold", rest: "one piece" },

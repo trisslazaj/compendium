@@ -1,0 +1,80 @@
+import { useCallback, useMemo } from "react";
+import type { ClipImageInput, ClipView } from "../../../shared/rpc";
+import { api } from "../../rpc";
+import { useUiActions } from "../../state";
+import { useRefreshClips } from "../../lib/clips";
+
+// What every view that shows notes does with them (the wall, the work page, Home): save, change,
+// delete with Undo in the notice, and open a link from a note's words. Each refreshes every view
+// that shows notes (lib/clips.ts). Refusals ("That picture is over 15 MB.") show as an error notice.
+
+/** What a composer hands over to be saved. */
+export interface ClipDraft {
+	body: string;
+	workIds: string[];
+	/** A new picture; undefined keeps the old one. */
+	image?: ClipImageInput;
+	removeImage?: boolean;
+}
+
+export function useClipActions() {
+	const refresh = useRefreshClips();
+	const { notify, toast } = useUiActions();
+
+	const create = useCallback(
+		async (d: ClipDraft): Promise<ClipView | null> => {
+			const r = await api.createClip({ body: d.body, workIds: d.workIds, image: d.image ?? null });
+			if (!r.ok) {
+				toast(r.error, "error");
+				return null;
+			}
+			refresh();
+			return r.clip;
+		},
+		[refresh, toast],
+	);
+
+	const update = useCallback(
+		async (id: string, d: ClipDraft): Promise<boolean> => {
+			const r = await api.updateClip({ id, body: d.body, workIds: d.workIds, ...(d.image ? { image: d.image } : {}), ...(d.removeImage ? { removeImage: true } : {}) });
+			if (!r.ok) {
+				toast(r.error, "error");
+				return false;
+			}
+			refresh();
+			return true;
+		},
+		[refresh, toast],
+	);
+
+	/** Deletes at once, no confirm: the notice offers Undo (the last delete only). */
+	const remove = useCallback(
+		async (clip: ClipView) => {
+			const r = await api.deleteClip({ id: clip.id });
+			if (!r.ok) return toast(r.error, "error");
+			refresh();
+			notify("Note deleted.", {
+				action: {
+					label: "Undo",
+					run: async () => {
+						const back = await api.undoDeleteClip({ token: r.undo });
+						if (!back.ok) toast(back.error, "error");
+						refresh();
+					},
+				},
+			});
+		},
+		[refresh, notify, toast],
+	);
+
+	/** Opens a link from a note in the default browser; the core checks it's really in the note. */
+	const openLink = useCallback(
+		async (clipId: string, url: string) => {
+			const r = await api.openClipLink({ id: clipId, url });
+			if (!r.ok) toast(r.error, "error");
+		},
+		[toast],
+	);
+
+	return useMemo(() => ({ create, update, remove, openLink }), [create, update, remove, openLink]);
+}

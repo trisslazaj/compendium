@@ -9,13 +9,19 @@
 // showed is what happens. Undo puts the entry row back as it was and drops the events the command
 // wrote: an undone typo isn't history. Undoing a delete puts the entry and every event back exactly
 // as they were, row ids included.
-import { z } from "zod";
+//
+// `note` is the one command with no title: its words, the works attached with @ and a picture go to
+// the Commonplace (src/core/clips.ts) through createClip, the call the Commonplace itself makes. The
+// preview is a rolled-back createClip too (a picture's bytes only come with ↩), and Undo deletes the
+// note again, unless it was changed since.
+import { z, ZodError } from "zod";
 import {
 	ACTION_STATUS,
 	ADDING_ACTIONS,
 	dayBefore,
 	parseArgs,
 	readCommand,
+	readNote,
 	STATUS_NAME,
 	stars,
 	titleScore,
@@ -27,13 +33,16 @@ import { formatDate, MONTH_NAMES } from "../shared/dates";
 import { UNIT_PLURAL, type KindRegistry } from "../shared/kinds";
 import { nextProgress } from "../shared/progress";
 import type {
+	ClipWork,
 	CommandAction,
 	CommandChange,
 	CommandEffect,
 	CommandHit,
+	CommandNote,
 	CommandPlan,
 	CommandRequest,
 	CommandRun,
+	CommandRunRequest,
 	CoreApi,
 	EntryPatch,
 	Kind,
@@ -41,6 +50,7 @@ import type {
 	Status,
 	Unit,
 } from "../shared/rpc";
+import { ClipError, createClip, deleteClip, getClip, getClipRow, type ClipsCtx } from "./clips";
 import { getKinds } from "./customKinds";
 import { transaction, type Db } from "./db/database";
 import { systemClock, todayLocal, type Clock } from "./db/time";
@@ -57,11 +67,13 @@ export interface CommandDeps {
 	clock?: Clock;
 	/** The palette's add path (the source service): fetch the hit, store it, add the entry. */
 	addFromHit: CoreApi["addFromHit"];
+	/** The data folder: a note's picture goes in its clips/. Without one, a note can't keep a picture. */
+	dataDir?: string;
 }
 
 export interface Commands {
 	plan(p: CommandRequest): CommandPlan;
-	run(p: CommandRequest & { expect: string }): Promise<CommandRun>;
+	run(p: CommandRunRequest): Promise<CommandRun>;
 	undo(p: { token: string }): Result;
 }
 
@@ -82,7 +94,18 @@ const RequestZ = z.object({
 		.nullable()
 		.optional(),
 	titleEnd: z.number().int().min(0).max(500).nullable().optional(),
+	// The note's own limits (body length, how many works) are createClip's, so they read the same here.
+	note: z
+		.object({
+			body: z.string().max(200_000),
+			workIds: z.array(z.string().min(1).max(64)).max(1000),
+			picture: z.boolean(),
+			mention: z.string().max(200).nullable().optional(),
+		})
+		.nullable()
+		.optional(),
 });
+const RunZ = z.object({ expect: z.string(), image: z.object({ data: z.string() }).nullable().optional() });
 
 // --- your library, as the bar matches it ---------------------------------------------------------
 
@@ -145,6 +168,7 @@ const ASK: Record<CommandAction, string> = {
 	caught: "Type a title to mark Caught Up.",
 	open: "Type a title to open.",
 	delete: "Type a title to remove from your library.",
+	note: "Type or paste anything worth keeping. @ attaches a work.",
 };
 
 /** What the words after the title should be, for the actions that take any. */
@@ -188,7 +212,8 @@ type Effect =
 	| { type: "entry"; entryId: string; name: Name; kind: Kind; steps: Step[] }
 	| { type: "add"; hit: CommandHit; status: Status; rating: number | null; patch: EntryPatch }
 	| { type: "open"; workId: string; name: Name }
-	| { type: "remove"; entryId: string; name: Name };
+	| { type: "remove"; entryId: string; name: Name }
+	| { type: "note"; body: string; workIds: string[]; picture: boolean };
 
 /** A reading of the words: the first `words` are the title, the rest are arguments. */
 interface Reading {
@@ -202,38 +227,77 @@ const ROLLBACK = Symbol("dry run");
 type StoredRow = Record<string, unknown> & { _rowid: number };
 
 /** The last command that can be undone. */
-type UndoRecord = { token: string; entryId: string; title: string } & (
+type UndoRecord =
+	| ({ token: string; entryId: string; title: string } & (
+			| {
+					type: "edit";
+					/** The entry as it was; null when the command added it. */
+					before: entries.EntryRow | null;
+					/** The events the command wrote. */
+					eventIds: string[];
+					/** The entry's updated_at right after the command: anything else that changed it since blocks the undo. */
+					updatedAt: string;
+			  }
+			| {
+					/** The command took the entry out of the library: everything that went with it, to put back. */
+					type: "removed";
+					entry: StoredRow;
+					events: StoredRow[];
+					/** Import items that pointed at it (the delete set them to NULL). */
+					importItems: string[];
+			  }
+	  ))
 	| {
-			type: "edit";
-			/** The entry as it was; null when the command added it. */
-			before: entries.EntryRow | null;
-			/** The events the command wrote. */
-			eventIds: string[];
-			/** The entry's updated_at right after the command: anything else that changed it since blocks the undo. */
+			/** The command kept a note: undo deletes it again, unless it was edited since (its updated_at). */
+			type: "note";
+			token: string;
+			clipId: string;
 			updatedAt: string;
-	  }
-	| {
-			/** The command took the entry out of the library: everything that went with it, to put back. */
-			type: "removed";
-			entry: StoredRow;
-			events: StoredRow[];
-			/** Import items that pointed at it (the delete set them to NULL). */
-			importItems: string[];
-	  }
-);
+	  };
+
+/** titleScore for the same words with a typo: the lowest match there is. */
+const TYPO_SCORE = 60;
+
+/** How long the line's quote of a note runs before it's cut ("“The night is darkest just before…”"). */
+const NOTE_QUOTE_CHARS = 48;
+
+/**
+ * What the line calls a note: its first words, in quotes; "A picture" when it has none. A note that is
+ * one quotation already keeps its own marks rather than gaining a second pair, and one that opens
+ * with a quotation ("“I have no enemies.” Thorfinn…") is shown as it starts, unquoted.
+ */
+export function noteQuote(body: string): string {
+	const flat = body.replace(/\s+/g, " ").trim();
+	if (!flat) return "A picture";
+	const whole = /^["“«「『]([^"“”«»「」『』]+)["”»」』]$/.exec(flat);
+	const words = whole ? whole[1]!.trim() : flat;
+	const quoted = Boolean(whole) || !/^["“«「『]/.test(flat);
+	let out = "";
+	for (const w of words.split(" ")) {
+		const next = out ? `${out} ${w}` : w;
+		if (next.length > NOTE_QUOTE_CHARS) break;
+		out = next;
+	}
+	// One long word (a link): cut it.
+	if (!out) out = words.slice(0, NOTE_QUOTE_CHARS);
+	const cut = out.length < words.length ? "…" : "";
+	return quoted ? `“${out}${cut}”` : `${out}${cut}`;
+}
 
 export function createCommands(deps: CommandDeps): Commands {
 	const { db } = deps;
 	const clock = deps.clock ?? systemClock;
 	const ctx = { db, clock, origin: "app" as const };
+	// Only a picture is ever written to the folder, and only with a data folder (see run).
+	const clipsCtx: ClipsCtx = { db, dataDir: deps.dataDir ?? "", clock };
 	let last: UndoRecord | null = null;
 
 	// --- helpers -------------------------------------------------------------------------
 
-	/** Turns the entry functions' expected refusals into words; anything else is a bug and is rethrown. */
+	/** Turns the entry and note functions' expected refusals into words; anything else is a bug and is rethrown. */
 	function refusal(e: unknown): string {
-		if (e instanceof entries.EntryError) return e.message;
-		if (e instanceof z.ZodError) return e.issues.map((i) => i.message).join("; ");
+		if (e instanceof entries.EntryError || e instanceof ClipError) return e.message;
+		if (e instanceof ZodError) return e.issues.map((i) => i.message).join("; ");
 		throw e;
 	}
 
@@ -486,17 +550,41 @@ export function createCommands(deps: CommandDeps): Commands {
 		return { line: [named(name), ...changes.map(changeText)].join(" · "), effect: effect() };
 	}
 
-	/** What goes with an entry taken out of the library, in the line's words: "its rating, notes and history go too". */
+	/**
+	 * What goes with an entry taken out of the library, in the line's words: "its rating, entry notes
+	 * and history go too". The entry's own Notes and "what it changed" go with it; notes in the
+	 * Commonplace don't (they stay attached to the work), so when it has some the line says they stay.
+	 */
 	function goesWith(row: entries.EntryRow): string {
 		const things = [
 			row.progress_value !== null || row.progress_text ? "progress" : null,
 			row.rating !== null ? "rating" : null,
 			row.loved ? "♥" : null,
-			row.note || row.why ? "notes" : null,
+			row.note || row.why ? "entry notes" : null,
 			"history",
 		].filter((t): t is string => t !== null);
 		const list = things.length > 1 ? `${things.slice(0, -1).join(", ")} and ${things[things.length - 1]}` : things[0];
-		return `its ${list} ${things.length > 1 ? "go" : "goes"} too`;
+		const kept = (db.query("SELECT COUNT(*) AS n FROM clip_works WHERE work_id = ?").get(row.work_id) as { n: number }).n;
+		const stays = kept ? `; ${kept === 1 ? "its note in the Commonplace stays" : `its ${kept} notes in the Commonplace stay`}` : "";
+		return `its ${list} ${things.length > 1 ? "go" : "goes"} too${stays}`;
+	}
+
+	/**
+	 * A note's line: its first words, then "with a picture", then each work as it will be stamped ("on
+	 * Berserk at Ch. 372", the position in the accent), from the note as createClip stored it.
+	 */
+	function describeNote(effect: Extract<Effect, { type: "note" }>, works: ClipWork[]) {
+		const kinds = getKinds(db);
+		const quote = noteQuote(effect.body);
+		const changes: CommandChange[] = [];
+		if (effect.picture && quote !== "A picture") changes.push({ text: "with a picture" });
+		const key = (w: ClipWork) => titleWords(w.title).join(" ");
+		for (const w of works) {
+			// Two attached works with one title (a manga and its novel): each is named with its kind.
+			const name = works.some((o) => o !== w && key(o) === key(w)) ? `${w.title} (${kinds.info(w.kind).label})` : w.title;
+			changes.push(w.positionText ? { text: `on ${name} at`, to: w.positionText } : { text: `on ${name}` });
+		}
+		return { line: [quote, ...changes.map(changeText)].join(" · "), effect: { title: quote, kind: null, changes, danger: false } satisfies CommandEffect };
 	}
 
 	/** The line for an effect (and its parts), from a dry run of the real thing, or why it would be refused. */
@@ -504,6 +592,15 @@ export function createCommands(deps: CommandDeps): Commands {
 		try {
 			if (effect.type === "open") {
 				return { line: `Open ${named(effect.name)}`, effect: { ...effect.name, changes: [{ text: "Open its page" }], danger: false } };
+			}
+			if (effect.type === "note") {
+				// The same createClip ↩ makes, rolled back. A plan never carries the picture's bytes, so a
+				// note that is only a picture is tried with a stand-in word; nothing is written to clips/.
+				return dryRun(() => {
+					const body = effect.body.trim() ? effect.body : effect.picture ? "·" : "";
+					const id = createClip(clipsCtx, { body, image: null, workIds: effect.workIds });
+					return describeNote(effect, getClip(db, id)?.works ?? []);
+				});
 			}
 			if (effect.type === "remove") {
 				const why = goesWith(entries.getEntryRow(db, effect.entryId)!);
@@ -608,13 +705,42 @@ export function createCommands(deps: CommandDeps): Commands {
 		return null;
 	}
 
+	/**
+	 * A note: no title and no arguments, only its words, its works and maybe a picture. With an @ being
+	 * typed (`mention`), the candidates are the library titles it could mean, the attached ones left
+	 * out. Nothing to keep yet: the line says what to type instead.
+	 */
+	function planNote(base: CommandPlan, note: CommandNote): { plan: CommandPlan; effect: Effect | null } {
+		const plan: CommandPlan = { ...base, action: "note" };
+		const workIds = [...new Set(note.workIds)];
+		if (note.mention?.trim()) {
+			const attached = new Set(workIds);
+			const ctxCards = cardContext(db);
+			const found = matches(library().filter((i) => !attached.has(i.row.work_id)), note.mention);
+			// An @ is typed a letter at a time: one-typo matches only when nothing names it better.
+			const typoOnly = (found[0]?.score ?? 0) <= TYPO_SCORE;
+			plan.candidates = found
+				.filter((m) => typoOnly || m.score > TYPO_SCORE)
+				.slice(0, 6)
+				.map((m) => toCard(m.item.row, ctxCards));
+		}
+		if (!note.body.trim() && !note.picture) return { plan: { ...plan, problem: ASK.note }, effect: null };
+		const effect: Effect = { type: "note", body: note.body, workIds, picture: note.picture };
+		const p = preview(effect);
+		if (!("line" in p)) return { plan: { ...plan, problem: p.problem }, effect: null };
+		return { plan: { ...plan, preview: p.line, effect: p.effect }, effect };
+	}
+
 	function planFull(raw: CommandRequest): { plan: CommandPlan; effect: Effect | null } {
 		const req = RequestZ.parse(raw);
 		const text = req.text;
-		const cmd = readCommand(text, getSetting(db, "palette_prefixes"));
+		// A note never goes through the title and argument reading below: everything typed is its words.
+		const typedNote = req.note ? null : readNote(text);
+		const note: CommandNote | null = req.note ?? (typedNote ? { body: typedNote.body, workIds: [], picture: false } : null);
+		const cmd = note ? null : readCommand(text, getSetting(db, "palette_prefixes"));
 		const empty: CommandPlan = {
 			text,
-			action: cmd?.action ?? "open",
+			action: note ? "note" : (cmd?.action ?? "open"),
 			candidates: [],
 			search: null,
 			target: null,
@@ -625,6 +751,7 @@ export function createCommands(deps: CommandDeps): Commands {
 			problem: null,
 			ghost: null,
 		};
+		if (note) return planNote(empty, note);
 		if (!cmd) return { plan: { ...empty, problem: "Start with what you did: read, watched, finish, add…" }, effect: null };
 
 		const kinds = cmd.kind ? [cmd.kind] : req.kinds;
@@ -812,13 +939,26 @@ export function createCommands(deps: CommandDeps): Commands {
 		plan: (p) => planFull(p).plan,
 
 		async run(p) {
-			const expect = z.string().parse(p.expect);
+			const { expect, image } = RunZ.parse({ expect: p.expect, image: p.image });
 			const { plan, effect } = planFull(p);
 			if (!effect || plan.problem || plan.preview === null) return { ok: false, error: plan.problem ?? "That can't run yet." };
 			// The library changed between the preview and ↩: show the new line rather than do something else.
 			if (plan.preview !== expect) return { ok: false, error: "That changed just now. Check the line and press ↩ again." };
 
 			if (effect.type === "open") return { ok: true, message: plan.preview, undo: null, open: effect.workId };
+
+			if (effect.type === "note") {
+				if (effect.picture && !image) return { ok: false, error: "The picture didn't come with the note. Paste it again." };
+				if (effect.picture && !deps.dataDir) return { ok: false, error: "This library has no folder to keep pictures in." };
+				let clipId: string;
+				try {
+					clipId = createClip(clipsCtx, { body: effect.body, image: effect.picture ? image : null, workIds: effect.workIds });
+				} catch (e) {
+					return { ok: false, error: refusal(e) };
+				}
+				last = { type: "note", token: ulid(), clipId, updatedAt: getClipRow(db, clipId)!.updated_at };
+				return { ok: true, message: "Saved to Commonplace", undo: last.token, open: null };
+			}
 
 			if (effect.type === "remove") {
 				// Everything that goes with the entry, as stored (row ids too), so undo can put it back exactly.
@@ -885,6 +1025,18 @@ export function createCommands(deps: CommandDeps): Commands {
 			const u = last;
 			if (!u || u.token !== token) return { ok: false, error: "Only the last command can be undone." };
 			if (u.type === "removed") return restore(u);
+			if (u.type === "note") {
+				// As for an entry: gone already, or edited since (in the Commonplace), and it stays as it is.
+				const row = getClipRow(db, u.clipId);
+				if (!row) {
+					last = null;
+					return { ok: false, error: "That note is already gone." };
+				}
+				if (row.updated_at !== u.updatedAt) return { ok: false, error: "That note changed since, so it stays as it is." };
+				deleteClip(clipsCtx, u.clipId);
+				last = null;
+				return { ok: true };
+			}
 			const row = entries.getEntryRow(db, u.entryId);
 			if (!row) {
 				last = null;

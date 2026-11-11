@@ -124,8 +124,8 @@ export function changesData(method: string): boolean {
 	return !/^(get|list|search|preview|browse|pick|cache|plan|open|reveal|keyNeeds$|tiers$|cancel$|testSource$|hideBar$|holdGlobalShortcut$)/.test(method);
 }
 
-/** What the main window refetches after the bar changed something: every view of your entries. */
-export const MAIN_REFRESH_KEYS = ["library", "tiers", "work", "stats", "palette", "roughlyWhen", "review"];
+/** What the main window refetches after the bar changed something: every view of your entries, and of your notes. */
+export const MAIN_REFRESH_KEYS = ["library", "tiers", "work", "stats", "palette", "roughlyWhen", "review", "clips"];
 
 // --- giving focus back -------------------------------------------------------------------------
 

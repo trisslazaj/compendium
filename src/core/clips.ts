@@ -19,6 +19,7 @@ import { transaction, type Db } from "./db/database";
 import { nowIso, todayLocal, type Clock } from "./db/time";
 import { ulid } from "./db/ulid";
 import { formatProgress } from "./entries";
+import { findLinks } from "../shared/links";
 import { readImageHeader, type ImageHeader } from "./imageHeader";
 import { Unit } from "./kinds";
 import { coverUrls } from "./works";
@@ -548,6 +549,20 @@ export function clipOfTheDay(db: Db, localDate: string): ClipView | null {
 	const index = (((dayNumber * step) % n) + n) % n;
 	const row = db.query(`SELECT source, key, at FROM ${items} ORDER BY sk LIMIT 1 OFFSET ?`).get(index) as ItemRow | null;
 	return row ? (itemViews(db, [row])[0] ?? null) : null;
+}
+
+/**
+ * A link the window asks to open, if it's really in that wall item's words (a clip, or an entry's
+ * note or why: "entry_note:<entryId>"), as splitLinks reads them. Null otherwise: the core never
+ * opens a URL just because the window sent one.
+ */
+export function linkInClip(db: Db, id: string, url: string): string | null {
+	const m = /^(entry_note|entry_why):(.+)$/.exec(id);
+	const body = m
+		? (db.query(`SELECT ${m[1] === "entry_note" ? "note" : "why"} AS body FROM entries WHERE id = ?`).get(m[2]!) as { body: string | null } | null)?.body
+		: getClipRow(db, id)?.body;
+	if (!body || !/^https?:\/\//i.test(url)) return null;
+	return findLinks(body).includes(url) ? url : null;
 }
 
 // --- the service the window calls (src/core/app.ts) ---------------------------------------------

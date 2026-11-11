@@ -16,6 +16,7 @@ import { Hero } from "./work/Hero";
 import { HistoryDiary } from "./work/History";
 import { DetailLayout, useBack } from "./work/Layout";
 import { RelatedSections, relationsKey } from "./work/Related";
+import { WorkNotes } from "./work/Notes";
 import { WorkSections } from "./work/Sections";
 import { SeriesDialog } from "./work/SeriesDialog";
 
@@ -109,6 +110,7 @@ export function WorkPage() {
 			) : (
 				<AddRow busy={adding} onAdd={add} />
 			)}
+			<WorkNotes workId={work.id} position={entry?.progressLabel ?? null} />
 			<WorkSections work={work} onFind={() => setFinding(true)} />
 			<RelatedSections workId={work.id} data={relations.data} />
 			{entry && history.length > 0 && <HistoryDiary events={history} work={work} />}

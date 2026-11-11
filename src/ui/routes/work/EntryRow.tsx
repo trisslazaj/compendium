@@ -218,7 +218,8 @@ export function EntryPanel({
 					onSave={(v) => set({ why: v })}
 				/>
 			)}
-			<JournalField id="note" label="Notes" value={entry.note} placeholder="Anything you want to remember" onSave={(v) => set({ note: v })} />
+			{/* One line about the whole thing. The Notes section below the entry keeps as many notes as you like. */}
+			<JournalField id="note" label="Your take" value={entry.note} placeholder="One line about it" onSave={(v) => set({ note: v })} />
 
 			{menu?.which === "status" && (
 				<Menu

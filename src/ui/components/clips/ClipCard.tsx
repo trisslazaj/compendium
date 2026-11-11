@@ -1,0 +1,128 @@
+import { memo } from "react";
+import type { ClipView, ClipWork } from "../../../shared/rpc";
+import { clipImageSrc } from "../../lib/clips";
+import { relDay } from "../../lib/format";
+import { isSquare } from "../../lib/kinds";
+import { Cover } from "../Cover";
+import { ClipText } from "./ClipText";
+import { XIcon } from "./Composer";
+import { isShortNote, MAX_PICTURE_RATIO } from "./layout";
+
+// One note on the wall: its picture at its own shape, its words, and a quiet footer with the works
+// it's attached to (tiny cover, title, where you were) and when. An entry's note or "what it changed"
+// looks the same, says so in a word in the footer, and opens its work instead of editing.
+
+/** What an entry's text is called on the wall, in the footer. The work page labels them the same. */
+export const ENTRY_LABEL = { entry_note: "Your take", entry_why: "What it changed" } as const;
+
+export const ClipCard = memo(function ClipCard({
+	clip,
+	onEdit,
+	onOpenWork,
+	onPicture,
+	onDelete,
+	onLink,
+}: {
+	clip: ClipView;
+	/** Click on a note of yours: edit it in place. */
+	onEdit: (clip: ClipView) => void;
+	onOpenWork: (workId: string) => void;
+	onPicture: (image: NonNullable<ClipView["image"]>) => void;
+	onDelete: (clip: ClipView) => void;
+	onLink: (clipId: string, url: string) => void;
+}) {
+	const own = clip.source === "clip";
+	const activate = () => {
+		// A drag that selected some words is a selection, not a click.
+		if (window.getSelection()?.toString()) return;
+		if (own) onEdit(clip);
+		else if (clip.works[0]) onOpenWork(clip.works[0].workId);
+	};
+	const short = isShortNote(clip.body);
+	const image = clip.image;
+	const cropped = image ? image.height / image.width > MAX_PICTURE_RATIO : false;
+
+	return (
+		<article
+			className={`clip${own ? "" : " from-entry"}${clip.source === "entry_why" ? " why" : ""}`}
+			tabIndex={0}
+			// Not role="button": it holds buttons of its own (the picture, the works, Delete). ↩ edits it.
+			aria-description={own ? "Return edits the note" : `Return opens ${clip.works[0]?.title ?? "the work"}`}
+			title={own ? undefined : "Edit it on the work page"}
+			onClick={activate}
+			onKeyDown={(e) => {
+				if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+				e.preventDefault();
+				activate();
+			}}
+		>
+			{image && (
+				<button
+					type="button"
+					className={`clip-pic${cropped ? " cropped" : ""}`}
+					style={{ aspectRatio: `${image.width} / ${Math.min(image.height, image.width * MAX_PICTURE_RATIO)}` }}
+					aria-label="Show the picture large"
+					onClick={(e) => {
+						e.stopPropagation();
+						onPicture(image);
+					}}
+				>
+					<img src={clipImageSrc(image)} alt="" loading="lazy" decoding="async" draggable={false} />
+				</button>
+			)}
+			{clip.body && <ClipText text={clip.body} lines={short ? undefined : 14} className={`clip-body serif${short ? " short" : ""}`} onLink={(url) => onLink(clip.id, url)} />}
+			<ClipFooter clip={clip} onOpenWork={onOpenWork} />
+			{own && (
+				<button
+					type="button"
+					className="clip-del"
+					title="Delete"
+					aria-label="Delete note"
+					onClick={(e) => {
+						e.stopPropagation();
+						onDelete(clip);
+					}}
+				>
+					<XIcon />
+				</button>
+			)}
+		</article>
+	);
+});
+
+/** The works a note is attached to (at most three, then "+2"), the entry label, and the date. */
+export function ClipFooter({ clip, onOpenWork, hideWorkId }: { clip: ClipView; onOpenWork: (workId: string) => void; hideWorkId?: string }) {
+	const works = clip.works.filter((w) => w.workId !== hideWorkId);
+	const shown = works.slice(0, 3);
+	const label = clip.source === "clip" ? null : ENTRY_LABEL[clip.source];
+	return (
+		<footer className="clip-foot">
+			<div className="clip-works">
+				{shown.map((w) => (
+					<WorkLine key={w.workId} work={w} onOpen={onOpenWork} />
+				))}
+				{works.length > shown.length && <span className="clip-more-works">+{works.length - shown.length} more</span>}
+			</div>
+			{/* Your notes say when; an entry's text says what it is instead (its date is the entry's). */}
+			<span className="clip-when">{label ?? relDay(clip.createdAt)}</span>
+		</footer>
+	);
+}
+
+export function WorkLine({ work, onOpen }: { work: ClipWork; onOpen: (workId: string) => void }) {
+	return (
+		<button
+			type="button"
+			className="clip-work"
+			title={`Open ${work.title}`}
+			onClick={(e) => {
+				e.stopPropagation();
+				onOpen(work.workId);
+			}}
+		>
+			<Cover title={work.title} kind={work.kind} src={work.thumb} width={isSquare(work.kind) ? 18 : 14} className="flat" />
+			<span className="clip-work-title">{work.title}</span>
+			{work.positionText && <span className="clip-work-pos">{work.positionText}</span>}
+		</button>
+	);
+}

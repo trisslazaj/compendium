@@ -378,23 +378,69 @@ export interface DiaryPage {
 	next: string | null;
 }
 
+// --- Stats (src/core/stats.ts, statsPortrait.ts) ---
+
 export interface StatsMonth {
-	month: string; // YYYY-MM
+	month: string; // YYYY-MM, or YYYY for the "Sometime in 2019" row
 	label: string; // "November"
 	cards: EntryCard[];
 }
 
+/** One part of the all-time portrait, in page order. Sections with too little to say are left out. */
+export type StatsSectionId = "library" | "top" | "loved" | "ratings" | "creators" | "genres" | "decades" | "countries" | "backlog" | "endings";
+
+/** A row of covers under a section's sentences: the evidence. */
+export interface StatsRow {
+	key: string; // unique within its section
+	/** "Games", "Christopher Nolan", "Role-playing (RPG)"; null for a row that needs no name. */
+	label: string | null;
+	/** Under the label: "50 rated · 4.2 average". */
+	sub: string | null;
+	/** What each cover's caption shows under its title. */
+	caption: "rating" | "year" | "kindYear" | "times";
+	cards: EntryCard[];
+}
+
+/** One bar of the rating spread: how many entries have this rating (2–10, half-stars × 2). */
+export interface StatsSpreadBar {
+	rating: number;
+	n: number;
+	/** Your tier label for the rating ("excellent at what it's trying to be"). */
+	label: string;
+	/** Inside the range the statement says most ratings fall in. */
+	common: boolean;
+}
+
+export interface StatsSection {
+	id: StatsSectionId;
+	/** The sentence the section is about, set large: "You've loved 14 things, all of them movies." */
+	statement: string;
+	/** One to three plain sentences under it; "" when there's nothing to add. */
+	detail: string;
+	rows: StatsRow[];
+	/** "ratings" only, with ten or more ratings: one bar per rating from ★ to ★★★★★. */
+	spread: StatsSpreadBar[] | null;
+}
+
 export interface StatsView {
-	year: number;
-	years: number[]; // years with any dated completion, newest first
-	/** "You finished 5 things in 2026: 3 books and 2 games. …" */
+	/** Nothing in the library at all. */
+	empty: boolean;
+	/** Part 1, all time, needing no dates: the portrait, in page order. */
+	sections: StatsSection[];
+	/** A few favourite covers (highest rated, loved), blurred behind the opening sentences. */
+	hero: EntryCard[];
+	/** Provisional ratings in the library; the page offers to count them only when there are any. */
+	provisional: number;
+
+	/** Part 2, by year: the chosen year, or null when nothing finished has a date. */
+	year: number | null;
+	years: number[]; // years with a dated finish, newest first
+	/** "You finished five things in 2026: three books and two games. …"; "" with no year. */
 	lede: string;
-	months: StatsMonth[]; // newest first
-	/** One plain-language all-time line: "91 entries; 25 finished, 48 waiting in the backlog. …" */
-	allTime: string;
-	/** Short plain-language observations: top genre, ★ vs ♥ mismatches, drop rate… */
-	notes: string[];
-	undated: number; // finished entries with no finish date (imported)
+	months: StatsMonth[]; // newest first; empty months included (the page folds runs of them)
+	undated: number; // completed entries with no finish date (the same rule as Roughly when?)
+	/** "128 finished things have no date, so the year below is incomplete."; null when none are undated. */
+	undatedLine: string | null;
 }
 
 export type ImportOrigin = "compendium" | "letterboxd" | "backloggd";
@@ -595,8 +641,11 @@ export interface SeriesSummary {
 
 // --- commands in the ⌘K bar: "read tbate 250" (src/shared/command.ts, src/core/command.ts) ------
 
-/** What a command does: log progress (read, watched, played…), finish, start, rate, ♥, set a status, open, or take it out of the library. */
-export type CommandAction = "log" | "finish" | "start" | "rate" | "love" | "unlove" | "add" | "hold" | "drop" | "caught" | "open" | "delete";
+/**
+ * What a command does: log progress (read, watched, played…), finish, start, rate, ♥, set a status,
+ * open, take it out of the library, or keep a note in the Commonplace.
+ */
+export type CommandAction = "log" | "finish" | "start" | "rate" | "love" | "unlove" | "add" | "hold" | "drop" | "caught" | "open" | "delete" | "note";
 
 /** A source hit the bar can add: its ref, and its titles to match the typed words against. */
 export interface CommandHit extends HitRef {
@@ -618,6 +667,23 @@ export interface CommandRequest {
 	 * before are the title, the words after are the arguments, whatever they look like.
 	 */
 	titleEnd?: number | null;
+	/**
+	 * The bar's note, once its `note` chip is settled: it's planned from this, never from `text`
+	 * (which is then just the word, "note"). Without it, "note …" in `text` is a note with no works.
+	 */
+	note?: CommandNote | null;
+}
+
+/** A note as the bar holds it: free words, the works attached, and whether a picture comes with it. */
+export interface CommandNote {
+	/** Exactly as typed or pasted, line breaks and all. */
+	body: string;
+	/** The works attached with @ (or the page the bar was opened on), in order. */
+	workIds: string[];
+	/** A picture is attached. Its bytes go only with runCommand (`image`), never with each plan. */
+	picture: boolean;
+	/** The letters after an @ being typed: the plan's `candidates` are the library titles it could mean. */
+	mention?: string | null;
 }
 
 /**
@@ -662,6 +728,13 @@ export interface CommandPlan {
 	problem: string | null;
 	/** Tab's completion: the whole text after accepting it, and the grey text shown after what was typed. */
 	ghost: { accept: string; hint: string } | null;
+}
+
+/** ↩: the request again, the preview it showed, and for a note with a picture, the picture itself. */
+export interface CommandRunRequest extends CommandRequest {
+	expect: string;
+	/** The note's picture (`note.picture`), as createClip takes it. Sent once, with the run. */
+	image?: ClipImageInput | null;
 }
 
 export type CommandRun =
@@ -937,8 +1010,8 @@ export interface CoreApi {
 	/** What ↩ would do with this text, without doing it: the match, the preview line, Tab's completion. */
 	planCommand(p: CommandRequest): Promise<CommandPlan>;
 	/** Plans the text again and runs it, unless its preview is no longer `expect` (something changed since). */
-	runCommand(p: CommandRequest & { expect: string }): Promise<CommandRun>;
-	/** Puts back exactly what the last command changed and drops the history it wrote. Only the last command. */
+	runCommand(p: CommandRunRequest): Promise<CommandRun>;
+	/** Puts back exactly what the last command changed and drops the history it wrote (a note is deleted again). Only the last command. */
 	undoCommand(p: { token: string }): Promise<Result>;
 
 	// the system-wide command bar (src/bun/globalBar.ts). Off by default.
@@ -976,6 +1049,8 @@ export interface CoreApi {
 	deleteClip(p: { id: string }): Promise<{ ok: true; undo: string } | { ok: false; error: string }>;
 	/** Puts the last deleted note back exactly: same id, times, works, stamps and picture. */
 	undoDeleteClip(p: { token: string }): Promise<ClipResult>;
+	/** Opens a link from a wall item's words (`id` as ClipView.id) in the default browser, only if it's really in them (src/shared/links.ts). */
+	openClipLink(p: { id: string; url: string }): Promise<Result>;
 }
 
 export type CoreMethod = keyof CoreApi;
@@ -997,4 +1072,110 @@ export interface UiMessages {
 	invalidate: { keys: string[] };
 	/** The command bar opened a page: show it in the main window ("/work/…"). */
 	navigate: { to: string };
+}
+
+// --- map ---
+// The Map (docs/SPEC.md, "Map"): the library as a graph of works and what ties them, computed and
+// laid out by the core (src/core/graph.ts, src/core/graphLayout.ts), drawn by src/ui/routes/Map.tsx.
+
+/**
+ * Why two things are tied. story: the same story (a confirmed link, a series, the same title in
+ * another medium). creator: the same people. note: a note attached to both (one you drew by hand).
+ * similar: rare tags and genres in common, weighted by how rare they are in your library.
+ */
+export type GraphEdgeType = "story" | "creator" | "note" | "similar";
+
+/**
+ * A dot on the map: a work, or a small labelled hub standing for a group of three or more works
+ * (a creator, a series, a note attached to many works), drawn as a star instead of a tangle.
+ */
+export interface GraphNode {
+	id: string;
+	type: "work" | "creator" | "story" | "note";
+	/** The work's title, or the hub's name. */
+	label: string;
+	kind: Kind | null;
+	year: number | null;
+	thumb: string | null; // appdata:// URL, or null for a placeholder
+	coverColor: string | null;
+	status: Status | null;
+	rating: number | null;
+	provisional: boolean;
+	loved: boolean;
+	/** A work: how many ties it has. A hub: how many works it ties. */
+	count: number;
+	/** Creator hubs: the role they mostly have ("director"). */
+	role: string | null;
+	/** Note hubs: the note. */
+	noteId: string | null;
+	/** Index into GraphView.clusters, or -1 for works tied to nothing (laid out in the tray). */
+	cluster: number;
+	/** Centre, in map units (CSS pixels at zoom 1). */
+	x: number;
+	y: number;
+	/** Drawn size at zoom 1: a cover's width and height; a hub's dot diameter (both the same). */
+	w: number;
+	h: number;
+}
+
+export interface GraphEdge {
+	/** Indices into GraphView.nodes. */
+	a: number;
+	b: number;
+	type: GraphEdgeType;
+	/** A weak tie: the same publisher. */
+	weak: boolean;
+	/** 0 to 1. */
+	strength: number;
+	/** A sentence a person can read: "Both directed by Ridley Scott", "Share Stealth and Open world". */
+	reason: string;
+	/** Note ties: which note (its text is in GraphView.notes). */
+	noteId: string | null;
+}
+
+/** A community of works that tie to each other, named by what they most distinctively share. */
+export interface GraphCluster {
+	/** "Christopher Nolan", "Stealth, Open world", "Red Rising Saga". */
+	label: string;
+	/** What's in it: "8 movies", "9 games, 3 manga". */
+	sub: string;
+	x: number;
+	y: number;
+	r: number;
+	size: number;
+}
+
+/** A piece of a "worth a look" sentence: plain text, or a work or hub's name that can be clicked. */
+export interface GraphInsightPart {
+	text: string;
+	nodeId?: string;
+}
+
+/** A connection worth noticing, written as a plain sentence, with the nodes it refers to. */
+export interface GraphInsight {
+	id: string;
+	kind: "backlog" | "story" | "creator" | "bridge" | "unlikely" | "alone" | "note" | "across";
+	text: string;
+	parts: GraphInsightPart[];
+	nodeIds: string[];
+}
+
+export interface GraphView {
+	nodes: GraphNode[];
+	edges: GraphEdge[];
+	clusters: GraphCluster[];
+	insights: GraphInsight[];
+	/** Notes behind note ties: their text (shortened) by id. */
+	notes: { id: string; text: string }[];
+	/** Where the works tied to nothing sit, as a shelf under the map; null when there are none. */
+	tray: { x: number; y: number; w: number; h: number; label: string } | null;
+	counts: { works: number; ties: Record<GraphEdgeType | "publisher", number>; clusters: number; alone: number };
+	/** How long the core took, in ms (layout included). */
+	ms: number;
+}
+
+// Merges into CoreApi above.
+export interface CoreApi {
+	/** The Map: every work in your library, what ties them, communities, a layout, and connections worth a look. */
+	getGraph(p: Record<string, never>): Promise<GraphView>;
 }

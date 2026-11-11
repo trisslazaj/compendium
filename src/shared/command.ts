@@ -1,7 +1,9 @@
 // The command bar's grammar (⌘K): "read tbate 250", "watched severance +3", "finish dune 4.5 mar 2019",
-// "add blood meridian". Typed with plain spaces as `action title arguments`. Plain functions shared by
-// the core, which resolves a command against your library and runs it (src/core/command.ts), and the
-// window, which needs to know when the bar is a command and how to complete the action word.
+// "add blood meridian". Typed with plain spaces as `action title arguments`; `note` is the one action
+// without a title: everything after it is the note's words (readNote, pasteIsNote, noteMention).
+// Plain functions shared by the core, which resolves a command against your library and runs it
+// (src/core/command.ts), and the window, which needs to know when the bar is a command and how to
+// complete the action word.
 //
 // Nothing here knows your library. Titles contain numbers ("86", "Blade Runner 2049"), so where the
 // title ends is decided by the core: it tries the longest title first and reads the words after it
@@ -37,6 +39,8 @@ export const ACTION_WORDS: Readonly<Record<string, CommandAction>> = {
 	open: "open",
 	delete: "delete",
 	remove: "delete",
+	// A note for the Commonplace: whatever follows is its words, as typed, and nothing is a title.
+	note: "note",
 };
 
 /** Actions that add a title from the sources when nothing in your library matches. */
@@ -134,6 +138,50 @@ export function splitActionWord(text: string, prefixes: Record<string, Kind> = {
 }
 
 /**
+ * A note typed in one go ("note the panel where Guts…"): everything after the word, exactly as typed
+ * (spaces, quotes and line breaks included; nothing is a title or an amount). Null when the text
+ * isn't a note.
+ */
+export function readNote(text: string): { word: string; body: string } | null {
+	const m = /^\s*(\S+)\s/.exec(text);
+	if (!m || ACTION_WORDS[m[1]!.toLowerCase()] !== "note") return null;
+	return { word: m[1]!, body: text.slice(m[0].length) };
+}
+
+// --- notes: what a paste into the empty bar means ------------------------------------------------
+
+/** Longer than this and pasted text isn't a title (the longest in a real 237-work library is 67). */
+export const NOTE_PASTE_CHARS = 80;
+
+/**
+ * Whether text pasted into the empty bar is plainly a note rather than a search or a command: it has
+ * a line break, a link, is longer than a title could sensibly be, or is a quotation in quote marks.
+ * Short single-line text stays search or command text. Ends are trimmed first, so a copied line's
+ * trailing newline doesn't count.
+ */
+export function pasteIsNote(raw: string): boolean {
+	const text = raw.trim();
+	if (!text) return false;
+	if (/[\r\n]/.test(text)) return true;
+	if (/\bhttps?:\/\/\S/i.test(text) || /(^|\s)www\.\S+\.\S/i.test(text)) return true;
+	if (text.length > NOTE_PASTE_CHARS) return true;
+	return /^(“[^”]+”|"[^"]+"|«[^»]+»|「[^」]+」|『[^』]+』)$/.test(text);
+}
+
+/**
+ * An @ mention being typed in a note, from the start of the note to the caret: the @ (at the start,
+ * after a space, or after punctuation such as "." or "(", never after a letter or digit, so an email
+ * address isn't one) and what follows it, which must start with a letter or digit. Titles have
+ * spaces, so the mention runs on until it stops naming anything (the core decides that). Null when
+ * there's none.
+ */
+export function noteMention(beforeCaret: string): { at: number; query: string } | null {
+	const m = /(^|[\s.,;:!?()[\]{}"“”‘’'«»—])@([\p{L}\p{N}][^\n@]{0,59})$/u.exec(beforeCaret);
+	if (!m) return null;
+	return { at: m.index + m[1]!.length, query: m[2]! };
+}
+
+/**
  * Every action word, in the order a partial first word completes to them: the common verbs first,
  * so "re" is read (not remove) and "d" is drop (not delete, which you'd rather type out).
  */
@@ -151,6 +199,7 @@ export const COMPLETION_ORDER = [
 	"drop",
 	"caught",
 	"open",
+	"note",
 	"log",
 	"done",
 	"backlog",

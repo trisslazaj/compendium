@@ -1,0 +1,166 @@
+import { useCallback, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import type { ClipView } from "../../../shared/rpc";
+import { api } from "../../rpc";
+import { ClipText } from "../../components/clips/ClipText";
+import { WorkLine } from "../../components/clips/ClipCard";
+import { Composer, XIcon } from "../../components/clips/Composer";
+import { Lightbox } from "../../components/clips/Lightbox";
+import { useClipActions } from "../../components/clips/useClipActions";
+import { CLIP_KEYS, clipImageSrc } from "../../lib/clips";
+import { relDay } from "../../lib/format";
+import { useOpenWork } from "../../lib/selection";
+import { commonplaceFor } from "../../components/clips/route";
+
+// The work page's Notes: the Commonplace notes attached to this work, in reading order, each with
+// where you were when you wrote it ("Ch. 249") in the margin; and a one-line field, always open,
+// that keeps a new one on ↩ (a pasted picture too), attached to this work and stamped where you are.
+// Not the entry's own one-liner ("Your take", in the entry panel above): that's one line about the
+// whole thing; these are as many as you like, along the way.
+
+export function WorkNotes({ workId, position }: { workId: string; position: string | null }) {
+	const navigate = useNavigate();
+	const openWork = useOpenWork();
+	const actions = useClipActions();
+	const notes = useQuery({ queryKey: CLIP_KEYS.work(workId), queryFn: () => api.clipsForWork({ workId }) });
+	const [editing, setEditing] = useState<string | null>(null);
+	const [big, setBig] = useState<NonNullable<ClipView["image"]> | null>(null);
+	const list = notes.data ?? [];
+	const open = useCallback((id: string) => void openWork(id), [openWork]);
+
+	return (
+		<section className="wnotes">
+			<h2 className="serif mb-3 flex items-baseline gap-2 text-[18px] font-semibold leading-tight">
+				Notes
+				{list.length > 0 && <span className="font-sans text-[12px] font-normal text-text-3">{list.length}</span>}
+				{list.length > 0 && (
+					<button type="button" className="ml-auto font-sans text-[12px] font-medium text-text-2 hover:text-text" onClick={() => void navigate(commonplaceFor(workId))}>
+						Open in Commonplace
+					</button>
+				)}
+			</h2>
+			<Composer
+				variant="line"
+				fixedWorkId={workId}
+				placeholder={position ? `Add a note at ${position}…` : "Add a note…"}
+				onSave={async (d) => Boolean(await actions.create(d))}
+			/>
+			{list.length > 0 && (
+				<ol className="wnotes-list">
+					{list.map((n) =>
+						editing === n.id ? (
+							<li key={n.id} className="wnote editing">
+								<span className="wnote-pos">{positionOn(n, workId)}</span>
+								<Composer
+									variant="edit"
+									autoFocus
+									placeholder="Something worth keeping…"
+									initial={{ body: n.body, works: n.works, image: n.image }}
+									onSave={async (d) => {
+										const ok = await actions.update(n.id, d);
+										if (ok) setEditing(null);
+										return ok;
+									}}
+									onCancel={() => setEditing(null)}
+									onDelete={() => {
+										setEditing(null);
+										void actions.remove(n);
+									}}
+								/>
+							</li>
+						) : (
+							<WorkNote key={n.id} note={n} workId={workId} onEdit={() => setEditing(n.id)} onOpenWork={open} onPicture={setBig} onDelete={() => void actions.remove(n)} onLink={(url) => void actions.openLink(n.id, url)} />
+						),
+					)}
+				</ol>
+			)}
+			{big && <Lightbox image={big} onClose={() => setBig(null)} />}
+		</section>
+	);
+}
+
+/** A picture in the list: its own shape, at most 300 px tall and 420 px wide. */
+function pictureBox(image: { width: number; height: number }) {
+	let height = Math.min(300, image.height);
+	let width = (height * image.width) / Math.max(1, image.height);
+	if (width > 420) [width, height] = [420, (420 * image.height) / image.width];
+	return { width: Math.round(width), height: Math.round(height) };
+}
+
+/** Where you were in this work when the note was attached to it. */
+const positionOn = (n: ClipView, workId: string) => n.works.find((w) => w.workId === workId)?.positionText ?? "";
+
+function WorkNote({
+	note,
+	workId,
+	onEdit,
+	onOpenWork,
+	onPicture,
+	onDelete,
+	onLink,
+}: {
+	note: ClipView;
+	workId: string;
+	onEdit: () => void;
+	onOpenWork: (workId: string) => void;
+	onPicture: (image: NonNullable<ClipView["image"]>) => void;
+	onDelete: () => void;
+	onLink: (url: string) => void;
+}) {
+	const others = note.works.filter((w) => w.workId !== workId);
+	const image = note.image;
+	const activate = () => {
+		if (!window.getSelection()?.toString()) onEdit();
+	};
+	return (
+		<li
+			className="wnote"
+			tabIndex={0}
+			aria-description="Return edits the note"
+			onClick={activate}
+			onKeyDown={(e) => {
+				if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+				e.preventDefault();
+				activate();
+			}}
+		>
+			<span className="wnote-pos">{positionOn(note, workId)}</span>
+			<div className="wnote-main">
+				{image && (
+					<button
+						type="button"
+						className="wnote-pic"
+						style={pictureBox(image)}
+						aria-label="Show the picture large"
+						onClick={(e) => {
+							e.stopPropagation();
+							onPicture(image);
+						}}
+					>
+						<img src={clipImageSrc(image)} alt="" loading="lazy" decoding="async" draggable={false} />
+					</button>
+				)}
+				{note.body && <ClipText text={note.body} lines={8} className="wnote-text serif" onLink={onLink} />}
+				<div className="wnote-meta">
+					{others.map((w) => (
+						<WorkLine key={w.workId} work={w} onOpen={onOpenWork} />
+					))}
+					<span className="wnote-when">{relDay(note.createdAt)}</span>
+				</div>
+			</div>
+			<button
+				type="button"
+				className="clip-del"
+				title="Delete"
+				aria-label="Delete note"
+				onClick={(e) => {
+					e.stopPropagation();
+					onDelete();
+				}}
+			>
+				<XIcon />
+			</button>
+		</li>
+	);
+}

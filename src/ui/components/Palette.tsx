@@ -1,18 +1,22 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
-import { splitActionWord, titleWords } from "../../shared/command";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
+import { noteMention, pasteIsNote, readNote, splitActionWord, titleWords } from "../../shared/command";
 import type { CommandAction } from "../../shared/rpc";
+import { clipImageInput } from "../lib/clips";
 import { libraryMetaQuery } from "../lib/kinds";
+import { api } from "../rpc";
 import { scaleIn } from "./Dialog";
 import { KeyHint } from "./KeyHint";
 import { WorkForm } from "./WorkForm";
 import { ALL_ACTIONS, matchActions } from "./palette/actions";
 import { EffectLine, type Line } from "./palette/EffectLine";
-import { Field } from "./palette/Field";
+import { Field, type FieldElement } from "./palette/Field";
 import { ActionRowView, Cap, GroupHeading, Quiet, rowKind, rowStanding, rowTitle, SuggestionRowView, TitleRowView, type Row, type TitleRow } from "./palette/rows";
 import { amountHeading, amountHint, amountSuggestions, type Suggestion } from "./palette/suggest";
-import { useCommand, type ActionChip, type BarMessage, type TitleChip } from "./palette/useCommand";
+import { useCommand, type ActionChip, type TitleChip } from "./palette/useCommand";
+import { pictureIn, pictureProblem, rowWork, useNote, type Attachment, type CardRow, type NoteWork } from "./palette/useNote";
+import { useRunner, type BarMessage } from "./palette/useRunner";
 import { parsePaletteQuery, useSearch } from "./palette/useSearch";
 
 // The ⌘K bar (SPEC "Command palette"). Empty, it's only the field. Typing either starts a command
@@ -22,9 +26,16 @@ import { parsePaletteQuery, useSearch } from "./palette/useSearch";
 // amount (palette/Field). Under the field, the effect line says what ↩ will do (palette/EffectLine),
 // from the core's plan. After a command the bar clears and stays open; Esc closes it.
 //
+// `note` is looser (palette/useNote): after its chip, everything typed is the note, on as many lines
+// as it takes; @ and a few letters attach a work, and a pasted or dropped picture goes with it.
+// Opened on a work's page, that work starts attached. Pasting a picture, several lines, a link or
+// something too long to be a title into the empty bar makes it a note at once (pasteIsNote).
+//
 // Keys inside the bar: Space or Tab settles the action, Tab (or ↩ on a row) the title, ↑ ↓ choose a
 // row, ↩ runs (or takes the row, when the command can't run yet), Backspace in an empty segment puts
-// the last chip back to edit, ⌘Z undoes the last command. No letter key acts on a row.
+// the last chip back to edit, ⌘Z undoes the last command. In a note, ⇧↩ starts a new line, ↑ ↓ move
+// through its lines unless an @ lists titles, and Backspace at its very start takes off the last
+// chip. No letter key acts on a row.
 
 type Mode =
 	/** Nothing typed: only the field. */
@@ -36,9 +47,17 @@ type Mode =
 	/** After the action chip: which work. */
 	| "title"
 	/** After the title chip: the position, stars or date. */
-	| "amount";
+	| "amount"
+	/** After the note chip: the note itself. */
+	| "note";
 
 const sameTitle = (a: string, b: string) => titleWords(a).join(" ") === titleWords(b).join(" ");
+
+/** The work page the main window is on (/work/:workId), whose work a note starts attached to. */
+const WORK_PATH = /^\/work\/([^/]+)$/;
+
+/** A picture copied together with its own link (a browser's Copy Image) is the picture; with real words it's the words. */
+const onlyALink = (text: string) => /^\s*\S+:\/\/\S+\s*$/.test(text);
 
 export function Palette({ onClose }: { onClose: () => void }) {
 	const navigate = useNavigate();
@@ -53,14 +72,24 @@ export function Palette({ onClose }: { onClose: () => void }) {
 	const [amountPick, setAmountPick] = useState<string | null>(null);
 	const [msg, setMsg] = useState<BarMessage | null>(null);
 	const [manual, setManual] = useState<string | null>(null);
-	// The grey completion only shows with the caret at the end.
+	// The grey completion only shows with the caret at the end; a note's @ reads up to the caret.
 	const [caretAtEnd, setCaretAtEnd] = useState(true);
+	const [caret, setCaret] = useState(0);
+	// A note's chips after its own: works and a picture, in the order they were added.
+	const [attachments, setAttachments] = useState<Attachment[]>([]);
+	// The note came from a paste, not the word: Backspace at its start can hand it back as plain text.
+	const [pasted, setPasted] = useState(false);
+	// An @ Esc put away (where it starts), so it stays plain text.
+	const [dismissedAt, setDismissedAt] = useState<number | null>(null);
+	const [dropping, setDropping] = useState(false);
 	// The main window shows a confirmation as the pill (components/Notices.tsx); the floating bar's
 	// window has no pill, so the bar says it itself.
 	const [ownLine] = useState(() => typeof document !== "undefined" && !document.querySelector(".notices"));
-	const inputRef = useRef<HTMLInputElement>(null);
+	const inputRef = useRef<FieldElement>(null);
 	const panel = useRef<HTMLDivElement>(null);
 	const list = useRef<HTMLDivElement>(null);
+	// Where the caret goes once the field shows the next value (a note settling, an @ taken).
+	const pendingCaret = useRef<number | null>(null);
 
 	const meta = useQuery(libraryMetaQuery);
 	const prefixes = meta.data?.prefixes ?? {};
@@ -70,8 +99,17 @@ export function Palette({ onClose }: { onClose: () => void }) {
 	const prefix = lead && prefixes[lead[1]!.toLowerCase()] ? lead[0] : "";
 	const firstWord = input.slice(prefix.length);
 
+	const isNote = action?.action === "note";
 	const actionRows = action ? [] : browsing && !input.trim() ? ALL_ACTIONS : matchActions(firstWord);
-	const mode: Mode = action ? (title ? "amount" : "title") : !input.trim() ? (browsing ? "actions" : "empty") : actionRows.length ? "actions" : "search";
+	const commandMode: Mode = action ? (title ? "amount" : "title") : !input.trim() ? (browsing ? "actions" : "empty") : actionRows.length ? "actions" : "search";
+	const mode: Mode = isNote ? "note" : commandMode;
+
+	// The work page the bar was opened on, in the main window (the floating bar is on /bar).
+	const path = useRouterState({ select: (s) => s.location.pathname });
+	const pageWorkId = WORK_PATH.exec(path)?.[1] ?? null;
+	const pageWork = useQuery({ queryKey: ["work", pageWorkId], queryFn: () => api.getWork({ workId: pageWorkId! }), enabled: pageWorkId !== null });
+	const w = pageWorkId ? pageWork.data?.work : null;
+	const contextWork: NoteWork | null = w ? { workId: w.id, title: w.title, kind: w.kind, thumb: w.cover.thumb } : null;
 
 	// --- what happens ---------------------------------------------------------------------------
 	const close = onClose;
@@ -80,6 +118,8 @@ export function Palette({ onClose }: { onClose: () => void }) {
 		void navigate({ to: "/work/$workId", params: { workId }, viewTransition: true });
 	};
 	const focusInput = () => inputRef.current?.focus();
+	// Each picture taken gets its own number (see Attachment).
+	const pictureSeq = useRef(0);
 	const clear = () => {
 		setAction(null);
 		setTitle(null);
@@ -88,10 +128,15 @@ export function Palette({ onClose }: { onClose: () => void }) {
 		setBrowsing(false);
 		setDeclined(null);
 		setSel(0);
+		setAttachments([]);
+		setPasted(false);
+		setDismissedAt(null);
 	};
 
+	const runner = useRunner({ onRan: clear, setMsg, openWork, focusInput });
 	const search = useSearch(input, prefixes, mode === "search");
-	const cmd = useCommand({ action, title, input, amount: amountPick, prefixes, onRan: clear, setMsg, openWork, focusInput });
+	const cmd = useCommand({ action: isNote ? null : action, title, input, amount: amountPick, prefixes, runner });
+	const note = useNote({ on: isNote, word: action?.word ?? "note", body: input, attachments, caret, dismissedAt, runner });
 
 	const kind = title ? rowKind(title.row) : null;
 	const suggestions: Suggestion[] =
@@ -104,8 +149,29 @@ export function Palette({ onClose }: { onClose: () => void }) {
 			: [];
 	const amountIdx = amountPick === null ? -1 : suggestions.findIndex((s) => s.text === amountPick);
 
+	/**
+	 * The bar becomes a note: `body` in the field, the page's work attached (when the bar was opened
+	 * on one) and a picture, if it came with one. `fromPaste`: no word was typed.
+	 */
+	const startNote = (word: string, body: string, opts: { picture?: string; fromPaste?: boolean } = {}) => {
+		const chips: Attachment[] = contextWork ? [{ type: "work", work: contextWork }] : [];
+		if (opts.picture) chips.push({ type: "picture", id: ++pictureSeq.current, data: opts.picture });
+		setAction({ word, action: "note" });
+		setTitle(null);
+		setInput(body);
+		setAttachments(chips);
+		setPasted(Boolean(opts.fromPaste));
+		setDismissedAt(null);
+		setSel(0);
+		setBrowsing(false);
+		setDeclined(null);
+		setMsg(null);
+		pendingCaret.current = body.length;
+	};
+
 	/** Settles the action chip; what's left (a kind prefix, the rest of a pasted command) becomes the title segment. */
 	const settleAction = (a: { word: string; action: CommandAction }, rest: string) => {
+		if (a.action === "note") return startNote(a.word, rest);
 		setAction({ word: a.word, action: a.action });
 		setInput(rest);
 		setSel(0);
@@ -150,7 +216,47 @@ export function Palette({ onClose }: { onClose: () => void }) {
 		void navigate({ to: "/c/$source/$kind/$sourceId", params: { source: row.hit.source, kind: row.hit.kind, sourceId: row.hit.sourceId }, viewTransition: true });
 	};
 
-	const runs = cmd.line?.tone === "run";
+	// --- a note's chips -------------------------------------------------------------------------
+
+	/** The @ row taken: a work chip, and the @ and its letters gone from the words. */
+	const attachRow = (row: CardRow | undefined) => {
+		const m = note.mention;
+		if (!row || !m) return;
+		const before = input.slice(0, m.at);
+		let after = input.slice(caret);
+		// One space where the @ was, not two (and none at the very start).
+		if ((!before || /\s$/.test(before)) && /^ /.test(after)) after = after.slice(1);
+		setInput(before + after);
+		setAttachments([...attachments, { type: "work", work: rowWork(row) }]);
+		pendingCaret.current = before.length;
+		note.reset();
+		setMsg(null);
+	};
+
+	const removeAttachment = (i: number) => {
+		if (!attachments[i]) return;
+		setAttachments(attachments.filter((_, j) => j !== i));
+		setMsg(null);
+		focusInput();
+	};
+
+	/**
+	 * A pasted or dropped picture: in a note it's attached (a new one takes the old one's place, at
+	 * the end: a note keeps one); on the empty bar, or over a search, the bar becomes a note with it
+	 * (the search's words as its words). Inside another command it means nothing, and the line says so.
+	 * It's read once, here, and kept as the data: URL ↩ sends.
+	 */
+	const takePicture = (file: File) => {
+		const problem = pictureProblem(file);
+		if (problem) return setMsg({ text: problem, tone: "error" });
+		if (action && mode !== "note") return setMsg({ text: "A picture goes in a note: Esc, then paste it into the empty bar, or start with note.", tone: "error" });
+		clipImageInput(file).then(
+			({ data }) => live.current.keys.placePicture(data),
+			() => setMsg({ text: "Couldn't read that picture.", tone: "error" }),
+		);
+	};
+
+	const runs = mode === "note" ? note.runs : cmd.line?.tone === "run";
 
 	// --- keyboard ---------------------------------------------------------------------------
 	// One capture-phase listener owns the keyboard while the palette is open, so nothing on the
@@ -158,9 +264,10 @@ export function Palette({ onClose }: { onClose: () => void }) {
 	const keys = {
 		tab() {
 			const a = actionRows[sel] ?? actionRows[0];
-			if (mode === "actions" && a) return settleAction(a, prefix);
+			if (mode === "actions" && a) return settleAction(a, a.action === "note" ? "" : prefix);
 			if (mode === "title") return settleTitle(cmd.selected);
 			if (mode === "amount") return takeSuggestion(suggestions[Math.max(0, amountIdx)]);
+			if (mode === "note") return attachRow(note.selected);
 		},
 		move(step: 1 | -1) {
 			setMsg(null);
@@ -175,6 +282,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
 				return setSel(Math.max(0, Math.min(n - 1, sel + step)));
 			}
 			if (mode === "title") return cmd.move(step);
+			if (mode === "note") return note.move(step);
 			if (mode === "amount" && suggestions.length) {
 				const next = amountIdx + step;
 				setAmountPick(next < 0 ? null : (suggestions[Math.min(suggestions.length - 1, next)]?.text ?? null));
@@ -182,7 +290,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
 		},
 		enter() {
 			const a = actionRows[sel] ?? actionRows[0];
-			if (mode === "actions" && a) return settleAction(a, prefix);
+			if (mode === "actions" && a) return settleAction(a, a.action === "note" ? "" : prefix);
 			if (mode === "search") return openRow(search.rows[sel]);
 			if (mode === "title") {
 				if (cmd.selected?.type === "manual") return setManual(titleOfTyped());
@@ -191,9 +299,34 @@ export function Palette({ onClose }: { onClose: () => void }) {
 				return settleTitle(cmd.selected);
 			}
 			if (mode === "amount" && runs) return void cmd.run();
+			if (mode === "note") {
+				if (note.selected) return attachRow(note.selected);
+				if (runs) return void note.run();
+			}
+		},
+		/** Esc: an @'s list goes away first (the @ stays as typed); otherwise the bar closes. */
+		escape() {
+			if (mode === "note" && note.mention) return setDismissedAt(note.mention.at);
+			close();
+		},
+		/** Whether Backspace at the very start of the field takes a chip off rather than a character. */
+		backTakesChip() {
+			if (mode === "note") return attachments.length > 0 || !input || (pasted && !/\n/.test(input));
+			return !input && Boolean(action || title);
 		},
 		back() {
 			setMsg(null);
+			if (mode === "note") {
+				if (attachments.length) return removeAttachment(attachments.length - 1);
+				// A paste that wasn't meant as a note: its words go back to being plain text.
+				const back = input || action!.word;
+				setAction(null);
+				setInput(back);
+				setDeclined(input ? (/^\s*(\S+)/.exec(input)?.[1] ?? null) : action!.word);
+				setPasted(false);
+				pendingCaret.current = back.length;
+				return;
+			}
 			if (title) {
 				setTitle(null);
 				setInput(title.title);
@@ -205,9 +338,48 @@ export function Palette({ onClose }: { onClose: () => void }) {
 				setDeclined(action.word);
 			}
 		},
+		paste(e: ClipboardEvent) {
+			const data = e.clipboardData;
+			const text = data?.getData("text/plain") ?? "";
+			const picture = pictureIn(data);
+			if (picture && (!text.trim() || onlyALink(text))) {
+				e.preventDefault();
+				return takePicture(picture);
+			}
+			// Into the empty bar, something that's plainly a note becomes one, with no word typed.
+			if (!action && !input.trim() && pasteIsNote(text)) {
+				e.preventDefault();
+				const typed = readNote(text);
+				return startNote(typed?.word ?? "note", (typed?.body ?? text).replace(/\r\n?/g, "\n").trim(), { fromPaste: !typed });
+			}
+			// Anything else pastes as usual, into the field even when a click had taken the focus from it.
+			const field = inputRef.current;
+			if (field && document.activeElement !== field && text) {
+				e.preventDefault();
+				field.focus();
+				if (mode === "note") setInput(input + text);
+				else onChange(input + text);
+			}
+		},
+		/** The picture, read: attached to the note, or the start of one (state as it is now, after the read). */
+		placePicture(data: string) {
+			if (mode === "note") {
+				setAttachments([...attachments.filter((a) => a.type !== "picture"), { type: "picture", id: ++pictureSeq.current, data }]);
+				return setMsg(null);
+			}
+			if (!action) startNote("note", input.trim(), { picture: data, fromPaste: true });
+		},
+		drop(e: DragEvent) {
+			e.preventDefault();
+			setDropping(false);
+			const picture = pictureIn(e.dataTransfer);
+			if (picture) takePicture(picture);
+			else if (e.dataTransfer.files.length) setMsg({ text: "Only a picture can go in a note: PNG, JPEG, WebP or GIF.", tone: "error" });
+			focusInput();
+		},
 	};
-	const live = useRef({ mode, input, manual, keys, cmd, action, title });
-	live.current = { mode, input, manual, keys, cmd, action, title };
+	const live = useRef({ mode, manual, keys, runner, note });
+	live.current = { mode, manual, keys, runner, note };
 
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
@@ -215,17 +387,18 @@ export function Palette({ onClose }: { onClose: () => void }) {
 			if (s.manual !== null) return; // the Add Manually form handles its own keys
 			if (e.isComposing) return;
 			// ⌘Z right after a command (the bar is empty again) undoes it, while its pill is up.
-			if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && !e.shiftKey && s.mode === "empty" && s.cmd.undoLive) {
+			if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && !e.shiftKey && s.mode === "empty" && s.runner.undoLive) {
 				e.preventDefault();
 				e.stopPropagation();
-				return s.cmd.undo();
+				return s.runner.undo();
 			}
-			if (e.metaKey || e.ctrlKey) return; // ⌘K closes through the Shell; ⌘A, ⌘C and the rest are the field's
+			if (e.metaKey || e.ctrlKey) return; // ⌘K closes through the Shell; ⌘A, ⌘C, ⌘V and the rest are the field's
 			e.stopPropagation();
 			const k = e.key;
+			const note = s.mode === "note";
 			if (k === "Escape") {
 				e.preventDefault();
-				return close();
+				return s.keys.escape();
 			}
 			if (k === "Tab") {
 				e.preventDefault();
@@ -233,15 +406,19 @@ export function Palette({ onClose }: { onClose: () => void }) {
 				return;
 			}
 			if (k === "ArrowDown" || k === "ArrowUp") {
+				// In a note the arrows move through its lines, unless an @ is listing titles.
+				if (note && !s.note.rows.length) return;
 				e.preventDefault();
 				return s.keys.move(k === "ArrowDown" ? 1 : -1);
 			}
 			if (k === "Enter") {
+				// ⇧↩ (or ⌥↩) starts a new line in a note.
+				if (note && (e.shiftKey || e.altKey)) return;
 				e.preventDefault();
 				return s.keys.enter();
 			}
 			const field = inputRef.current;
-			if (k === "Backspace" && !s.input && (s.action || s.title) && field?.selectionStart === 0) {
+			if (k === "Backspace" && field?.selectionStart === 0 && field.selectionEnd === 0 && s.keys.backTakesChip()) {
 				e.preventDefault();
 				return s.keys.back();
 			}
@@ -249,8 +426,16 @@ export function Palette({ onClose }: { onClose: () => void }) {
 			// focus moves while the key is still down, so the character lands there.
 			if (document.activeElement !== field && ((k.length === 1 && !e.altKey) || k === "Backspace")) field?.focus();
 		};
+		// Pastes anywhere in the window while the bar is open are the bar's (a picture, or a note).
+		const onPaste = (e: ClipboardEvent) => {
+			if (live.current.manual === null) live.current.keys.paste(e);
+		};
 		window.addEventListener("keydown", onKey, true);
-		return () => window.removeEventListener("keydown", onKey, true);
+		window.addEventListener("paste", onPaste, true);
+		return () => {
+			window.removeEventListener("keydown", onKey, true);
+			window.removeEventListener("paste", onPaste, true);
+		};
 	}, [close]);
 
 	const onChange = (value: string) => {
@@ -258,13 +443,20 @@ export function Palette({ onClose }: { onClose: () => void }) {
 		setAmountPick(null);
 		if (!action) {
 			// An action word and a space settle the action chip (typed, or pasted with the rest of a command).
+			// A note keeps everything after its word as typed.
 			const split = splitActionWord(value, prefixes);
-			if (split && split.word.toLowerCase() !== declined?.toLowerCase()) return settleAction(split, split.rest);
+			if (split && split.word.toLowerCase() !== declined?.toLowerCase()) return settleAction(split, split.action === "note" ? (readNote(value)?.body ?? split.rest) : split.rest);
 			if (declined && !value.trimStart().toLowerCase().startsWith(declined.toLowerCase())) setDeclined(null);
 		}
 		setInput(value);
 		setSel(0);
 		if (!value) setBrowsing(false);
+	};
+
+	/** Typing in a note: it's all words, nothing settles. */
+	const typeNote = (value: string) => {
+		setMsg(null);
+		setInput(value);
 	};
 
 	// Arguments typed straight after the title ("tbate 250 ", with the space): once the core has read
@@ -278,6 +470,12 @@ export function Palette({ onClose }: { onClose: () => void }) {
 		// Only when a new plan arrives: typing alone never moves text between segments.
 	}, [cmd.plan]);
 
+	// An @ that Esc put away is forgotten once it's gone from the words.
+	const anyMention = isNote ? noteMention(input.slice(0, caret)) : null;
+	useEffect(() => {
+		if (dismissedAt !== null && anyMention?.at !== dismissedAt) setDismissedAt(null);
+	}, [anyMention?.at, dismissedAt]);
+
 	useLayoutEffect(() => {
 		inputRef.current?.focus();
 		scaleIn(panel.current, { from: 0.97, y: -4, duration: 170 });
@@ -286,9 +484,20 @@ export function Palette({ onClose }: { onClose: () => void }) {
 	useLayoutEffect(() => {
 		inputRef.current?.focus();
 	}, [action, title]);
+	// The caret lands where it belongs once the field shows the new value.
+	useLayoutEffect(() => {
+		const at = pendingCaret.current;
+		const el = inputRef.current;
+		if (at === null || !el) return;
+		pendingCaret.current = null;
+		el.focus();
+		el.setSelectionRange(at, at);
+		setCaret(at);
+		setCaretAtEnd(at === el.value.length);
+	});
 	useEffect(() => {
 		list.current?.querySelector("[data-on]")?.scrollIntoView({ block: "nearest" });
-	}, [sel, cmd.selIdx, amountIdx, mode]);
+	}, [sel, cmd.selIdx, amountIdx, note.selIdx, mode]);
 
 	if (manual !== null) return <WorkForm initialTitle={manual} onClose={close} />;
 
@@ -316,14 +525,23 @@ export function Palette({ onClose }: { onClose: () => void }) {
 		}
 	}
 	const placeholder =
-		mode === "title" ? "title" : mode === "amount" ? (amountHint(action!.action) ?? "") : action ? "" : "Type an action, or search…";
+		mode === "title"
+			? "title"
+			: mode === "amount"
+				? (amountHint(action!.action) ?? "")
+				: mode === "note"
+					? "anything: words, a link, a picture"
+					: action
+						? ""
+						: "Type an action, or search…";
 	const modeChip = mode === "search" ? (parsed.label ? `Search · ${parsed.label}` : "Search") : null;
 
 	// --- the effect line ------------------------------------------------------------------------
 	let line: Line | null = null;
 	if (msg?.tone === "error") line = { tone: "error", text: msg.text };
+	else if (mode === "note") line = note.line;
 	else if (mode === "title" || mode === "amount") line = cmd.line ?? { tone: "ask", text: "" };
-	else if (mode === "empty" && msg && ownLine) line = { tone: "done", text: msg.text, undo: cmd.undoLive };
+	else if (mode === "empty" && msg && ownLine) line = { tone: "done", text: msg.text, undo: runner.undoLive };
 
 	// --- the list -------------------------------------------------------------------------------
 	const body: ReactNode[] = [];
@@ -337,7 +555,13 @@ export function Palette({ onClose }: { onClose: () => void }) {
 	if (mode === "actions") {
 		actionRows.forEach((row, i) =>
 			body.push(
-				<ActionRowView key={row.action} row={row} on={i === sel} onHover={() => i !== sel && setSel(i)} onClick={() => settleAction(row, prefix)} />,
+				<ActionRowView
+					key={row.action}
+					row={row}
+					on={i === sel}
+					onHover={() => i !== sel && setSel(i)}
+					onClick={() => settleAction(row, row.action === "note" ? "" : prefix)}
+				/>,
 			),
 		);
 	} else if (mode === "search") {
@@ -385,6 +609,26 @@ export function Palette({ onClose }: { onClose: () => void }) {
 			);
 		});
 		if (cmd.search && cmd.sources.searching && cmd.rows.length > 0) body.push(<Quiet key="searching" pulse>Searching sources…</Quiet>);
+	} else if (mode === "note") {
+		// The titles an @ could mean: Tab or ↩ attaches the picked one.
+		note.rows.forEach((row, i) => {
+			heading(row.group);
+			const on = i === note.selIdx;
+			body.push(
+				<TitleRowView
+					key={`c-${row.card.entryId}`}
+					row={row}
+					on={on}
+					right={
+						<>
+							{rowStanding(row)}
+							{on && <Cap>Tab</Cap>}
+						</>
+					}
+					onClick={() => attachRow(row)}
+				/>,
+			);
+		});
 	} else if (mode === "amount" && suggestions.length) {
 		heading(amountHeading(action!.action));
 		suggestions.forEach((s, i) =>
@@ -394,32 +638,56 @@ export function Palette({ onClose }: { onClose: () => void }) {
 	// Scoped to movies or games without the key: say so, rather than quietly finding nothing.
 	const keyScope = mode === "search" ? parsed.kinds : mode === "title" ? (cmd.search?.kinds ?? null) : null;
 
+	// A picture dragged over the bar (or anywhere around it) can be dropped on it.
+	const dragOver = (e: DragEvent) => {
+		if (!Array.from(e.dataTransfer.types).includes("Files")) return;
+		e.preventDefault();
+		e.dataTransfer.dropEffect = "copy";
+		if (!dropping) setDropping(true);
+	};
+
 	return (
-		<div data-dialog data-palette className="fixed inset-0 z-[60] flex items-start justify-center bg-black/20 pt-[12vh]" onMouseDown={close}>
+		<div
+			data-dialog
+			data-palette
+			className="fixed inset-0 z-[60] flex items-start justify-center bg-black/20 pt-[12vh]"
+			onMouseDown={close}
+			onDragOver={dragOver}
+			onDragLeave={(e) => e.relatedTarget === null && setDropping(false)}
+			onDrop={(e) => keys.drop(e)}
+		>
 			<div
 				ref={panel}
 				role="dialog"
 				aria-label="Command bar: type an action, or search"
 				onMouseDown={(e) => e.stopPropagation()}
-				className="frosted w-[min(660px,calc(100%-60px))] overflow-hidden rounded-[14px] text-text shadow-[0_0_0_0.5px_rgba(0,0,0,0.55),inset_0_0_0_0.5px_rgba(255,255,255,0.1),0_30px_80px_rgba(0,0,0,0.5)]"
+				className={`frosted w-[min(660px,calc(100%-60px))] overflow-hidden rounded-[14px] text-text shadow-[0_0_0_0.5px_rgba(0,0,0,0.55),inset_0_0_0_0.5px_rgba(255,255,255,0.1),0_30px_80px_rgba(0,0,0,0.5)] ${
+					dropping ? "outline outline-2 -outline-offset-2 outline-accent/70" : ""
+				}`}
 			>
 				<Field
 					input={inputRef}
 					value={input}
 					action={action}
 					title={title}
+					note={isNote ? { attachments, onRemove: removeAttachment } : null}
 					placeholder={placeholder}
 					ghost={ghost}
 					mode={modeChip}
-					onChange={onChange}
-					onCaret={setCaretAtEnd}
+					onChange={mode === "note" ? typeNote : onChange}
+					onCaret={(atEnd, at) => {
+						setCaretAtEnd(atEnd);
+						setCaret(at);
+					}}
 				/>
 				{line && (
 					<EffectLine
 						line={line}
-						subject={cmd.subject}
-						busy={cmd.busy}
-						onRun={() => (cmd.selected?.type === "manual" ? setManual(titleOfTyped()) : void cmd.run())}
+						subject={mode === "note" ? note.subject : cmd.subject}
+						busy={runner.busy}
+						onRun={() =>
+							mode === "note" ? (note.selected ? attachRow(note.selected) : void note.run()) : cmd.selected?.type === "manual" ? setManual(titleOfTyped()) : void cmd.run()
+						}
 					/>
 				)}
 				{(body.length > 0 || keyScope) && (

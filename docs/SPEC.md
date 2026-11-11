@@ -111,13 +111,13 @@ This section is for anyone proposing UI or visual design. Everything outside it 
 - **Home:** a banner for what you're into right now, the Continue shelf, the Lately diary with a link to the full Diary, and the Up Next shelf. An empty library gets a welcome instead (see [Home](#home)).
 - **Library:** status tabs with counts, medium chips, and a kind dropdown. The grid has 150 px cards at 2:3 (albums 1:1, and any custom kind with a square cover), and there is a list/table toggle.
 - **Tiers:** one section per half-star tier with its label. Inside each, one row per medium group, in your own order (drag to rank). A final Unrated section.
-- **Commonplace** **[Not built yet]**: a wall of notes, newest first, your entries' notes and "what it changed" among them; see [Commonplace](#commonplace).
-- **Map** **[Not built yet]**: the library as a graph of works and what connects them; see [Map](#map).
+- **Commonplace:** an always-ready field to keep a note (words, a pasted picture, @ to attach works), over a wall of notes, newest first, your entries' notes and "what it changed" among them; see [Commonplace](#commonplace).
+- **Map:** the library as a graph of covers and what ties them, in named clusters, with connections worth a look; see [Map](#map).
 - **Diary and Roughly when?:** two pages with no sidebar item. The Diary is the whole history, day by day. Roughly when? gives undated finished entries a year or a month.
 - **Cmd+K palette (the command bar):** empty, it is only the field. Typing shows the actions that fit the first word, or, once none does, search results ("In your library", then each source); a search never changes anything. A command shows as chips (action, title, amount) with a line under the field saying exactly what ↩ will do.
 - **Work detail:** a large cover and metadata. The entry panel holds status, progress stepper, rating with label, ♥, provisional, the "why" field, note, owned and dates. A "Start reread" action for completed entries. Below come the related strip and a history timeline. The page exists both for works in your library and for search hits that aren't.
 - **Browse:** medium group, sort, filters, 30 results, and a "More" button.
-- **Stats:** one scrolling page of eight panels.
+- **Stats:** one scrolling page: a written portrait of the library with covers as the evidence, then the years with dated finishes; see [Stats](#stats).
 - **Import:** pick a source, then a review queue showing one item at a time: the raw line, its editable parsed fields, five candidate covers, and a progress bar. Ends with a commit summary.
 - **Settings:** API keys, each with a Test button and an on/off state per source. Editors for tier labels, media kinds, medium groups, palette prefixes and import abbreviations, a "start again from a preset" row, the data and backup folders, Export Everything, and theme.
 - **About:** attribution for every source. **[Not built yet]**: Settings ends with a "This Build" group (version, channel, SQLite, schema, database path), and the work page credits its source, but there is no About screen.
@@ -549,7 +549,7 @@ A preset is a named starting point for three settings: tier labels, medium group
    - The anime/manga source's format and media-type fields **[Open: decision 2]**.
 4. **Heuristic for an ambiguous "novel"** (MangaUpdates type `Novel` can't tell the two apart): country of origin KR or CN → web_novel; JP with a light-novel imprint publisher → light_novel; otherwise web_novel. A kind from this rule shows as a guess on the palette row's badge, and you can change it on the detail page at any time.
 
-**Provisional ratings.** A provisional rating, like TBATE at Vol. 8.5, shows as `~★★★★` with a dashed cover border. Stats averages leave provisional ratings out unless you turn on the "include provisional" toggle. When you mark the entry completed, Compendium asks once whether to keep or change the rating, then clears the flag.
+**Provisional ratings.** A provisional rating, like TBATE at Vol. 8.5, shows as `~★★★★` with a dashed cover border. Stats leaves provisional ratings out of anything rating-based unless you count them (a line on the page, there only when you have any). When you mark the entry completed, Compendium asks once whether to keep or change the rating, then clears the flag.
 
 **Tier checks.** These are the two tests from the conversation that started this project. They are light prompts, not blockers:
 
@@ -887,6 +887,7 @@ The app has ten views in a left sidebar (Home, Library, Tiers, Commonplace, Map,
 - **Banner:** the most recently updated work in progress fills the top of Home, edge to edge: its cover, kind and year, title, creator, where you are (with a bar when the total is known) and a little of the synopsis, plus two buttons. The primary one does the next thing and says what it records: "Log Ch. 30", "Log S4 E2" (the same +1 as the round + on a card, season rollover and the "last one" follow-up included), or "Mark Finished" (In Progress → Completed, with the usual rating follow-up) when the work doesn't count units, its progress is a note, or it's at the known end. "Open", the cover or the title open the work page. The banner isn't part of the arrow-key selection. With nothing in progress there's no banner.
 - **Shelves and lines:** a Continue shelf (the rest of what's in progress, most recently updated first; hidden when the banner is all there is, and "Nothing in progress." when there's nothing at all), Lately (the last 7 days of the diary as covers, grouped by day; finishes are there too, so there's no Recently Finished shelf), then Up Next (backlog, oldest first).
 - **Lately → Diary:** "Show All" next to Lately opens the Diary. A quiet week keeps the heading and the link, with "Nothing in the last week."; with no diary at all, Lately is hidden.
+- **A note of the day:** between Continue and Lately, one note from the [Commonplace](#commonplace) (`clipOfTheDay`: the same all day, another tomorrow), with no box and no heading: its words in the serif (four lines at most), a picture small above them, and the work's tiny cover, title and stamp under them. The words open the Commonplace (an entry's note or "what it changed" opens its work); the work opens its page. Nothing shows when there's no note at all. Keyed `["clips", "day", date]`, so a changed note refreshes it.
 - **First launch:** an empty library shows a welcome instead: Search or Add (opens the palette), Import, and Restore from a File… (a JSON backup or an Export Everything ZIP, for a new Mac; no confirm, because there's nothing to replace and the core keeps a copy anyway). Under them, while the library is new (no `preset` chosen and no entries), the preset choice: "Plain" or "The original", previewed on hover and applied on click (see [Presets](#presets)).
 
 ### Diary
@@ -939,16 +940,43 @@ Home is now the first view (see [Home](#home)); the heading keeps its old name s
 
 ### Commonplace
 
-**[Not built yet]**: `/commonplace` (⌘4) is a placeholder page. The data, the core calls and the sidebar item are built (see migration 006 under [Data model](#data-model), and `src/core/clips.ts`).
+`/commonplace` (⌘4). The data is migration 006 (see [Data model](#data-model)); the logic is `src/core/clips.ts`; the screen is `src/ui/routes/Commonplace.tsx` with its parts in `src/ui/components/clips/`.
 
-- **What it's for:** a place to drop anything worth keeping, a quote, a thought, a pasted picture such as a manga panel, a link. It's one kind of thing, a note, with no types to choose.
-- **The wall:** every note, newest first, a page at a time, with your entries' notes and "what it changed" among them (read-only here, edited on the work page), so it isn't empty on the first day. A search field covers the words.
-- **A note** can be attached to no work, one or several; each attached work shows where you were in it then ("Ch. 249", "S2 E4").
-- **Elsewhere:** a work's own notes in reading order (`clipsForWork`), and a note of the day (`clipOfTheDay`), the same all day and a different one tomorrow.
+- **What it's for:** a place to drop anything worth keeping, a quote, a thought, a pasted picture such as a manga panel, a link. It's one kind of thing, a note, with no types to choose, no title and no tags. Adding and reading back are the whole point, so both are one step.
+- **The composer:** at the top, one borderless field that's always ready (it has the focus when the page opens): "Something worth keeping…". Type, paste text, paste a picture (⌘V) or drop a picture file anywhere on the page; ⌘↩ or Save keeps it, the field clears, and the note rises in at the top of the wall. Under the field, a quiet line says "@ attaches a work · paste or drop a picture".
+- **Attaching works:** optional. Typing `@` opens a small list over your library (a bare `@` shows what you touched last; after it, a title search, the library's own); ↑ ↓ and ↩ (or Tab) pick, Esc dismisses. The pick becomes a chip under the words (tiny cover, title, and where your entry is now: the stamp it will get), and the `@query` text goes. Any number of works; × on a chip detaches it.
+- **The wall:** every note, newest first, in columns (a masonry: each note goes in the shortest column, so the newest run along the top), loading more as you scroll. A note shows its picture at its own shape (sized before it loads, from the stored width and height; one taller than 1.6 times its width is cropped from the top), its words in the serif (a short one larger; a long one clamped to 14 lines with More), and a quiet footer: each work's tiny cover, title and stamp (three, then "+2 more"), and a relative date. Links in the words open in your browser; there are no previews.
+- **Your entries' texts:** every entry's note and "what it changed" are on the wall too, read live, so it isn't empty on the first day. They look like the rest; the footer says "Your take" or "What it changed" where a note has its date, and "what it changed" is in italic, as on the work page. They're read-only here: clicking one opens its work.
+- **Changing a note:** click it (or ↩ on it) and it becomes the composer in place: words, works, the picture (paste or drop a new one, × removes it). ⌘↩ or Save keeps it; Esc or Cancel puts it back. Delete is the × on the card while you point at it, and Delete while editing. There's no confirm: the notice says "Note deleted." with Undo (the last delete only).
+- **Finding:** "Search notes" in the toolbar searches the words (`listClips`' query: notes through full-text search, entry texts with LIKE). `/commonplace?work=<id>` (the work page's "Open in Commonplace") keeps the wall to one work: the scope bar says "Notes on" with the work's chip and an × for everything again, and the composer starts with that work attached. Empty states say what to do: "Nothing kept yet", "Nothing found", "No notes on Dune yet".
+- **A picture, large:** click it. It opens over everything at its own size, up to the window; Esc, Space or a click closes it.
+- **No keys of its own:** ⌘↩, Esc, ↑ ↓ and ↩ in the picker are how the fields work. The wall isn't an arrow-key grid: its cards are in columns, not rows, so Tab moves through them (newest first) and ↩ opens one.
+- **Opening a link** goes through the core (`openClipLink`), which opens a URL only if it's really in that note's words (`src/shared/links.ts` reads links the same way on both sides), never any URL the window sends.
+- **Elsewhere:** a work's own notes on its page, in reading order (see [Work detail](#work-detail)), and a note of the day on [Home](#home) (`clipOfTheDay`), the same all day and a different one tomorrow.
 
 ### Map
 
-**[Not built yet]**: `/map` (⌘5) is a placeholder page. It will be a node graph of the library: works as nodes, and what connects them as lines: series, adaptations and sequels, and a note attached to two or more works.
+`/map` (⌘5): your library as a node graph, a map of who you are with your media. Works are covers; what ties them are lines, each with a reason a person can read. It is built for reading, not as a hairball: ties are sparse and grouped, clusters sit apart with a name each, and detail comes in as you zoom. Nothing about it is written for one library: every tie, name and sentence is computed from yours. Code: `src/core/graph.ts` (the graph), `src/core/graphLayout.ts` (communities and layout), one call `getGraph`, drawn by `src/ui/routes/Map.tsx` and `src/ui/components/map/`.
+
+- **Ties**, strongest first. Each has a type, a strength and a reason:
+  - **Your notes:** a note attached to two works ("In a note together: “Paul and Darrow…”"), the one tie you draw by hand. A note on more than four works is a hub.
+  - **Same story:** a confirmed adaptation or sequel (`work_links`); a series (`series`, or a source's `series:` / `franchise:` tag, as Open Library files them); the same title in another medium ("Same story: the manga and the anime"); titles that read as one series ("Dune" and "Dune: Part Two", "Persona 4" and "Persona 5": a shared stem before a colon or without a trailing number, or a whole title of two words or more that starts a longer one; stems under four characters, like "It", never count).
+  - **Same people:** a shared creator, matched by name, role case ignored ("Both directed by Ridley Scott"). Strong for anyone who makes the work (director, author, artist, developer, studio, creator…), weak for a publisher, distributor, network, label or producer. Two names on nearly the same works become one ("Anthony Russo & Joe Russo"; "Capcom Development Division 1" folds into "Capcom"), and an author behind exactly a series is said on the series ("In Red Rising Saga, by Pierce Brown").
+  - **Similar themes:** genres and tags together, lowercased, each weighted by how rare it is in your library (IDF: ln(works ÷ works with it)), so "both Stealth" counts and "both Action" barely does. A pair needs shared rarity of at least ln 12 (about one feature in fewer than 1 in 12 works) and a score of 0.16 (shared rarity over the two works' total, damped below twice the minimum). Each work keeps its 2 best, none has more than 6, and works already tied another way get none ("Share Stealth and Open world").
+- **Hubs:** a group of three or more (a creator, a series, a note on many works) is a small labelled dot with a spoke to each work, a star instead of a clique (8 Nolan films: 8 lines, not 28). Pairs are plain lines.
+- **Clusters:** Louvain communities over the ties shown by default (weights: notes and same story 3, people 2 shared around a group, similar 1.2 × strength), split again past 60 works. Each is named by what it most distinctively shares: a series covering half of it, a creator behind a third of it, or genres and tags far commoner inside it than in the library ("Horror, Survival"), else its kind; no two clusters share a name. Under the name, what's in it ("18 games, 1 movie"). Works tied to nothing sit on a shelf under the map, "Not tied to anything yet".
+- **Layout:** computed in the core, deterministic (no randomness, fixed order), settled before the first paint, so the map looks the same every time it opens. Two levels: each community laid out on its own (springs along ties, repulsion, collision), then the communities as discs against each other (closer when more ties run between them, a little wider than tall), each disc turned so its outward ties face where they lead, and a last pass separates covers as rectangles, so nothing overlaps. Covers are sized by rating (unrated ones small and dimmer); ♥ is a small accent dot on the corner.
+- **Drawing** (canvas 2D): far out, works are dots in their cover colour and clusters carry quiet serif names; from zoom 0.42 the covers (thumbnails drawn once into a shared sheet; works with no cover get their placeholder colour, softly shaded, with the title once it's big enough); from zoom 1.25 titles. Lines are thin and quiet, each type its own weight: a note's tie in the accent, bowed a little; same story firmest; people lighter; similarity faintest. Long lines draw quieter than short ones; similarity between two clusters, and far out any tie between clusters except notes and same story, shows only when lit.
+- **Moving around:** two-finger scroll pans, a pinch zooms (WebKit's gesture events and Chromium's ctrl+wheel both work), ⌘-scroll zooms with a mouse; dragging empty space pans, dragging a work nudges it (for the session; it keeps clear of the others). − / fit / + in the corner. The camera is remembered while the app is open.
+- **Hover** a work: its neighbourhood stays lit, through hubs (a Nolan film lights the Nolan hub and every Nolan film), the rest dims, and each tie's reason is written along its line; the hub's own label becomes the tie ("Directed by Christopher Nolan"). Hovering a line shows its reason.
+- **Click** selects; a slim panel on the right shows the cover, title, status, stars with the tier label, Open and Focus, then its ties grouped by why (In Your Notes, Same Story, Same People, Similar Themes), hubs as headed groups; each row hops to that work. A hub shows its works. Clicking a line shows why; a note's line shows the note, with Open the Commonplace. Double-click or ↩ opens the work page.
+- **Focus** lays the selection's neighbourhood out on its own, one or two steps (up to 48 works): the work in the middle, what's tied to it on a ring grouped by type, and behind each, what's tied to that (a hub's other works first), with an animated move (420 ms, the app's easing; none under Reduce Motion). Esc or Show Everything goes back.
+- **Filters** hide without moving anything: medium groups (your own, as chips; click one to show only it, more to add), Everything or Rated, and the legend, whose rows are switches per tie type with counts (Same Publisher starts off). Find on Map flies to a title.
+- **Worth a look**, in the panel when nothing is picked: up to eight sentences, varied, never two about the same thing, each lighting and flying to what it names. In order of kind: the backlog work closest to your favourites (loved or ★★★★½ and up; "Closest in your backlog to your favourites: Oppenheimer, directed by Christopher Nolan, like The Dark Knight and Tenet."), a note tying works, a story finished on one side and not the other, a creator you rate highly every time (and what of theirs is still waiting), an unlikely pair (strong similarity across medium groups, rarer pairings first), a work between two named clusters, the same people in two media, favourites tied to nothing. Under them, one plain line: works, ties, groups, how many are tied to nothing.
+- **Keys:** no new ones. ← → ↑ ↓ hop to the nearest work that way (tied works count as nearer), ↩ opens, Space is Quick Look, Esc closes Quick Look, then leaves Focus, then clears the selection.
+- **Empty and small:** no works: "Your map starts with your library" with Search or Add. Under eight works, or nothing tied: a line in the panel says the map fills in as the library grows.
+- **Refreshing:** the graph is cached under the `clips` query key, so entry and note changes refresh it.
+- **Scale:** at 2,000 works (2,400 nodes with hubs, about 3,700 ties) the core builds and lays out the map in about 0.7 s, and the window stays at 60 fps while panning, pinching and hovering (main-thread work per frame about 2–5 ms, under 11 ms at the 95th percentile, measured in Chromium); only what's on screen is drawn.
 
 ### Command palette (Cmd+K): search, and commands
 
@@ -971,13 +999,24 @@ The bar has two jobs, kept apart: **plain text searches**, and **everything that
 | `rate dune 4`, `love dune`, `unlove dune` | the rating (1 to 5 stars in halves: ½ star can't be stored, the tiers start at ★), the ♥ |
 | `start mr robot [date]`, `add …`, `hold …`, `drop …`, `caught …`, `open …` | in progress (a finished work starts a reread), backlog, on hold, dropped, caught up, the work page |
 | `delete dune`, `remove dune` | out of your library, as the work page's Remove from Library: the entry and its history go; the stored work stays, and so do its notes in the Commonplace |
+| `note what a panel @berserk` | a note in the Commonplace: everything after `note` is its words, as typed; `@` attaches a work (see **Notes** below) |
 
-- **Words:** read, watch(ed), play(ed), listen(ed) and log all log progress, and the verb isn't checked against the medium; finish(ed), done, complete; start, begin; add, backlog; hold, pause; delete, remove. Case doesn't matter, and the chip shows the word as typed. Logging progress on something in the backlog, on hold, dropped or to revisit also moves it to In Progress.
+- **Words:** read, watch(ed), play(ed), listen(ed) and log all log progress, and the verb isn't checked against the medium; finish(ed), done, complete; start, begin; add, backlog; hold, pause; delete, remove; note. Case doesn't matter, and the chip shows the word as typed. Logging progress on something in the backlog, on hold, dropped or to revisit also moves it to In Progress.
 - **The title** is matched in your library first: titles, alt titles, your abbreviations, initials (`tbate`), one typo. A better match always wins. Among equally good ones (one title as a web novel and as a manga), the work the command can run on comes first, then, for a position, the one counted in that unit and closest below it (`read tbate 250` means the manga at Ch. 249, not the novel at Vol. 9 of 12), then in-progress and recently touched works. The rows under the field are the titles it could mean, best first, with cover, kind and where each stands; ↑ ↓ pick another. Titles contain numbers, so until the title is a chip the longest run of words that names a real title wins and the rest are arguments (`watched 86 3`, `finish blade runner 2049 4.5`, `rate persona 5 5`); a space after an argument settles the title chip and moves the arguments into the amount segment. `add`, `start` and `finish` also list hits from the sources under your library's rows; hold, drop and log search the sources only when nothing in your library matches (same debounce and prefixes). ↩ adds the chosen hit with that status, rating, date or position.
 - **The amount segment** lists values to take with Tab, each with what it means: for logging the next unit ("250 · Ch. 250, the next one"), `+3` and the other forms; for finish `today`, `yesterday` and ratings; for rate the star values (and which one it has now). ↑ ↓ pick one, and the effect line shows it before it's taken.
-- **The effect line** sits right under the field once there's an action, and stays while the amount is typed: the cover, the title (with the kind when it's shared), and each change as before → after with the new value in the accent ("Ch. 249 → Ch. 250", "In Progress → Completed · ★★★★½ · finished Mar 2019", "Add to Backlog"), ending in ↩ when it can run. When it can't, the same line says why in plain words, with no ↩. For `delete` it's a warning in red that says what goes with the entry ("Remove Dune from your library: its rating, notes and history go too"). Its words come from the plan (`CommandPlan.effect`, the same words as the one-line `preview`), which is a rolled-back dry run of the same entry calls ↩ makes, and ↩ runs only while the line is still the same.
+- **The effect line** sits right under the field once there's an action, and stays while the amount is typed: the cover, the title (with the kind when it's shared), and each change as before → after with the new value in the accent ("Ch. 249 → Ch. 250", "In Progress → Completed · ★★★★½ · finished Mar 2019", "Add to Backlog"), ending in ↩ when it can run. When it can't, the same line says why in plain words, with no ↩. For `delete` it's a warning in red that says what goes with the entry, and what doesn't ("Remove Dune from your library: its rating, entry notes and history go too; its 2 notes in the Commonplace stay": the entry's own Notes and "what it changed" go with it, the notes in the Commonplace stay attached to the work). It's the one line that takes a second line rather than be cut. Its words come from the plan (`CommandPlan.effect`, the same words as the one-line `preview`), which is a rolled-back dry run of the same entry calls ↩ makes, and ↩ runs only while the line is still the same.
 - **Keys** (inside the bar, unlisted): a space after a whole action word, or Tab, settles the action (a space never completes a partial word, so a search like "star wars" stays a search); Tab (or ↩ on a picked row) settles the title; ↑ ↓ choose a row; ↩ runs whenever the effect line ends in ↩, and otherwise takes the picked row; Backspace in an empty segment puts the last chip back to edit (Backspace on the action word, then a space, searches for that text instead); Esc closes. Letters always type.
-- **Undo:** after a command the bar clears to its empty state and stays open, and the confirmation pill has Undo (⌘Z while the field is empty), for the last command only, while the pill is up. The floating bar's window has no pill, so the bar shows the confirmation itself, with ⌘Z. The entry goes back exactly as it was (every column, dates, times completed, tier rank and `updated_at` included) and the events the command wrote are deleted: an undone typo isn't history. An entry the command added is removed; the stored work stays. Undoing a `delete` puts the entry and every one of its events back byte for byte, row ids included, and relinks the import items that pointed at it. Something else changing the entry since (or adding the work again, after a delete) blocks the undo. Code: `src/shared/command.ts` (the grammar), `src/core/command.ts` (`planCommand`, `runCommand`, `undoCommand`).
+- **Undo:** after a command the bar clears to its empty state and stays open, and the confirmation pill has Undo (⌘Z while the field is empty), for the last command only, while the pill is up. The floating bar's window has no pill, so the bar shows the confirmation itself, with ⌘Z. The entry goes back exactly as it was (every column, dates, times completed, tier rank and `updated_at` included) and the events the command wrote are deleted: an undone typo isn't history. An entry the command added is removed; the stored work stays. Undoing a `delete` puts the entry and every one of its events back byte for byte, row ids included, and relinks the import items that pointed at it. Something else changing the entry since (or adding the work again, after a delete) blocks the undo. Undoing a note deletes it again (`deleteClip`, its picture too), unless it was edited since or is gone already; like every other command, there's no redo. Code: `src/shared/command.ts` (the grammar), `src/core/command.ts` (`planCommand`, `runCommand`, `undoCommand`), `palette/useRunner.ts` (↩ and Undo, shared by commands and notes).
+
+**Notes.** `note` is the one action with no title and no amount, for the [Commonplace](#commonplace): anything worth keeping goes in as one kind of thing, with nothing to choose. Code: `palette/useNote.ts`, `planNote` in `src/core/command.ts`.
+
+- **The words:** after the `note` chip, everything typed is the note, verbatim: spaces, punctuation, quotes, numbers ("note read tbate 250" keeps those words). The field grows to five lines and then scrolls; ⇧↩ (or ⌥↩) starts a new line and pasted line breaks stay. ↑ ↓ move through the lines.
+- **Works, on purpose:** `@` and a letter or digit (at the start, after a space or after punctuation, never inside a word, so an email address isn't one) lists your library's titles as the title segment does (abbreviations, initials, one typo only when nothing matches better), the attached ones left out. Tab or ↩ on a row makes it a chip (tiny cover and title) and takes the `@…` out of the words. Several can be attached. Words that stop naming anything close the list, and the `@` stays plain text; Esc puts the list away without closing the bar. Opened on a work's page in the main window, that work starts attached. Elsewhere, and always in the floating bar, nothing is.
+- **Chips:** works and a picture sit after the `note` chip in the order they were added; Backspace with the caret at the very start of the note takes the last one off (a hover × does too). With no chips and no words, Backspace puts `note` back as text, as for any action.
+- **A picture:** ⌘V of a picture (PNG, JPEG, WebP or GIF, at most 15 MB) attaches it as a small thumbnail chip; a note keeps one, so a second replaces it. Dropping a picture file on the bar does the same. Copied together with real words (a selection from a document), the words win; with only its own link (a browser's Copy Image), the picture does. Its bytes are read once, as a `data:` URL, and go to the core only with ↩, never with the per-keystroke plan. Inside another command a picture means nothing, and the line says so.
+- **Pasting into the empty bar** (`pasteIsNote`): a picture, or text with a line break, a link (`http://`, `https://`, `www.`), more than 80 characters (longer than any title; the longest in a real 237-work library is 67), or one quotation in quote marks, becomes a note at once, the content in place and the page's work attached, so copy, shortcut, paste, ↩ keeps it with no word typed. Pasted text that starts with `note` loses the word. Anything else (a title, `read tbate 250`) pastes as before. A picture pasted over a plain search makes a note of the search's words. Backspace at the start of a pasted single-line note hands it back as plain text.
+- **The effect line:** the first words in quotes (a note that is one quotation keeps its own marks), "· with a picture", then "· on Berserk at Ch. 372" for each work, the position in the accent, where the work's entry is now (it's stamped on save), the kind named when two attached works share a title. "A picture" when it has no words. With nothing to keep it says "Type or paste anything worth keeping. @ attaches a work." While `@` lists titles, the line is the picked row's, "Berserk · attach to the note", and ↩ attaches. The line is a rolled-back `createClip` with the same words and works (a picture is planned as a flag), so a stamp that moved since stops ↩ as for any command.
+- **↩** keeps it through `createClip`, the Commonplace's own call. The bar clears, the main window's pill and the floating bar's own line say "Saved to Commonplace" with Undo (⌘Z), and every view of notes refreshes (in the main window too, from the floating bar).
 
 **From any app.** The palette can also open as a small floating bar over whatever app you're in, with a system-wide shortcut (⌃⌥K unless you change it). It's **off by default**, because it means Compendium listens for that shortcut in every app; turn it on in Settings → Command Bar. The bar is its own frameless, transparent, always-on-top window showing only the palette (the `#/bar` page of the same UI), made the first time you use it and then shown and hidden, on the screen with the pointer, a fifth of the way down. The shortcut again, Esc, or clicking elsewhere hides it. Opening something ("show me") brings the main window forward on that page; a command that records something leaves the main window where it is and refreshes its views. Done with Esc or the shortcut, focus goes back to the app you were in. macOS only passes keys pressed in other apps to Compendium once it's allowed under Privacy & Security → Accessibility; until then the shortcut works only while Compendium is in front. The logic is in `src/bun/globalBar.ts`, the Electrobun side in `src/bun/globalBarNative.ts`.
 
@@ -991,8 +1030,9 @@ The bar has two jobs, kept apart: **plain text searches**, and **everything that
   - rating with its label next to the stars
   - ♥ and provisional
   - the "why" field at 5 stars
-  - note and owned
+  - the entry's note, labelled "Your take" (one line about the whole thing; `entries.note`), and owned
   - started and finished dates, each a year, a month or a day, typed however comes naturally (see "Partial dates" under [Data model](#data-model))
+- **Notes** (`src/ui/routes/work/Notes.tsx`), right under the entry panel, for any stored work: the [Commonplace](#commonplace) notes attached to it, in reading order (`clipsForWork`: not yet placed first, then by season and place, then date), each with its stamp in the margin ("Ch. 249"), its words and picture, the other works it's attached to and its date. On top, a one-line field that's always open, "Add a note at Ch. 249…" (where your entry is now, which is the stamp it will get): ↩ keeps it attached to this work (⇧↩ for a new line), a pasted or dropped picture comes along, and @ attaches more works. Click a note to change it in place, as on the wall; × or Delete deletes it with Undo in the notice. "Open in Commonplace" shows the wall kept to this work. "Your take" stays the entry's single line; Notes are as many as you like, along the way.
 - **Rereads:** a "Start reread" button once the entry is completed (the word follows the kind: Reread, Rewatch, Replay…); a badge while a reread is in progress.
 - **Related** (`src/core/relations.ts`, one `getWorkRelations` call), under the media sections and above the history. Each section shows nothing when it has nothing:
   - **Series:** each series the work is in, as a strip of 96 px covers in reading order, the work itself dimmed in its place. Each cover shows your stars once it's finished and rated, else its status, or "Not in Library". A series of one shows nothing.
@@ -1360,69 +1400,51 @@ Each data folder has its own `compendium.db`, covers, exports, snapshots and, un
 
 ## Stats
 
-Stats is a year in covers with a written summary (design proposal 6, adopted in revision 7), not a page of charts. It's one call, `getStats`, in `src/core/stats.ts`: plain SQL over entries, works and events, turned into sentences there, and unit-tested against a seeded database.
+Stats is a written portrait of your library, with the covers as the evidence: short plain sentences, each followed by a row of the covers it's about. It isn't a page of charts. It reads well with no dates at all, so a list imported without finish dates gets a full page; a second part, by year, appears once things have dated finishes. It's one call, `getStats`, in `src/core/stats.ts` (the call, the year part) and `src/core/statsPortrait.ts` (the portrait), with the wording rules in `src/core/statsWords.ts`. All of it is unit-tested against seeded databases (`tests/stats.test.ts`). Revision 7 adopted Stats as a year in covers (design proposal 6); the portrait replaces its one-line all-time summary and its notes.
 
-**The page, top to bottom:**
+**Part 1, the portrait (all time, no dates needed),** in page order. Each section is a small eyebrow, one sentence set large (the statement), one to three plain sentences under it (the detail), then covers. A section with too little to go on is left out, never shown as an empty heading.
 
-- **Year tabs** (every year with a dated finish, and always the current one) and the year in big serif type.
-- **A lede** about that year: "You finished 5 things in 2026: 3 books and 2 games.", then who got five stars, how many you loved, and how many things started that year you haven't finished.
-- **Months**, newest first: the covers finished each month, empty months shown as a dash, up to now for the current year.
+| Section | What it says (the real library, as an example) | Covers | Shown when |
+|---|---|---|---|
+| The library | "237 things, mostly movies, games and manga." Then every kind counted, and where things stand: finished, in progress, on hold, dropped, waiting | Your favourite covers, blurred behind the sentences | Anything in the library |
+| Highest rated | "You've given five stars to 16 things, more than half of them games." Kinds compared by average: highest and lowest | A row per kind: everything at its top rating, filled to eight with four stars and up (not-loved first: the loved have their own row) | One rating; a kind's row needs 3 ratings; the comparison needs 2 kinds with 5 ratings each |
+| Loved | "You've loved 14 things, all of them movies." How many also have five stars, where most of the rest sit, and the lowest rated of them | Every loved entry | One ♥ |
+| How you rate | "You rate generously: most of your ratings land between 3½ and 4½ stars." The count and average, the most common rating with your own tier label for it, the lowest | One row of nine thin bars, ★ to ★★★★★, the common run in the accent | 5 ratings; "generously" (average 3.75 or more) or "harshly" (2.5 or less) and the bars need 10. "Most" is the narrowest run of one to three neighbouring ratings holding 60% |
+| Who you return to | "You come back to Capcom Development Division 1 most often: eight games." Who comes next, and "Nothing by FromSoftware or Denis Villeneuve is rated under 4½ stars." | A block per creator: their works, average, how many more wait in the backlog | Creators with 3 works you've spent time on (2 when fewer than two have 3); "Nothing by … under" needs 3 ratings, all 4½ or more |
+| Genres | "Adventure is what you have most of; Role-playing (RPG) is what you rate highest." Counts, the top genre's average, the lowest | The highest-rated genre's best; examples of the commonest | 10 works with genres; "rate highest" needs max(5, 5% of all ratings) in a genre and two such genres; "lowest" needs three and 0.25 stars under your average |
+| When it's from | "More of it is from the 2010s than any other decade." Decade counts, the oldest, and a decade that rates higher | The oldest few, with their years | 10 works with a release year across 2 decades; a decade's average needs 5 ratings and 0.2 stars over yours |
+| Where it's from | "Most of it comes from the United States and Japan." Counts by country, and how many have none | The works from the other countries, grouped under each country's name | Countries known for 10 works and at least half the library, 2 countries |
+| The backlog | "90 things are waiting in the backlog, nearly half of them movies." Kinds, the ones by creators you already rate highly (four stars on average over 2 ratings), and what's waited longest when that's a month or more | Those by creators you rate highly first, then by date added | One backlog entry |
+| Finishing | "You've dropped 2 things and finished 129." Or what you've finished more than once, or "finished 129 things and dropped none" | Finished more than once (×3), and dropped | A reread or a drop, or 20 finished |
+
+Rules the portrait keeps:
+
+- **Creators** are matched by name, case and spacing aside, once per work (credited as author and artist is one). Publishers never count, whatever the case of the role. A creator counts the works you've spent time on, not the backlog. Two people credited on exactly the same works read as one: "Anthony Russo and Joe Russo".
+- **Genres** group case-insensitively and show in their most common spelling. Tags aren't used: they mix themes with source bookkeeping ("series:…", "form:novel").
+- **Countries** come from ISO codes ("US" → "the United States"; old codes like "SU" keep their old name, "the Soviet Union").
+- **Repeats:** a row that only needs examples (the commonest genre) prefers covers not already shown higher up the page.
+
+**Part 2, by year,** for the years with a dated finish:
+
+- **Undated:** when completed entries have no finish date, one quiet line over the years says so and links to [Roughly when?](#roughly-when): "128 finished things have no date, so the year below is incomplete. Roughly when?" With nothing dated at all there's no year, only "None of the 129 finished things has a date yet, so there's nothing to show by year." The count uses the same rule as that page, so the two always agree.
+- **The year** in big serif type, with the other years beside it to switch to. The newest year with a dated finish comes first; the current year isn't added when nothing in it has a date.
+- **A lede** about that year: "You finished five things in 2026: three books and two games.", then who got five stars, how many you loved, and how many things started that year you haven't finished.
+- **Months**, newest first: the covers finished each month, up to now for the current year. A run of empty months folds into one quiet row ("February–November").
 - **"Sometime in <year>"**, a last row after the months, for finishes dated only by the year (see "Partial dates" under [Data model](#data-model)). A finish dated to a month goes in that month, before the month's dated days.
-- **Undated:** "12 finished entries have no finish date, so they aren't in any month. Roughly when?", linking to [Roughly when?](#roughly-when). The count uses the same rule as that page, so the two always agree.
-- **All time:** one plain line ("91 entries; 25 finished, 48 waiting in the backlog. …", with how many are rated, their average, and how many loved).
-- **Notes:** short all-time observations, each shown only when it has something to say.
 
-A "finish" is an entry with a `finished_on` that was completed at least once (completed now, or completed before a reread or a later drop). The year comes from the first four characters of `finished_on`, whatever its precision. A page-level "include provisional" toggle decides whether provisional ratings count in anything rating-based; it's off by default, and the year and the toggle are remembered while the app is open. Groups include the trailing "Other", so custom kinds you haven't placed still count, and nouns ("3 podcasts") come from the kind registry.
+A "finish" is an entry with a `finished_on` that was completed at least once (completed now, or completed before a reread or a later drop). The year comes from the first four characters of `finished_on`, whatever its precision. Groups include the trailing "Other", so custom kinds you haven't placed still count, and nouns ("3 podcasts") come from the kind registry.
 
-| Note | What it says | Rule |
-|---|---|---|
-| Genres | Per medium group, the genre you rate highest, with its average and n | At least 3 rated entries per genre |
-| ★ vs ♥ | "Loved more than rated" (♥ and ★★★½ or lower) and "Rated, not loved" (★★★★½ or higher, no ♥), with a few titles each | Rated entries only |
-| Creators | The most rated creator, when one clearly leads (a tie says nothing), and the highest rated one with their average. Publishers don't count | At least 2 rated entries |
-| Drop rate | Dropped against finished overall, and the most dropped kind | At least 5 finished-or-dropped entries (per kind, too) |
-| Backlog | How big the backlog is, by kind, and the longest-waiting titles (by date added) | All backlog entries |
+**Provisional ratings** count in nothing rating-based unless you ask. The page offers the choice only when the library has any: a quiet line at the end of the portrait, "2 provisional ratings on unfinished things aren't counted here. Count Them". The choice and the year are remembered while the app is open.
 
-**[Not built yet]** from the earlier panel plan: totals per medium group × status, a rating spread histogram, progress steps per week, and backlog added vs finished per month. They'd need to earn their place in the same plain-language-plus-covers style.
+**Words.** Zero to nine are words, 10 and up numerals, and numbers that share a sentence share a style ("16 things: 6 movies…", never "16 things: six movies…"). One to three things are named rather than counted. Whole stars alone are words ("five stars"), halves and ranges numerals ("4½ stars", "between 3½ and 4½ stars"), averages one decimal. Shares are words ("all", "most", "more than half", "nearly half", "about a third"), and below a third nothing is said. No exclamation marks and no flattery.
 
-**Undated entries.** Imported entries with no finish date count in the all-time line and the notes, but not in any year or month until they get a date. Letterboxd diary dates are real, so they do count.
+**[Not built yet]** from the earlier panel plan: progress steps per week, and backlog added against finished per month.
+
+**Undated entries.** Imported entries with no finish date count everywhere in the portrait, but in no year or month until they get a date. Letterboxd diary dates are real, so they do count.
 
 **Dates in stats.** `finished_on` is already a local calendar date, so months and years are read straight from it. Event timestamps (UTC) are shown in local time.
 
-**SQL limits.** The app and the tests use the same SQLite (macOS's, 3.51 on macOS 26), so SQL that passes the tests runs in the app. Keep to features in 3.45, the minimum the startup check allows.
-
-The two queries below are the original sketches. The real ones in `src/core/stats.ts` follow the same shape but differ in detail: genres are grouped case-insensitively and the drop-rate threshold applies to the total as well as per kind.
-
-Example query, average stars by genre:
-
-```sql
-WITH kind_group AS (
-  SELECT g.value ->> '$.id' AS group_id, k.value AS kind
-  FROM json_each($groups) AS g, json_each(g.value -> '$.kinds') AS k
-)
-SELECT kg.group_id, gn.value AS genre, COUNT(*) AS n, AVG(e.rating) / 2.0 AS avg_stars
-FROM entries e
-JOIN works w       ON w.id = e.work_id
-JOIN kind_group kg ON kg.kind = w.kind,
-     json_each(w.genres) AS gn
-WHERE e.rating IS NOT NULL
-  AND ($include_provisional = 1 OR e.rating_provisional = 0)
-GROUP BY kg.group_id, gn.value
-HAVING COUNT(*) >= 3
-ORDER BY avg_stars DESC;
-```
-
-Example query, drop rate per kind:
-
-```sql
-SELECT w.kind,
-       SUM(e.status = 'dropped') AS dropped,
-       SUM(e.status = 'completed') AS completed,
-       ROUND(1.0 * SUM(e.status = 'dropped')
-             / NULLIF(SUM(e.status IN ('dropped','completed')), 0), 2) AS drop_rate
-FROM entries e JOIN works w ON w.id = e.work_id
-GROUP BY w.kind
-HAVING SUM(e.status IN ('dropped','completed')) >= 5;
-```
+**SQL limits.** The app and the tests use the same SQLite (macOS's, 3.51 on macOS 26), so SQL that passes the tests runs in the app. Keep to features in 3.45, the minimum the startup check allows. The portrait reads every entry with its work once (one query) and does the counting in TypeScript, which keeps each rule in one readable place; the year part is plain SQL by year.
 
 ## Security, secrets, attribution and open-sourcing
 
@@ -1582,8 +1604,9 @@ compendium/
 │  │  ├─ works.ts entries.ts       # works and overrides; entries, events, automatic dates, tier ranks
 │  │  ├─ library.ts                # library cards, medium groups with "Other", tiers, moveInTier
 │  │  ├─ home.ts                   # Home shelves, Lately and the paged Diary
-│  │  ├─ stats.ts                  # the year in covers and the notes
+│  │  ├─ stats.ts                  # Stats: getStats and the year part (statsPortrait.ts, statsWords.ts: the portrait, its words)
 │  │  ├─ relations.ts              # series, links, link suggestions, "more from"
+│  │  ├─ graph.ts graphLayout.ts   # the Map: ties and reasons, hubs, clusters and names, worth a look; Louvain and the layout
 │  │  ├─ roughlyWhen.ts            # undated finished entries and rough dates
 │  │  ├─ kinds.ts customKinds.ts   # zod vocabulary; custom kinds stored, saved, adopted
 │  │  ├─ settings.ts               # settings schemas and the Settings editors' checks
@@ -1670,6 +1693,9 @@ confirmLinkSuggestion(key) · dismissLinkSuggestion(key) · unlinkWorks({ workId
 listSeries() · addToSeries({ workId, series: { id } | { name }, position }) · removeFromSeries({ workId, seriesId })
 addWorkToLibrary({ workId, status })                    // a stored work you opened, such as a linked one
 
+// The Map (src/core/graph.ts); GraphView in src/shared/rpc.ts
+getGraph(): { nodes; edges; clusters; insights; notes; tray; counts; ms }   // laid out, deterministic
+
 // Import and review
 pickImportFile({ origin }) · startImport({ origin, text? | path? }) · getImportSession({ sessionId }) · listImportSessions()
 resolveImportItem({ itemId, choice }) · commitImport({ sessionId })
@@ -1689,10 +1715,12 @@ listClips({ before?, limit?, workId?, query? }): { items; next }   // the wall, 
 clipsForWork({ workId }) · clipOfTheDay({ localDate? })
 createClip({ body, image?, workIds }) · updateClip({ id, body?, workIds?, image?, removeImage? })   // image: { data }, base64 or a data: URL
 deleteClip({ id }): { undo } · undoDeleteClip({ token })    // the last delete only
+openClipLink({ id, url })                                  // only a link that's in that note's words (src/shared/links.ts)
 
 // Commands in the ⌘K palette (src/core/command.ts)
-planCommand({ text, kinds, pick?, titleEnd? }): { candidates; search; target; preview; effect; titleEnd; next; problem; ghost }   // a dry run: writes nothing
-runCommand({ text, kinds, pick?, titleEnd?, expect }): { message; undo; open }   // plans again; runs only if the preview is still `expect`
+planCommand({ text, kinds, pick?, titleEnd?, note? }): { candidates; search; target; preview; effect; titleEnd; next; problem; ghost }   // a dry run: writes nothing
+runCommand({ text, kinds, pick?, titleEnd?, note?, expect, image? }): { message; undo; open }   // plans again; runs only if the preview is still `expect`
+// note: { body, workIds, picture, mention? }; a note's picture (image: { data }) comes only with runCommand
 undoCommand({ token })                                  // the last command only
 ```
 
