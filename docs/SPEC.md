@@ -1,12 +1,14 @@
 # Compendium — Spec
 
-Revision 6 · Nov 6, 2026 · trisslazaj · v1 first state built
+Revision 7 · Nov 10, 2026 · trisslazaj · v1 plus kinds as data, presets, fuzzy dates and Export Everything
 
-Revision 2 folds in a research pass over the Nov 5 draft. Tauri plugin source was read, keyless APIs were called live, image encoding was tested in a real WebKit view on the target Mac, and the whole spec was reviewed for gaps. **Items marked [Open] are undecided.** See [Open decisions](#open-decisions). [Changes from the Nov 5 draft](#changes-from-the-nov-5-draft) lists what moved and why. Revision 3 records the decisions made after that review: the app identifier, one group for light and web novels, one entry per work, a lossless COMPENDIUM export, and the native-layer language constraint. Revision 4 replaces Tauri with Electrobun, so the whole app is TypeScript, after a hands-on test; see [Platform layer](#platform-layer). Revision 5 keeps the toolchain inside the repo folder, makes the repo private until v1, and adds moving to a new Mac (see [Moving to a new Mac](#moving-to-a-new-mac)). Revision 6 settles the visual direction (decision 7): clean and Mac-native, with a clickable reference in `docs/design/`, and the doorway app icon in `assets/icon/`.
+Revision 2 folds in a research pass over the Nov 5 draft. Tauri plugin source was read, keyless APIs were called live, image encoding was tested in a real WebKit view on the target Mac, and the whole spec was reviewed for gaps. **Items marked [Open] are undecided.** See [Open decisions](#open-decisions). [Changes from the Nov 5 draft](#changes-from-the-nov-5-draft) lists what moved and why. Revision 3 records the decisions made after that review: the app identifier, one group for light and web novels, one entry per work, a lossless COMPENDIUM export, and the native-layer language constraint. Revision 4 replaces Tauri with Electrobun, so the whole app is TypeScript, after a hands-on test; see [Platform layer](#platform-layer). Revision 5 keeps the toolchain inside the repo folder, makes the repo private until v1, and adds moving to a new Mac (see [Moving to a new Mac](#moving-to-a-new-mac)). Revision 6 settles the visual direction (decision 7): clean and Mac-native, with a clickable reference in `docs/design/`, and the doorway app icon in `assets/icon/`. Revision 7 brings the spec in line with the code after four more commits. The app is now meant to work for anyone who clones it (see [Goals](#goals) and [Non-goals](#non-goals)): kinds are data and you can add your own, a new library picks a preset, and tier labels, medium groups, abbreviations and palette prefixes are edited in Settings. It also adds the work page's related sections, a Diary page, drag to rank inside a tier, dates that can be just a year or a month with a "Roughly when?" pass, Export Everything with restore from a ZIP or JSON, a packaging script, and [Dev and stable builds](#dev-and-stable-builds). Promises the code doesn't keep yet are marked **[Not built yet]** instead of being removed. The Home view and Stats as a year in covers, proposed in `docs/design/`, are built, so this revision describes them as adopted.
 
 ## Overview
 
 Compendium is a native desktop app on your Mac that folds your Apple Notes COMPENDIUM, Letterboxd and Backloggd into one library. It covers manga, manhwa, manhua, light novels, web novels, anime, shows, movies, books, comics, games and albums. Every title is searchable with covers and metadata, whether or not it's in your library, and ratings use the ★/♥ scheme you already have.
+
+It started as one person's app, and much of this spec still talks to that person ("your note", "your tiers"). Since revision 7 it is also meant to work for anyone who clones the repo: the author's own labels and abbreviations are one preset, offered next to a plain one when a new library starts (see [Presets](#presets)).
 
 **The name.** Compendium, after the Apple Notes list it grows out of. The repo, binary and app are all `compendium`. In this spec, COMPENDIUM in capitals still means the old text format used for import and export.
 
@@ -18,7 +20,10 @@ Compendium is a native desktop app on your Mac that folds your Apple Notes COMPE
 - Progress is tracked in each medium's own unit: chapter, episode, volume, season.
 - You can browse titles you haven't touched and send them to the backlog.
 - Stats the text note can't give you.
+- Dates can be as rough as you remember them: a year, a month or a day.
 - Data lives on your machine. The repo can go public with zero secrets in it.
+- Anyone who clones the repo can make it theirs without touching code: pick a preset on first run, add their own media kinds, and edit tier labels, medium groups, abbreviations and palette prefixes in Settings.
+- Your whole library, covers included, moves to another Mac (or between the dev and release builds) as one file.
 
 ## Non-goals
 
@@ -26,7 +31,7 @@ Compendium is a native desktop app on your Mac that folds your Apple Notes COMPE
 - No automatic new-chapter detection, since that means scraping.
 - No scraping of any site, including your own profiles.
 - No mobile app and no AI features.
-- No support for other people beyond "bring your own API keys".
+- Not a service. Each copy is one person's library on one Mac, built from the repo. Nobody hands out API keys: each person gets their own free keys (movies need TMDB and games need IGDB, because no keyless source covers them). Builds shared with `./hutch run package` are unsigned and not notarised, and the app never checks for updates.
 
 ## Stack and app shape
 
@@ -47,7 +52,7 @@ The UI talks only to `src/core`, through those typed calls. Electron is out beca
 | UI | React 19 + TypeScript + Vite | Runs in the window. Vite builds it into the app's views. |
 | Styling | Tailwind v4 | Design tokens live in one CSS file (`src/ui/theme.css`, `@theme` block). Tailwind v4 has no config file. |
 | Server state | TanStack Query v5 | Wraps every RPC call: caching, loading states, retries |
-| Routing | TanStack Router | Typed routes for Library, Tiers, Browse, Stats, Import, Settings, Work |
+| Routing | TanStack Router | Typed routes for Home, Library, Tiers, Browse, Stats, Review, Import, Settings, Diary, Roughly when?, Work and the catalogue page |
 | Lists | @tanstack/react-virtual | Library grid and list are virtualized; the library can reach thousands of entries |
 | Database | SQLite via `bun:sqlite` | macOS's built-in SQLite (3.51 on macOS 26), with FTS5, JSON and math functions. Synchronous, one connection, real transactions. |
 | Migrations | Numbered .sql files run by a TypeScript runner on startup | Files in `src/core/db/migrations/`. A `schema_version` table tracks what has run, and each file runs in one transaction. |
@@ -66,12 +71,15 @@ The UI talks only to `src/core`, through those typed calls. Electron is out beca
 - `compendium.db`
 - `covers/full/` and `covers/thumb/`
 - `cache/img/`: search and browse covers (LRU, 500 MB cap)
-- `exports/`
+- `exports/`: `COMPENDIUM.md` and `entries.csv`
+- `backups/`: JSON backups, until you choose a backup folder in Settings
 - `snapshots/`: automatic DB copies taken before migrations
+- `compendium.db.bak-<timestamp>`: a copy of the database kept by each restore (never pruned)
+- `tmp/`: scratch space, for example a restore unpacking a ZIP
 
 The window reads these files through Electrobun's `appdata://` scheme (for example `appdata://covers/thumb/{id}.jpg`), which serves only this folder; `file://` URLs are blocked. Nothing is written inside the repo folder.
 
-**Dev builds never touch your real library.** Dev builds run on the `dev` channel, which gets its own folder (`…/dev/`) with its own database, covers and exports (confirmed at M0: `…/io.github.trisslazaj.compendium/dev/`).
+**Dev builds never touch your real library.** Dev builds run on the `dev` channel, which gets its own folder (`…/dev/`) with its own database, covers and exports (confirmed at M0: `…/io.github.trisslazaj.compendium/dev/`), and their own Keychain entries. See [Dev and stable builds](#dev-and-stable-builds).
 
 **SQLite check.** The app checks at startup for SQLite 3.45 or newer with FTS5; the trigram tokenizer's accent folding needs 3.45. macOS 26 ships 3.51.
 
@@ -91,26 +99,28 @@ The only traffic that leaves your Mac is source lookups over HTTP, each through 
 
 ## Design brief
 
-This section is for anyone proposing UI or visual design. Everything outside it is behaviour, and the design must support that behaviour. How it looks is set by the reference in [docs/design/README.md](design/README.md), which also lists the changes the mock proposes to this spec (a Home view, Quick Look, Stats as a year in covers, and a few smaller ones). They are not adopted until this spec says so.
+This section is for anyone proposing UI or visual design. Everything outside it is behaviour, and the design must support that behaviour. How it looks is set by the reference in [docs/design/README.md](design/README.md), which also lists the changes the mock proposes to this spec (a Home view, Quick Look, Stats as a year in covers, and a few smaller ones). They are not adopted until this spec says so. Revision 7 adopts the Home view and Stats as a year in covers, because both are built; see [Home](#home) and [Stats](#stats).
 
 **Character.** A personal library that reads as a wall of covers. It is keyboard-first: every action has a key, and the mouse is optional. It's for one person, so there is no onboarding funnel, no social chrome and no engagement patterns. Browse is a search tool, not a feed: it has no infinite scroll.
 
 **Screens.**
 
-- **Shell:** a left sidebar with six views (Library, Tiers, Browse, Stats, Import, Settings). The Cmd+K palette and a quiet status line for rate limiting and offline state work from every view.
-- **Library:** status tabs with counts, medium chips, and a kind dropdown. The grid has 150 px cards at 2:3 (albums 1:1), and there is a list/table toggle.
-- **Tiers:** one section per half-star tier with its label. Inside each, one row per medium group. A final Unrated section.
+- **Shell:** a left sidebar with eight views (Home, Library, Tiers, Browse, Stats, Review, Import, Settings). The Cmd+K palette and a quiet status line for rate limiting and offline state work from every view.
+- **Home:** the Continue shelf, the Lately diary with a link to the full Diary, and the Recently Finished and Up Next shelves. An empty library gets a welcome instead (see [Home](#home)).
+- **Library:** status tabs with counts, medium chips, and a kind dropdown. The grid has 150 px cards at 2:3 (albums 1:1, and any custom kind with a square cover), and there is a list/table toggle.
+- **Tiers:** one section per half-star tier with its label. Inside each, one row per medium group, in your own order (drag to rank). A final Unrated section.
+- **Diary and Roughly when?:** two pages with no sidebar item. The Diary is the whole history, day by day. Roughly when? gives undated finished entries a year or a month.
 - **Cmd+K palette:** two result groups, "In your library" and "Add". It shows the current scope, has a results mode for single-letter actions, and always ends with an "Add manually" row.
 - **Work detail:** a large cover and metadata. The entry panel holds status, progress stepper, rating with label, ♥, provisional, the "why" field, note, owned and dates. A "Start reread" action for completed entries. Below come the related strip and a history timeline. The page exists both for works in your library and for search hits that aren't.
 - **Browse:** medium group, sort, filters, 30 results, and a "More" button.
 - **Stats:** one scrolling page of eight panels.
 - **Import:** pick a source, then a review queue showing one item at a time: the raw line, its editable parsed fields, five candidate covers, and a progress bar. Ends with a commit summary.
-- **Settings:** API keys, each with a Test button and an on/off state per source. Data and backup folders, tier labels, medium groups, aliases and theme.
-- **About:** attribution for every source.
+- **Settings:** API keys, each with a Test button and an on/off state per source. Editors for tier labels, media kinds, medium groups, palette prefixes and import abbreviations, a "start again from a preset" row, the data and backup folders, Export Everything, and theme.
+- **About:** attribution for every source. **[Not built yet]**: Settings ends with a "This Build" group (version, channel, SQLite, schema, database path), and the work page credits its source, but there is no About screen.
 
 **States to design.**
 
-- First launch, with an empty library and zero API keys (some sources live, some locked).
+- First launch, with an empty library and zero API keys (some sources live, some locked): the welcome with Search or Add, Import, Restore from a File… and the preset choice.
 - Loading.
 - An "offline" badge on search and browse.
 - The rate-limit status line ("MusicBrainz is rate-limiting, 4 lookups queued"). It is never a modal.
@@ -138,7 +148,7 @@ The schema splits the catalog (`works`, titles that exist in the world) from you
 
 Connection settings are set when the connection opens, never in a migration: foreign keys ON, WAL journal, 5 s busy timeout. The migration runner creates `schema_version` itself.
 
-Migration `001_init.sql`:
+Migration `001_init.sql`, as it shipped. Later migrations change it: 004 removes the CHECK on `works.kind`, and 005 adds `entries.tier_rank` (both below).
 
 ```sql
 -- One row per title, cached from a source or entered by hand.
@@ -328,7 +338,22 @@ CREATE TRIGGER works_fts_au AFTER UPDATE OF title, alt_titles, creators ON works
 END;
 ```
 
-Migration `002_defaults.sql` seeds these settings with `INSERT OR IGNORE`: `tiers`, `medium_groups`, `aliases`, `palette_prefixes` and `theme`.
+Migration `002_defaults.sql` seeds these settings with `INSERT OR IGNORE`: `tiers`, `medium_groups`, `aliases`, `palette_prefixes` and `theme`. The values are the author's own, the same as the "The original" preset (see [Presets](#presets)).
+
+**Settings keys.** Every value is JSON, validated with zod on read and on write (`src/core/settings.ts`):
+
+| Key | Holds |
+|---|---|
+| `tiers` | Nine labels, one per rating from 2 to 10 |
+| `medium_groups` | `[{id, name, kinds[]}]`, in order. A kind sits in one group at most |
+| `aliases` | Import abbreviations, `{"JJK": "Jujutsu Kaisen"}` |
+| `palette_prefixes` | `{"mg": "manga"}`, 1 to 3 letters each |
+| `theme` | `"dark"` or `"light"` |
+| `backup_dir` | The chosen backup folder, or null (then `backups/` in the data folder) |
+| `custom_kinds` | Kinds you added (see [Kinds are data](#kinds-are-data)). Defaults to none |
+| `preset` | The preset applied last, or null until you pick one |
+
+`medium_groups` and `palette_prefixes` may only name kinds that exist, built-in or custom.
 
 Migration `003_work_details.sql` (M1) adds what the detail page shows beyond the core fields:
 
@@ -348,6 +373,19 @@ ALTER TABLE works ADD COLUMN details TEXT NOT NULL DEFAULT '{}'; -- JSON, kind-s
 - `magazine`: manga serialisation
 
 "Who made it" stays in `creators` with a role.
+
+Migration `004_open_kinds.sql` rebuilds `works` without the CHECK on `kind`, so a kind can be any id the app knows (see [Kinds are data](#kinds-are-data)). SQLite can't drop a CHECK in place, so it is the table rebuild sqlite.org describes: create `works_new`, copy every row with its rowid, drop `works`, rename, and re-create the index and the full-text triggers exactly as 001 made them. Columns, defaults and the other CHECKs are unchanged.
+
+- **Foreign keys off.** With them on, `DROP TABLE works` would cascade-delete every entry, event and link. A migration can be marked `foreignKeysOff` in the runner (`src/core/db/migrate.ts`), which switches foreign keys off outside a transaction, reads the setting back (and runs nothing if it didn't take), then runs the migration in one transaction.
+- **Reference check.** The runner counts `PRAGMA foreign_key_check` rows before and after. If the migration would add any, it rolls back. Foreign keys are switched back on afterwards.
+
+Migration `005_tier_rank.sql` adds your order inside a tier:
+
+```sql
+ALTER TABLE entries ADD COLUMN tier_rank REAL;  -- lowest first within one rating and one medium group; NULL = unranked
+```
+
+See "Order inside a tier" under [Rating system](#rating-system).
 
 **Status meanings.** These map one-to-one to your COMPENDIUM sections.
 
@@ -380,16 +418,46 @@ ALTER TABLE works ADD COLUMN details TEXT NOT NULL DEFAULT '{}'; -- JSON, kind-s
 - **Deleting:**
   - Deleting an entry deletes its history; the confirm dialog says so.
   - Deleting a work's entry leaves the work to garbage collection.
-- **Garbage collection** runs on startup. It deletes a work only when no entry, series membership or confirmed link points at it, and `COALESCE(fetched_at, created_at)` is more than 30 days old.
+- **Garbage collection** runs on startup. It deletes a work only when no entry, series membership or confirmed link points at it, and `COALESCE(fetched_at, created_at)` is more than 30 days old. **[Not built yet]**: nothing deletes unused works today, so they stay in the database.
 - **IDs and formats:**
   - IDs are ULIDs.
   - Timestamps are ISO 8601 UTC in exactly one format, `2026-11-06T12:00:00.000Z`, produced by one helper; never SQLite's `datetime('now')`.
-  - Date columns (`started_on`, `finished_on`) are local calendar dates.
   - Every JSON column is validated with zod on read.
+- **Partial dates.** `started_on` and `finished_on` are local calendar dates in one of three shapes: `2019` (a year), `2019-03` (a month) or `2019-03-04` (a day). All the reading, checking, ordering and formatting goes through `src/shared/dates.ts`, used by both the main process and the window:
+  - A date must exist (no 30 Feb) and must not be in the future. A year or month only counts as the future before it begins, so on 10 Nov 2026 `2026-11` is fine and `2026-12` isn't.
+  - Plain string order is date order, with a year before its months and a month before its days (`2019` < `2019-01` < `2019-01-01`), so SQL's `ORDER BY finished_on` agrees with the code.
+  - Shown as "2019", "Mar 2019" or "4 Mar 2019".
+  - Date fields accept what people type: `2019`, `19`, `3/2019`, `Mar 2019`, `2019-03-04`, `4 Mar 2019`, `Mar 4, 2019`. An ambiguous `4/3/2019` asks for the month as a word.
+  - Automatic dates are always a full day. Partial dates come from you, a "Roughly when?" pick, a backup or a COMPENDIUM file.
+
+### Kinds are data
+
+The 12 built-in kinds (movie, show, anime, manga, manhwa, manhua, light_novel, web_novel, book, comic, game, album) stay as they are. You can add your own, such as podcasts or board games. They live in the `custom_kinds` setting:
+
+```ts
+interface CustomKind {
+  id: string;          // a-z, 0-9 and _, starting with a letter, at most 40 characters, never a built-in id. Stored in works.kind, so it never changes
+  name: string;        // "Board Game"
+  plural: string;      // "Board Games"
+  unit: Unit;          // what a new work of this kind counts progress in
+  verb: string;        // the diary verb: "Played", "Listened to"
+  finishVerb?: string; // what finishing one is called in the diary; "Finished" when left out
+  coverShape: 'portrait' | 'square';
+}
+```
+
+- **One registry.** `src/shared/kinds.ts` is the one place that knows what a kind is called (singular, plural, a lowercase noun for sentences), its diary verbs, what a second pass is called (Reread, Rewatch, Replay, Relisten, else "Start Again"), its default unit, its cover shape and the role a hand-made work's first creator starts with. The built-ins are written the same way a custom kind is. The main process builds the registry from the built-ins plus `custom_kinds`, and the window gets the same list through `getLibraryMeta`. An id the registry doesn't know (a kind that was removed, a kind from an old backup) never throws: it gets plain info made from the id, so `board_game` reads as "Board Game".
+- **Checked by the app, not the database.** Since migration 004 there is no CHECK on `works.kind`. Every write of a kind is checked against the registry first. Names and ids must be unique, including against the built-ins.
+- **Removing.** A custom kind that works in your library still use can't be removed; move them to another kind first. Renaming, or changing its verb, unit or cover shape, is always fine, because works store only the id. A removed kind also leaves `medium_groups` and `palette_prefixes`.
+- **Manual only.** No source searches a custom kind. Its works are added by hand, or a sourced work is moved there with the kind picker on the work page (saved as a hand edit).
+- **The "Other" group.** A kind that no medium group lists (a new custom kind, until you place it) shows in a trailing "Other" group, made on the fly, in the Library, Tiers, Stats and the COMPENDIUM export. It appears only when something is in it, so nothing ever disappears. Because of that, no group of yours may be called "Other".
+- **Travelling.** Custom kinds are settings, so JSON backups and Export Everything carry them. The COMPENDIUM export lists the custom kinds it uses on one `<!-- c-kinds:[…] -->` line, and each line of a custom kind carries its id in the hidden comment; importing that file into another library adds the kinds it doesn't have yet (see [Format additions](#compendium-parser)). A restored backup whose works use a kind its settings don't define gets that kind back as a plain custom kind you can rename.
 
 ## Rating system
 
 A rating is stored as an integer from 2 to 10, counting half-stars, and ♥ is a separate boolean. ★ is how good the work is; ♥ is how much you loved it. Neither one affects the other.
+
+The labels below are the author's own ("The original" preset). The "Plain" preset uses Masterpiece, Great, Very good, Good, Fine, Average, Bad, Very bad and Horrible instead.
 
 | Stored | Shown | Label |
 |---|---|---|
@@ -403,9 +471,9 @@ A rating is stored as an integer from 2 to 10, counting half-stars, and ♥ is a
 | 3 | ★½ | slop |
 | 2 | ★ | disgrace to media |
 
-The labels live in `settings` under the key `tiers` as JSON, so you can reword them without a migration.
+The labels live in `settings` under the key `tiers` as JSON, so you can reword them without a migration. Settings → Tier Labels edits all nine in place (each 1 to 80 characters).
 
-**Ranked within a medium.** The Tiers view never mixes media in one row. Each tier is split into medium groups, in this order:
+**Ranked within a medium.** The Tiers view never mixes media in one row. Each tier is split into medium groups. "The original" orders them like this ("Plain" puts Movies, Shows, Books, Games and Music first, then "Anime & Manga" and Light & Web Novels, with the same group ids):
 
 | Group | Kinds |
 |---|---|
@@ -417,11 +485,24 @@ The labels live in `settings` under the key `tiers` as JSON, so you can reword t
 | Games | game |
 | Music | album |
 
-The mapping is stored in `settings` (`medium_groups`, shape `[{id, name, kinds[]}]`). The Library chips, Tiers rows, Stats groupings, palette scopes, and COMPENDIUM export and import headers all read this setting, so regrouping is a settings change.
+The mapping is stored in `settings` (`medium_groups`, shape `[{id, name, kinds[]}]`). The Library chips, Tiers rows, Stats groupings, Browse tabs, palette scopes, and COMPENDIUM export and import headers all read this setting, so regrouping is a settings change. Settings → Medium Groups edits it: rename, reorder, add or remove groups, and move a kind from one group to another. A kind sits in one group at most; kinds in none show under the trailing "Other" group (see [Kinds are data](#kinds-are-data)). A group's id is made from its name once and never changes, because Browse and its remembered filters use it.
+
+### Presets
+
+A preset is a named starting point for three settings: tier labels, medium groups and import abbreviations (`src/core/presets.ts`).
+
+| Preset | Tier labels | Groups | Abbreviations |
+|---|---|---|---|
+| Plain | Masterpiece … Horrible | Movies and Shows first | none |
+| The original | the author's, "changed something in me" … "disgrace to media" | Manga & Anime first | the author's (TBATE, JJBA …) |
+
+- **New library.** Migration 002 seeds "The original", so that's what a library starts with. While the `preset` setting is null and there isn't a single entry, Home's welcome offers the choice; pointing at a preset previews its labels, and clicking applies it. A library with entries is never asked, so an existing library keeps its settings.
+- **Start again.** Settings → Start Again from a Preset applies any preset later, after a confirm that shows what will change.
+- **What applying changes.** It overwrites those three settings and records the `preset`. Nothing else changes: your library, custom kinds, palette prefixes, keys and theme stay. Your custom kinds keep their places: each joins the preset's group with the same id (or, failing that, the same name), or keeps its old group at the end if the preset has no match.
 
 **How a work gets its kind.** Light and web novels share one group, so a wrong guess between those two only affects the kind filter, never where a work appears. The first rule that applies wins:
 
-1. **Your override.** Kind is editable on the detail page. The choice is saved in `works.overrides` and survives every metadata refresh.
+1. **Your override.** Kind is editable on the detail page (the kind picker at the top of the page, for works in your library), including moving a work to one of your custom kinds. The choice is saved in `works.overrides` and survives every metadata refresh.
 2. **Import tokens.** `WN`, `(web novel)`, `LN`, `(light novel)`, `(manga)`, `(anime)` and similar on a COMPENDIUM line.
 3. **Source signals.**
    - Hardcover `book_category_id`: 9 = web novel, 10 = light novel, 4 = comic, anything else = book.
@@ -445,7 +526,13 @@ The mapping is stored in `settings` (`medium_groups`, shape `[{id, name, kinds[]
   - `0` clears the rating, and Enter saves.
   - `l` toggles ♥ in the detail view (Shift+L in the grid), and `p` toggles provisional.
 
-**Order inside a tier.** v1 sorts alphabetically. Manual drag-to-rank inside a tier comes later, as a `tier_rank REAL` column on `entries`.
+**Order inside a tier.** Each tier row (one rating, one medium group) is in your own order. `entries.tier_rank` (migration 005) holds it: ranked entries come first, lowest rank first, then unranked ones alphabetically.
+
+- **Moving:** drag a cover within its row, or select it and press ⌥← or ⌥→ to move it one place. A cover can't leave its row, and Unrated stays in title order.
+- **One write per move, usually.** Ranks are REAL, so a move writes the midpoint between the new neighbours. Moving into the unranked tail first ranks the unranked covers in front of the new spot, in the order they're shown. When neighbours are too close to split, the ranked part of the row is renumbered 1, 2, 3….
+- **Not history.** A move writes no event and leaves `updated_at` alone, so it doesn't jump to the top of "Recently updated".
+- **Changing the rating clears the rank**, so the entry joins its new tier unranked.
+- **Travelling.** JSON backups and Export Everything carry `tier_rank` with the entry. The COMPENDIUM export lists RATINGS in your order and carries the exact rank in the hidden comment (`"rank"`), only on lines with a rating.
 
 **Rereads.** Each work has exactly one entry, so its rating has one source of truth.
 
@@ -508,16 +595,23 @@ export interface SourceAdapter {
 }
 ```
 
+Since revision 7 the code splits the kind type in two: `Kind` is any kind id (a string, because custom kinds are data) and `BuiltinKind` is the union above. Source adapters only ever produce `BuiltinKind`. `SourceId` also includes `kitsu` and `tvmaze` (decision 2).
+
+The search order per kind lives in `src/core/sources/registry.ts` (`SEARCH_ORDER`, `BROWSE_ORDER`):
+
 | Kind | Primary | Fallback | Browse from |
 |---|---|---|---|
-| movie, show | TMDB | none | TMDB |
-| anime | **[Open: decision 2]** | TMDB (anime shows and films) | **[Open]** |
-| manga, manhwa, manhua | **[Open: decision 2]** | MangaUpdates | **[Open]** |
-| light_novel | **[Open: decision 2]** | MangaUpdates | **[Open]** |
-| web_novel | MangaUpdates | Hardcover (web-novel category), then manual | none |
+| movie | TMDB | none | TMDB |
+| show | TMDB | TVmaze (keyless) | TMDB, else TVmaze |
+| anime | Kitsu | none | Kitsu |
+| manga, manhwa, manhua, light_novel | Kitsu | MangaUpdates | Kitsu |
+| web_novel | MangaUpdates | Hardcover (web-novel category), then manual | none of its own (the group browses Kitsu) |
 | book, comic | Hardcover | Open Library | Open Library search |
 | game | IGDB | none | IGDB |
 | album | MusicBrainz + Cover Art Archive | none | Last.fm |
+| custom kinds | none: added by hand | none | none |
+
+**Kinds that need a key.** Movies (TMDB) and games (IGDB) have no keyless source, so without that key a search for them finds nothing at all. `src/core/keyNeeds.ts` works this out from the search order and the source catalog, without naming any kind, and the app says so in one quiet line: under API Keys in Settings, and in the palette, Browse and Find on Sources whenever the scope needs a key that's missing.
 
 **Default unit per kind:**
 
@@ -529,6 +623,7 @@ export interface SourceAdapter {
 | light_novel, comic | volume |
 | book | none; page is optional |
 | movie, game, album | none |
+| a custom kind | the unit you gave it |
 
 **Progress chips:** `Ch. 249`, `Ep. 12`, `S4 E1`, `Vol. 8.5`, `p. 123`.
 
@@ -614,7 +709,7 @@ limit 10;
   - Sent as `Authorization: Bearer <token>` to `POST https://api.hardcover.app/v1/graphql`. Strip a pasted "Bearer " prefix.
   - A 401 `invalid_token` means it expired or was revoked; Settings says so.
   - The Test button runs a 1-result search, not `me`, which needs another scope.
-- **Policy:** Hardcover's docs say PATs are for tools you run yourself. That fits bring-your-own-keys for personal use. If Compendium is ever distributed for others to use, Hardcover auth should move to its OAuth device flow.
+- **Policy:** Hardcover's docs say PATs are for tools you run yourself. That fits bring-your-own-keys for personal use. If Compendium is ever distributed for others to use, Hardcover auth should move to its OAuth device flow. Since revision 7 anyone may clone and build it, but each copy still runs on its owner's own token, which fits; see decision 14.
 - **Rate limit:**
   - A burst of 10, refilled at 60 a minute, and 5,000 a day. Every top-level GraphQL field or alias costs one.
   - Search times out after 2 s.
@@ -708,7 +803,7 @@ Anything in your library is stored on disk and works offline. Only search and br
 | Details | 30 days |
 
 - **Expired rows:** still served when offline. Rows more than 7 days past expiry are pruned on startup.
-- **Refresh:**
+- **Refresh** **[Not built yet]**: nothing refreshes a stored work's metadata today, neither in the background nor on demand. The TMDB 6-month rolling refresh (see TMDB) waits on this too.
   - Opening a library work whose `fetched_at` is older than 30 days refreshes it in the background.
   - A "Refresh metadata" button forces a refresh.
   - Only library works are refreshed, never the whole cache.
@@ -747,13 +842,35 @@ Anything in your library is stored on disk and works offline. Only search and br
 
 ## Screens and interactions
 
-The app has six views in a left sidebar (Library, Tiers, Browse, Stats, Import, Settings), a work detail page, and a Cmd+K palette that works from anywhere. Everything is keyboard-first; the mouse is optional.
+The app has eight views in a left sidebar (Home, Library, Tiers, Browse, Stats, Review, Import, Settings, on ⌘1 to ⌘8), two pages without a sidebar item (Diary, reached from Home, and Roughly when?, reached from Stats and Import), a work detail page, a catalogue page for search and browse hits, and a Cmd+K palette that works from anywhere. Everything is keyboard-first; the mouse is optional.
+
+### Home
+
+- **Shelves and lines:** a Continue shelf (in progress, most recently updated first), a "Waiting on new releases" line (caught up), Lately (the last 8 diary lines), then Recently Finished and Up Next (backlog, oldest first).
+- **Lately → Diary:** "Show All" next to Lately opens the Diary.
+- **First launch:** an empty library shows a welcome instead: Search or Add (opens the palette), Import, and Restore from a File… (a JSON backup or an Export Everything ZIP, for a new Mac; no confirm, because there's nothing to replace and the core keeps a copy anyway). Under them, while the library is new (no `preset` chosen and no entries), the preset choice: "Plain" or "The original", previewed on hover and applied on click (see [Presets](#presets)).
+
+### Diary
+
+- `/diary`: everything you've done in the app, day by day, newest first, in the same lines as Lately ("Read Ch. 42 · Loved · Rated ~★★★★½"; verbs follow the kind).
+- **Paging:** whole days at a time (about 40 lines per page, never splitting a day), with "Show Earlier" for the next page.
+- **Filter:** an All Media popup narrows it to one medium group, remembered while the app is open.
+- **Imports aren't in it:** an import's hundreds of "added" rows aren't something you did that day. Date edits aren't either.
+
+### Roughly when?
+
+- `/roughly-when`: completed entries with no finish date (most of an imported list), newest release first, so you can give each a year or a month and Stats can place them. It's linked from Stats' undated line and from Import after a commit, whenever there are any.
+- **Mouse:** click a year; the same year sits in the same spot on every row, so "same again" is a click straight below. A month menu refines it, and Skip moves on.
+- **Keys:** type a date ("2019", "19", "Mar 2019", "3/2019") and press ↩. Each row starts at the year picked last, so ↩ alone repeats it. ← → change the year, ↑ ↓ move between rows.
+- **Rules:** never before the work's release year and never in the future. Each pick saves at once through the normal entry update, so it lands in the history as a `dates` event.
 
 ### Library (home)
 
+Home is now the first view (see [Home](#home)); the heading keeps its old name so links still work.
+
 - **Status tabs** across the top, in COMPENDIUM order: In progress, Caught up, On hold, Revisit, Hiatus, Dropped, Backlog, Completed, All. Each tab shows its count.
 - **Medium chips** under the tabs come from `medium_groups`: All, Manga & Anime, Light & Web Novels, Books, Shows, Movies, Games, Music. A dropdown narrows to one kind.
-- **Grid** of 150 px cover cards at 2:3 (albums 1:1). Cards stay minimal, so the covers dominate:
+- **Grid** of 150 px cover cards at 2:3 (albums 1:1, and custom kinds with a square cover). Cards stay minimal, so the covers dominate:
   - the cover, or a generated placeholder until one exists
   - a progress chip
   - small markers only: ♥, a "Reread" badge or "×2", the dashed border for provisional ratings, and "why?"
@@ -774,9 +891,10 @@ The app has six views in a left sidebar (Library, Tiers, Browse, Stats, Import, 
 ### Tiers
 
 - One section per tier from ★★★★★ down, headed by its label: "★★★★★: changed something in me".
-- Inside each tier, one wrapped row of covers per medium group. Empty groups are hidden.
+- Inside each tier, one wrapped row of covers per medium group, in your own order. Empty groups are hidden.
+- **Ranking:** drag a cover within its row, or ⌥← / ⌥→ on the selected cover (see "Order inside a tier" under [Rating system](#rating-system)).
 - One card per rated work, at any status.
-- A "♥ only" toggle. Provisional ratings are drawn with dashed borders.
+- A "♥ only" toggle and an All Media popup. Provisional ratings are drawn with dashed borders.
 - A final "Unrated" section collects completed entries with no rating, so nothing silently falls off.
 - This view is the RATINGS half of your COMPENDIUM, with covers.
 
@@ -803,8 +921,8 @@ The app has six views in a left sidebar (Library, Tiers, Browse, Stats, Import, 
 
 ### Work detail
 
-- **Layout:** large cover on the left, tinted by its `cover_color`. On the right: title, alt titles, kind (editable), full release date and release status, then "who made it" (creators grouped by role: author, artist, director, studio, developer, publisher, musician). Then media-specific sections, each shown only when there's data: cast (movies, shows, anime), seasons and episode counts (shows), episodes (anime), chapters and volumes (manga, novels), runtime (movies), network (shows), platforms (games), pages (books), tracklist (albums). Then genre and tag chips, a synopsis collapsed to 4 lines, and a link to the source page.
-- **Routes:** works in your library use `/work/:id`. Search and browse hits use `/work/:source/:sourceId`, which stores the work on open.
+- **Layout:** large cover on the left, tinted by its `cover_color`. On the right: title, alt titles, kind (editable), full release date and release status, then "who made it" (creators grouped by role: author, artist, director, studio, developer, publisher, musician). Then media-specific sections, each shown only when there's data: cast (movies, shows, anime), seasons and episode counts (shows), episodes (anime), chapters and volumes (manga, novels), runtime (movies), network (shows), platforms (games), pages (books), tracklist (albums). Then genre chips with the tags as one quiet line under them (a dozen, then "+N more"), a synopsis collapsed to 4 lines, and a credit and link to the source page. The page's parts live in `src/ui/routes/work/`.
+- **Routes:** stored works use `/work/:workId`. Search and browse hits use the catalogue page, `/c/:source/:kind/:sourceId`, which previews the hit without storing it; adding it stores it. A stored work that isn't in your library (a linked work you opened) shows Add to Backlog / Start Now / Mark Completed (b s c) in place of the entry panel.
 - **Entry panel:**
   - status
   - progress stepper (season + value + unit, or free text)
@@ -812,18 +930,19 @@ The app has six views in a left sidebar (Library, Tiers, Browse, Stats, Import, 
   - ♥ and provisional
   - the "why" field at 5 stars
   - note and owned
-  - started and finished dates
-- **Rereads:** a "Start reread" button once the entry is completed; a badge while a reread is in progress.
-- **Related:**
-  - a series strip in reading order with your status on each
-  - adaptations ("Also: Tokyo Ghoul (anime) ★★★")
-  - source-suggested links with Confirm and Dismiss (a dismissal is remembered)
-- **Actions:**
-  - Edit work: all fields for manual works; per-field overrides for sourced works.
-  - Rematch: pick a different source hit; your entry moves to it.
-  - Refresh metadata.
-  - Delete entry.
-- **History:** the entry's events as a collapsed timeline at the bottom.
+  - started and finished dates, each a year, a month or a day, typed however comes naturally (see "Partial dates" under [Data model](#data-model))
+- **Rereads:** a "Start reread" button once the entry is completed (the word follows the kind: Reread, Rewatch, Replay…); a badge while a reread is in progress.
+- **Related** (`src/core/relations.ts`, one `getWorkRelations` call), under the media sections and above the history. Each section shows nothing when it has nothing:
+  - **Series:** each series the work is in, as a strip of 96 px covers in reading order, the work itself dimmed in its place. Each cover shows your stars once it's finished and rated, else its status, or "Not in Library". A series of one shows nothing.
+  - **More from <creator>:** other library works by the same people, at most two creators and 30 works each, oldest first, leaving out works already shown in a series or a link. On the catalogue page it matches creator names alone.
+  - **Adaptations** and **Prequels & Sequels:** confirmed links first, whichever way they point, each with Add to Backlog when it isn't in your library and a button to remove the link. Then the source's suggestions (a few, then "Show More"): Confirm fetches and stores the other work and links the two; Dismiss hides it for good (the row stays, marked dismissed, so it never comes back). Today Kitsu and MangaUpdates are the sources that suggest links.
+- **Actions** (the ⋯ menu on the entry row):
+  - **Add to Series…** (Series… once it's in one): put the work in a series at a position (fractions like 1.5 are fine, or none), move it, or take it out. Typing a name that matches none of your series makes a new one. A series you made that ends up empty is deleted.
+  - **Edit Details…:** every field, for works you added by hand. Per-field overrides for sourced works **[Not built yet]**: the core records overrides, but the page only lets you change a sourced work's kind.
+  - **Find on Sources…** (rematch): points this work at a source title; metadata and cover come from it, and your entry stays.
+  - **Refresh metadata** **[Not built yet]**.
+  - **Remove from Library…:** deletes the entry and its history, after a confirm.
+- **History:** the entry's events as diary lines at the bottom, newest day first, same-day events merged into one line.
 - **Esc** returns to wherever you came from.
 
 ### Browse
@@ -837,15 +956,25 @@ The app has six views in a left sidebar (Library, Tiers, Browse, Stats, Import, 
 
 ### Settings
 
-- **API keys:** each with a "Test" button and an on/off state per source.
-- **Contact email:** optional, for API User-Agents.
-- **Folders:**
+Laid out like macOS System Settings: headed groups of rows, edited in place, each section in its own file under `src/ui/routes/settings/`. In order:
+
+- **Appearance:** theme, dark by default, light available.
+- **API keys:** each keyed source with its key fields, a link to get a key, a "Test" button, and On or "Off until every key is saved"; then the sources that need no key. A saved key is never shown again. One line under the heading says which kinds nothing else can find ("Movies need a TMDB key and games an IGDB key. Nothing else finds them."; see [Sources](#sources)).
+- **Contact email** **[Not built yet]**: optional, for API User-Agents. Today requests send the app's User-Agent without one.
+- **Editors.** Each saves at once and, when something can't work, says why in one plain sentence instead of saving:
+  - **Tier Labels:** the nine labels.
+  - **Media Kinds:** the 12 built-ins (fixed) and your own: Add Kind… / Edit… with name (its id is made from the name once and shown, "Saved as podcast"), plural, diary verb, finish verb, what progress counts in, and cover shape. Remove is refused while works use the kind. See [Kinds are data](#kinds-are-data).
+  - **Medium Groups:** rename, reorder (move up and down), add and remove groups, and click a kind to move it to another group or to none ("Other").
+  - **Palette Prefixes:** 1 to 3 letters per kind; a prefix can mean only one kind.
+  - **Import Abbreviations** (`aliases`): each abbreviation once, matched exactly.
+  - **Start Again from a Preset:** see [Presets](#presets).
+- **Data:**
   - The data folder, with "Reveal in Finder".
-  - The backup folder.
-  - An "Also write to" export folder.
-  - Both chosen folders are picked with the system dialog and stay writable after a restart.
-- **Editors:** tier labels, medium groups, aliases and palette prefixes.
-- **Theme:** dark by default, light available.
+  - The backup folder: "Not chosen yet" (backups then go to `backups/` in the data folder) until you choose one with the system dialog; iCloud Drive is a good choice.
+  - **Export Everything…** (see [Export and backup](#export-and-backup)).
+  - An "Also write to" export folder **[Not built yet]**.
+- **This Build:** version and channel, SQLite version, schema version, the database path and the last pre-migration snapshot.
+- **Restore** **[Not built yet]** in Settings. Restoring lives on the Import screen and in Home's welcome (see [Export and backup](#export-and-backup)).
 
 ### Keyboard
 
@@ -857,7 +986,9 @@ The app has six views in a left sidebar (Library, Tiers, Browse, Stats, Import, 
 | Key | Action |
 |---|---|
 | Cmd+K | Command palette |
-| Cmd+1 to Cmd+6 | Library, Tiers, Browse, Stats, Import, Settings |
+| Cmd+1 to Cmd+8 | Home, Library, Tiers, Browse, Stats, Review, Import, Settings |
+| Cmd+[ / Cmd+] | Back / forward |
+| Cmd+N | Add manually |
 | / | Filter the current view |
 | Arrows or h j k l | Move between cards |
 | Enter | Open detail |
@@ -867,15 +998,18 @@ The app has six views in a left sidebar (Library, Tiers, Browse, Stats, Import, 
 | p | Toggle provisional |
 | b / s / c | Set status: backlog / in progress / completed |
 | e | Edit note |
+| ⌥← / ⌥→ (in Tiers) | Move the selected cover one place within its row |
 | Esc | Back |
 
 `+` and Shift+`=` are the same key on a Mac keyboard, so +0.5 can't be Shift++; it's `.` instead.
 
 **Where shortcuts live.**
 
-- Cmd+K and Cmd+1–6 are items in the app's menu bar, the standard Mac pattern. Electrobun menu shortcuts are a single key with ⌘ implied (`accelerator: "k"`):
+- Cmd+K and Cmd+1–8 are items in the app's menu bar, the standard Mac pattern. Electrobun menu shortcuts are a single key with ⌘ implied (`accelerator: "k"`):
   - View → Command Palette ⌘K
   - View → Home ⌘1, Library ⌘2, Tiers ⌘3, Browse ⌘4, Stats ⌘5, Review ⌘6, Import ⌘7, Settings ⌘8
+  - View → Back ⌘[, Forward ⌘]
+  - File → Add Manually… ⌘N
 - Electrobun forwards menu clicks to the UI. In the spike, Cmd+1 didn't reach the page without a menu item.
 - The menu also carries Quit and the standard Edit items (undo, cut, copy, paste, select all), which text fields need.
 - Single-letter keys are handled in the page.
@@ -989,10 +1123,11 @@ A status or tier header resets the kind hint.
   - a trailing `♥` for loved
   - an inline rating outside RATINGS: `— Vol. 8.5 ~★★★★` (`~` means provisional; without it the rating is final)
   - an `Unrated` sub-section under RATINGS
-  - a kind token whenever a group holds more than one kind: `(manga)`, `(anime)`, `WN`, `LN`, `(comic)`
+  - a kind token whenever a group holds more than one kind: `(manga)`, `(anime)`, `WN`, `LN`, `(comic)`, and a custom kind's name, such as `(podcast)`. Lines in the "Other" group always carry one.
   - `×2` after the title when something was completed more than once, and `(rereading)` while a reread is in progress
   - the "why" text as an indented line under its item: `  > what it changed: …`
-- **Hidden:** a trailing HTML comment, invisible in Obsidian and other Markdown previews, such as `<!-- c:{"src":"tmdb","id":"movie:603","started":"2026-11-01","finished":"2026-11-20","owned":1,"unit":"volume","times":2} -->`. It holds the source and source ID, dates, owned, progress unit and season, and times completed.
+- **Hidden:** a trailing HTML comment, invisible in Obsidian and other Markdown previews, such as `<!-- c:{"src":"tmdb","id":"movie:603","started":"2026-11-01","finished":"2019-03","owned":1,"unit":"volume","times":2} -->`. It holds the source and source ID, dates (a year, a month or a day), owned, progress unit and season, and times completed. Only when they're needed, it also holds the exact title, note, progress text or "why" (when the visible form wouldn't read back the same), a custom kind's id (`"kind"`, since the visible token only gives its name) and your order inside the tier (`"rank"`). A date in the comment that doesn't read is dropped on its own, with a warning on the line.
+- **Custom kinds:** under the legend, one `<!-- c-kinds:[…] -->` line lists the custom kinds the file uses, with their names, units, verbs and cover shapes. Importing the file adds any your library doesn't have yet (on commit), and a sourced work you'd filed under a custom kind goes back under it.
 - **Re-import rules:**
   - A line with a source ID in its comment matches that work directly: no search, no review.
   - Visible fields win over the comment (status from the section, rating, ♥, progress, note, why), so edits you make by hand in the file are respected. The comment only supplies fields that aren't visible.
@@ -1083,76 +1218,117 @@ Disco Elysium
 
 ## Export and backup
 
-The database file stays where it is. What leaves the app is a COMPENDIUM-format markdown file you can read anywhere, plus JSON backups you can restore from.
+The database file stays where it is. What leaves the app is a COMPENDIUM-format markdown file you can read anywhere, JSON backups you can restore from, and one Export Everything ZIP for moving the whole library (`src/core/backup.ts`, `src/core/zip.ts`). The COMPENDIUM export, Back Up Now and restore sit in the "Export and backups" part of the Import screen; Export Everything is in Settings → Data.
 
 - **COMPENDIUM export.** Writes `exports/COMPENDIUM.md` in your layout:
-  - the header links and legend
+  - the header links and legend, then the `c-kinds` line when the file uses custom kinds
   - IN PROGRESS
   - INCOMPLETE with its five sub-sections
   - BACKLOG
-  - RATINGS from ★★★★★ to ★, with every medium group under every tier, then Unrated
+  - RATINGS from ★★★★★ to ★, with every medium group under every tier (plus "Other" when it has anything), each row in your order inside the tier, then Unrated
   - Empty groups are kept, as in your note. Lines read `- Title — progress (note)`, plus the markers in Format additions.
   - Titles are the canonical source titles.
+- **CSV.** `exports/entries.csv`, written beside it on every export: one row per entry with its work's fields, for poking at in a spreadsheet.
 - **Round-trip test.** Export, then parse, then compare against the seeded entries. A fake matcher resolves titles against the seeded works, so the test uses no network. It compares every entry field (status, progress, rating, provisional, ♥, why, note, owned, dates, times completed) and each work's kind, source and source ID. Only event history is out of scope. It's a `bun test` test, and it guards the parser and the exporter together.
-- **Extra copy.** An optional "Also write to" folder, such as your Obsidian vault, gets a copy on every export.
+- **Extra copy** **[Not built yet]**. An optional "Also write to" folder, such as your Obsidian vault, gets a copy on every export.
 - **JSON backup.**
   - **File:** `compendium-backup-YYYY-MM-DD-HHmm.json` contains:
     - `{format_version, schema_version, app_version, exported_at}`
     - works (without `raw`, but with `cover_url` and `season_episodes`)
-    - `work_ids`, entries, series, series members, links, link suggestions, events and settings
-    - never secrets
-  - **When:** on the first launch of each day, after each import commit, on quit, and from "Back up now".
-  - **Where:** a backup folder you choose, such as iCloud Drive.
+    - `work_ids`, entries (with `tier_rank`), series, series members, links, link suggestions, events and settings (custom kinds and the chosen preset included)
+    - never secrets: any setting whose name looks like a token, secret, password or API key is left out
+  - **When:** on the first launch of each day, after each import commit, on quit, and from "Back Up Now".
+  - **Where:** a backup folder you choose, such as iCloud Drive; until then, `backups/` in the data folder.
   - **Retention:** the newest backup of each of the last 30 days is kept.
   - **Manual covers:** covers of manual works are copied next to the backups in `covers-manual/`, since they can't be downloaded again.
   - **On quit:** a `before-quit` handler holds the quit, writes the backup, then lets the app close. In the spike this worked for Cmd+Q and for SIGTERM.
+- **Export Everything.** Settings → Data → Export Everything… writes one ZIP for moving the library:
+  - `compendium-backup.json`: the full JSON backup, the same as a daily one.
+  - `covers/full/<work id>.<ext>` and `covers/thumb/<work id>.jpg`: every cover the library uses, so a restore works offline straight away.
+  - Never secrets, the API cache or the search image cache.
+  - **Where it goes:** Electrobun 2.0 has no save dialog, so it asks for a folder (opening in the backup folder) and names the file `compendium-export-YYYY-MM-DD.zip` itself (`…-2`, `…-3` when the name is taken). A native save dialog **[Not built yet]**.
+  - It's written under a temporary name and renamed when complete, and covers are streamed one at a time, so memory stays flat. No ZIP64, so an export tops out at 4 GB and 65,535 files. Covers missing on disk are left out and counted in the message.
 - **Snapshots.** Before any migration runs, `VACUUM INTO` writes a dated copy of `compendium.db` to `snapshots/`. The last 5 are kept.
 - **Never sync the live database.** Don't put `compendium.db` itself in iCloud or Dropbox. Syncing an open SQLite file can corrupt it, which is why backups are JSON.
-- **Restore.** Settings → Restore, or the first-launch screen. It takes a JSON backup or an "Export everything" ZIP:
-  1. Moves the current DB aside as `compendium.db.bak-<timestamp>`.
-  2. Creates a fresh DB and runs all migrations.
-  3. Loads the backup, converting older backup formats if needed.
-  4. Covers:
-     - From a ZIP, covers are copied in and work offline straight away.
-     - From a JSON backup, they're re-downloaded in the background from `cover_url` through the rate limiters, and manual covers are copied back.
-  5. Thumbnails are regenerated.
+- **Restore.** It takes a JSON backup or an Export Everything ZIP, from three places: Import → "Restore from a File…", Import's list of backups (each with "Restore…"), and "Restore from a File…" in Home's welcome on an empty library. Settings → Restore **[Not built yet]**. Only one export or restore runs at a time.
+  1. **Check the whole file first,** before anything changes: the backup's shape, every name in a ZIP (anything that could point outside it refuses the whole file), each cover's size and checksum, custom kinds, work ids and cover file names, and entry dates. A backup from a newer app or schema is refused; one from an older schema restores, filling the columns it has.
+  2. **Keep the library as it is now, twice:** a `compendium-before-restore-….json` backup in the backup folder (listed under Restore, so a mistake is one click to undo) and a `VACUUM INTO` copy beside the live database as `compendium.db.bak-<timestamp>`, never pruned. The open database itself stays in use; it isn't moved aside.
+  3. **Replace every row in one transaction,** so either all of it lands or none of it does. This Mac's backup folder choice is kept, never taken from the file. Imports waiting for review go with the library being replaced (the copy keeps them). A kind the works use but the backup's settings don't define comes back as a plain custom kind.
+  4. **Covers:**
+     - From a ZIP, the covers the backup's works use are unpacked into `tmp/` and moved into place: offline, straight away.
+     - From a JSON backup, manual covers are copied back from `covers-manual/` beside it, and every other missing cover re-downloads in the background from `cover_url` (three at a time, through the allowlist, image cache and rate limiters). The message says how many are on their way. The same pass runs at every launch, so a download that failed offline is tried again.
+  5. **Thumbnails** are made for any full-size cover that came without one.
 
 ### Moving to a new Mac
 
 The app, your data and your keys move separately:
 
-1. **The app:** clone the repo from GitHub, run `scripts/setup.sh` (it downloads the toolchain into the repo folder), then `./hutch run build`, and copy the .app to /Applications. Nothing needs to be installed on the new Mac first.
+1. **The app:** clone the repo from GitHub, run `scripts/setup.sh` (it downloads the toolchain into the repo folder), then `./hutch run build`, and copy `build/stable-macos-arm64/Compendium.app` to /Applications. Nothing needs to be installed on the new Mac first.
 2. **Your data:**
-   - **Export:** on the old Mac, Settings → **Export everything** writes `compendium-export-YYYY-MM-DD.zip`. It holds the full JSON backup (works, entries, history, series, links, settings) plus every cover file.
-   - **Restore:** on the new Mac, the first launch with an empty library offers **Start fresh** or **Restore from a file**. Restoring a ZIP needs no network.
-   - **Shortcut:** if your backup folder is in iCloud Drive, the latest daily backup is already there; restore from it instead, and covers re-download in the background.
-3. **API keys:** never included in exports. Paste them into Settings again; there are five, and each can be regenerated on its source's website. Optionally they can travel inside the export, locked with a password you choose **[Open: decision 10]**.
+   - **Export:** on the old Mac, Settings → Data → **Export Everything…**, pick a folder (a USB drive or iCloud Drive), and it writes `compendium-export-YYYY-MM-DD.zip` there. It holds the full JSON backup (works, entries, history, series, links, settings, custom kinds) plus every cover file.
+   - **Restore:** on the new Mac, open the app. The empty library's welcome on Home has **Restore from a File…**; choose the ZIP. (Import → "Restore from a File…" does the same at any time, after a confirm.) Restoring a ZIP needs no network.
+   - **Shortcut:** if your backup folder is in iCloud Drive, the latest daily backup is already there; restore from that JSON instead, and covers re-download in the background (that part needs the network).
+   - **No preset question:** once the library has entries, Home doesn't offer presets; your restored settings stay.
+3. **API keys:** never included in exports. Paste them into Settings again; there are five, and each can be regenerated on its source's website. Optionally they could travel inside the export, locked with a password you choose **[Open: decision 10]** **[Not built yet]**.
 
 If you set up the new Mac with Apple's Migration Assistant, it copies the app's data folder and your login Keychain automatically, so steps 2 and 3 aren't needed.
-- **CSV.** `exports/entries.csv` is one row per entry with its work's fields, for poking at in a spreadsheet.
+
+**Sharing a build instead of building.** `./hutch run package` (`scripts/package.sh`) runs the release build and zips it into `artifacts/Compendium-<version>-macos-arm64.zip` with its SHA-256. The app isn't signed or notarised, so whoever downloads it moves it to /Applications and runs `xattr -dr com.apple.quarantine /Applications/Compendium.app` once (or uses System Settings → Privacy & Security → Open Anyway); the script prints these steps. An app you build yourself on the same Mac doesn't need this. The script has not been run yet.
+
+### Dev and stable builds
+
+`./hutch run dev` makes a dev build (Electrobun's `dev` channel); `./hutch run build` and `./hutch run package` make the release build (`stable`). They are separate libraries on the same Mac:
+
+| | Dev build | Release build |
+|---|---|---|
+| Data folder | `~/Library/Application Support/io.github.trisslazaj.compendium/dev/` | `~/Library/Application Support/io.github.trisslazaj.compendium/stable/` |
+| Keychain service | `io.github.trisslazaj.compendium.dev` | `io.github.trisslazaj.compendium` |
+
+Each data folder has its own `compendium.db`, covers, exports, snapshots and, until you choose a backup folder, its own `backups/`. `src/bun/index.ts` takes the folder from Electrobun (`Utils.paths.userData`, one folder per channel) and builds the Keychain service name from the channel.
+
+- **Why.** Working on the app means running unfinished code: a migration that's still changing, a dev seed (`./hutch run seed`), a library you wipe and refill. None of that should touch the library you actually use, or its keys. It also protects the release build: a dev build that adds a migration upgrades its database, and an older release build refuses to open a database newer than it understands. Dev builds also log the name of every RPC call (never its parameters).
+- **Backup folders.** A restore never takes the backup folder from the file, so restoring one build's export into the other doesn't point both at the same folder. If you choose a backup folder in both builds, choose two different ones; backups in one folder are pruned together.
+- **Moving a library from one to the other:**
+  1. In the build you're moving from, Settings → Data → Export Everything… and pick a folder.
+  2. In the other build, Import → "Restore from a File…" (or "Restore from a File…" on Home's welcome, if that library is empty), and choose the ZIP.
+  3. The library there is replaced, after being saved as a before-restore backup and a `compendium.db.bak-…` copy.
+  4. Keys don't move. Paste them into the other build's Settings; they go under its own Keychain service.
+
+  A build only restores a file from the same or an older schema. To move a library from a dev build with a new migration to the release build, rebuild the release build from the same code first.
 
 ## Stats
 
-The Stats view is a single scrolling page of eight panels. Each panel is one or more SQL queries in `src/core/stats/queries.ts`, unit-tested against a seeded database.
+Stats is a year in covers with a written summary (design proposal 6, adopted in revision 7), not a page of charts. It's one call, `getStats`, in `src/core/stats.ts`: plain SQL over entries, works and events, turned into sentences there, and unit-tested against a seeded database.
 
-Every query takes two parameters: `$groups`, the `medium_groups` JSON, and `$include_provisional`, which controls the page-level toggle. Provisional ratings are excluded unless that toggle is on.
+**The page, top to bottom:**
 
-| Panel | What it shows | Rule |
+- **Year tabs** (every year with a dated finish, and always the current one) and the year in big serif type.
+- **A lede** about that year: "You finished 5 things in 2026: 3 books and 2 games.", then who got five stars, how many you loved, and how many things started that year you haven't finished.
+- **Months**, newest first: the covers finished each month, empty months shown as a dash, up to now for the current year.
+- **"Sometime in <year>"**, a last row after the months, for finishes dated only by the year (see "Partial dates" under [Data model](#data-model)). A finish dated to a month goes in that month, before the month's dated days.
+- **Undated:** "12 finished entries have no finish date, so they aren't in any month. Roughly when?", linking to [Roughly when?](#roughly-when). The count uses the same rule as that page, so the two always agree.
+- **All time:** one plain line ("91 entries; 25 finished, 48 waiting in the backlog. …", with how many are rated, their average, and how many loved).
+- **Notes:** short all-time observations, each shown only when it has something to say.
+
+A "finish" is an entry with a `finished_on` that was completed at least once (completed now, or completed before a reread or a later drop). The year comes from the first four characters of `finished_on`, whatever its precision. A page-level "include provisional" toggle decides whether provisional ratings count in anything rating-based; it's off by default, and the year and the toggle are remembered while the app is open. Groups include the trailing "Other", so custom kinds you haven't placed still count, and nouns ("3 podcasts") come from the kind registry.
+
+| Note | What it says | Rule |
 |---|---|---|
-| Totals | Count of entries per medium group × status | All entries |
-| Rating spread | Histogram of half-star ratings per medium group | Rated entries only |
-| ★ vs ♥ | Two cover lists: "Loved more than rated" (♥ and ★★★½ or lower) and "Rated, not loved" (★★★★½ or higher, no ♥) | Rated entries only |
-| Genres | Average stars by genre within each medium group, with n | At least 3 rated entries per genre |
-| Creators | Top authors, studios and developers by count and by average stars | At least 2 rated entries |
-| Drop rate | dropped ÷ (dropped + completed), per kind | At least 5 finished-or-dropped entries |
-| Activity | Completions per month (from `finished_on`), and progress steps per week (one in-app `progress` event = one step), stacked by medium group | Dated data only |
-| Backlog | Backlog size per group, the 10 oldest items, and added vs finished per month | All backlog entries |
+| Genres | Per medium group, the genre you rate highest, with its average and n | At least 3 rated entries per genre |
+| ★ vs ♥ | "Loved more than rated" (♥ and ★★★½ or lower) and "Rated, not loved" (★★★★½ or higher, no ♥), with a few titles each | Rated entries only |
+| Creators | The most rated creator, when one clearly leads (a tie says nothing), and the highest rated one with their average. Publishers don't count | At least 2 rated entries |
+| Drop rate | Dropped against finished overall, and the most dropped kind | At least 5 finished-or-dropped entries (per kind, too) |
+| Backlog | How big the backlog is, by kind, and the longest-waiting titles (by date added) | All backlog entries |
 
-**Undated entries.** Imported entries with no real dates count in Totals, spreads and averages, but not in Activity. Letterboxd diary dates are real, so they do count.
+**[Not built yet]** from the earlier panel plan: totals per medium group × status, a rating spread histogram, progress steps per week, and backlog added vs finished per month. They'd need to earn their place in the same plain-language-plus-covers style.
 
-**Dates in stats.** Month and week buckets use local time (`strftime(..., 'localtime')`), and weeks start on Monday.
+**Undated entries.** Imported entries with no finish date count in the all-time line and the notes, but not in any year or month until they get a date. Letterboxd diary dates are real, so they do count.
+
+**Dates in stats.** `finished_on` is already a local calendar date, so months and years are read straight from it. Event timestamps (UTC) are shown in local time.
 
 **SQL limits.** The app and the tests use the same SQLite (macOS's, 3.51 on macOS 26), so SQL that passes the tests runs in the app. Keep to features in 3.45, the minimum the startup check allows.
+
+The two queries below are the original sketches. The real ones in `src/core/stats.ts` follow the same shape but differ in detail: genres are grouped case-insensitively and the drop-rate threshold applies to the total as well as per kind.
 
 Example query, average stars by genre:
 
@@ -1226,7 +1402,7 @@ The repo stays local at first, then becomes a private GitHub repo, and goes publ
 
 **How keys are stored.** Keys are written and read with macOS's `/usr/bin/security` tool. Secrets go in on stdin, never as arguments, so they never appear in process listings. The trade-off: items written by that tool can be read back by it without a prompt, so any program running as you could read them the same way. In exchange there are no "allow access" prompts after rebuilds. For personal API keys that's acceptable.
 
-**Sources with no key.** MusicBrainz, Cover Art Archive, Open Library and MangaUpdates need no key. On first launch with zero keys, web novels (MangaUpdates), books via Open Library, and albums are live. Movies, shows, games, Hardcover books and music browse unlock as you add keys. Settings shows each source as on or off.
+**Sources with no key.** Kitsu, TVmaze, MusicBrainz, Cover Art Archive, Open Library and MangaUpdates need no key. On first launch with zero keys, anime, manga, manhwa, manhua, light and web novels, shows (TVmaze), books and comics (Open Library) and albums are live. Movies and games find nothing until you add a TMDB or IGDB key, and the app says so where it matters (see [Sources](#sources)); Hardcover search and music browse also unlock with keys. Settings shows each source as on or off.
 
 **Dev mode.**
 
@@ -1304,8 +1480,10 @@ The repo stays local at first, then becomes a private GitHub repo, and goes publ
 - **Commands:**
   - `./hutch run dev`: dev build with reload
   - `./hutch run dev:hmr`: Vite hot reload
-  - `./hutch run build`: stable .app
-  - `./hutch run test`: the tests
+  - `./hutch run build`: stable .app in `build/stable-macos-arm64/`
+  - `./hutch run package`: the stable .app zipped into `artifacts/` for sharing, unsigned (see [Moving to a new Mac](#moving-to-a-new-mac); not run yet)
+  - `./hutch run test` (or `./hutch test`): the tests
+  - `./hutch run typecheck`, `./hutch run seed` (dev library from your note or the synthetic sample), `./hutch run preview` (the browser preview)
 
 **Known issues and risks.**
 
@@ -1317,52 +1495,70 @@ The repo stays local at first, then becomes a private GitHub repo, and goes publ
 
 ## Repo layout and core API
 
+The tree as it is in revision 7:
+
 ```
 compendium/
 ├─ electrobun.config.ts            # app name, identifier, views, build settings
-├─ hutch.config.ts                 # pinned Electrobun and Bun versions, scripts
+├─ hutch.config.ts                 # pinned Electrobun version, ./hutch run scripts
 ├─ hutch.lock
 ├─ hutch                           # wrapper: runs the repo-local Hutch from .toolchain/
 ├─ scripts/setup.sh                # installs Hutch and gitleaks into .toolchain/, enables the git hook
+├─ scripts/package.sh              # ./hutch run package: release build zipped into artifacts/ (not run yet)
+├─ scripts/seed-dev.ts             # ./hutch run seed: fills the dev library
 ├─ vite.config.ts                  # builds the UI into the app's views
 ├─ src/
-│  ├─ bun/index.ts                 # main-process startup: DB, migrations, menu, window, RPC handlers, quit hook
-│  ├─ shared/rpc.ts                # the RPC schema, shared by both sides
+│  ├─ bun/index.ts                 # main-process startup: data folder per channel, DB, migrations, Keychain service, menu, window, RPC, backups
+│  ├─ shared/                      # used by both sides: plain data and functions
+│  │  ├─ rpc.ts                    # the RPC schema (CoreApi) and every type that crosses it
+│  │  ├─ kinds.ts                  # the kind registry: built-ins plus custom kinds
+│  │  └─ dates.ts                  # partial dates: check, order, format, parse what was typed
 │  ├─ core/                        # runs in Bun
-│  │  ├─ db/                       # open, transaction helper, migration runner, time helpers
-│  │  │  └─ migrations/            # 001_init.sql 002_defaults.sql …
-│  │  ├─ repo/                     # works.ts entries.ts events.ts series.ts settings.ts links.ts
-│  │  ├─ sources/                  # types.ts registry.ts tmdb.ts igdb.ts hardcover.ts openlibrary.ts
-│  │  │                            # mangaupdates.ts musicbrainz.ts lastfm.ts manual.ts <anime/manga>.ts
-│  │  ├─ net/                      # http.ts allowlist.ts ratelimit.ts
-│  │  ├─ covers.ts                 # download, sips thumbnail, colour, image cache
-│  │  ├─ kinds.ts                  # kind rules, medium groups, default units
-│  │  ├─ import/                   # normalise.ts compendium.ts letterboxd.ts backloggd.ts match.ts csv.ts
-│  │  ├─ export/                   # compendium.ts json.ts csv.ts
-│  │  ├─ backup/                   # backup.ts restore.ts snapshots.ts
-│  │  ├─ stats/queries.ts
-│  │  ├─ secrets.ts                # Keychain via /usr/bin/security
-│  │  └─ api.ts                    # the core API below, registered as RPC handlers
+│  │  ├─ app.ts                    # createCore: implements CoreApi, registered as RPC handlers
+│  │  ├─ db/                       # open, transaction helper, migration runner (foreign-keys-off rebuilds), time, ULIDs
+│  │  │  └─ migrations/            # 001_init 002_defaults 003_work_details 004_open_kinds 005_tier_rank
+│  │  ├─ works.ts entries.ts       # works and overrides; entries, events, automatic dates, tier ranks
+│  │  ├─ library.ts                # library cards, medium groups with "Other", tiers, moveInTier
+│  │  ├─ home.ts                   # Home shelves, Lately and the paged Diary
+│  │  ├─ stats.ts                  # the year in covers and the notes
+│  │  ├─ relations.ts              # series, links, link suggestions, "more from"
+│  │  ├─ roughlyWhen.ts            # undated finished entries and rough dates
+│  │  ├─ kinds.ts customKinds.ts   # zod vocabulary; custom kinds stored, saved, adopted
+│  │  ├─ settings.ts               # settings schemas and the Settings editors' checks
+│  │  ├─ presets.ts                # Plain and The original, offer and apply
+│  │  ├─ keyNeeds.ts               # which kinds only keyed sources can find
+│  │  ├─ sources/                  # types registry catalog service store tmdb igdb hardcover openlibrary
+│  │  │                            # kitsu tvmaze mangaupdates musicbrainz lastfm
+│  │  ├─ net/                      # http.ts allowlist.ts ratelimit.ts images.ts sourceFetch.ts
+│  │  ├─ covers.ts                 # download, sips thumbnail, colour, missing thumbnails, cover refill
+│  │  ├─ import/                   # compendium.ts letterboxd.ts backloggd.ts match.ts csv.ts service.ts seed.ts
+│  │  ├─ export/compendium.ts      # COMPENDIUM.md and entries.csv
+│  │  ├─ backup.ts                 # JSON backups, Export Everything, restore
+│  │  ├─ zip.ts                    # streaming ZIP writer and reader (no ZIP64)
+│  │  └─ secrets.ts                # Keychain via /usr/bin/security
 │  ├─ ui/                          # runs in the window
 │  │  ├─ index.html                # CSP meta tag
 │  │  ├─ theme.css                 # design tokens (@theme)
-│  │  ├─ rpc.ts                    # typed RPC client and TanStack Query hooks
-│  │  ├─ routes/                   # Library Tiers Browse Stats Import Settings Work About
-│  │  ├─ components/               # CoverCard RatingPicker ProgressStepper CommandPalette TierSection StatusTabs …
-│  │  ├─ hooks/                    # useEntries useSearch useBrowse useKeyboard
+│  │  ├─ rpc.ts                    # typed RPC client
+│  │  ├─ router.tsx                # routes; nav.ts, state.tsx, queryClient.ts beside it
+│  │  ├─ routes/                   # Home Library Tiers Browse Stats Review Import Settings Diary RoughlyWhen Work Catalogue
+│  │  │  ├─ settings/              # one file per Settings section: Appearance Sources TierLabels Kinds Groups Prefixes Aliases StartAgain Data
+│  │  │  └─ work/                  # the work page's parts: Layout Hero EntryRow ProgressStepper Journal Sections Related SeriesDialog History AddRow
+│  │  ├─ components/               # Cover CoverCard Palette QuickLook RatingPicker StatusBar Welcome KeyHint FindOnSources WorkForm Dialog …
+│  │  ├─ lib/                      # keys, selection, motion, formatting, kinds, restore, mutations
 │  │  └─ main.tsx
 │  └─ preview/                     # dev-only browser preview: real core, fixtures, RPC over a local WebSocket
-├─ fixtures/                       # trimmed API responses per source; synthetic COMPENDIUM and Letterboxd samples
+├─ fixtures/                       # trimmed API responses per source; a synthetic COMPENDIUM sample
 │  └─ private/                     # git-ignored: your real note and exports
 ├─ tests/
 ├─ .githooks/pre-commit            # gitleaks
 ├─ docs/SPEC.md                    # this document
 ├─ docs/design/                    # UI reference: clickable mock and tokens (not app code)
 ├─ assets/icon/                    # app icon: SVG sources, Icon Composer layers, generated AppIcon.iconset
-├─ .env.example
-├─ ATTRIBUTION.md
 └─ README.md
 ```
+
+`.env.example` and `ATTRIBUTION.md`, planned in earlier revisions, aren't in the repo **[Not built yet]**.
 
 ### Testing
 
@@ -1373,52 +1569,59 @@ compendium/
 - **UI:** checked in the browser preview; component tests are optional.
 - **Done-when checks** are split into automated checks and a short manual acceptance list (things only you can do: real keys, Keychain Access, your private files).
 
-**Core API.** These are the calls the UI makes, over typed RPC (schema in `src/shared/rpc.ts`). RPC calls are request and response, so search is one call per source rather than a stream. The UI fans out one `searchSource` per enabled source, and each result group appears as it arrives.
+**Core API.** These are the calls the UI makes, over typed RPC. `src/shared/rpc.ts` (`CoreApi`) is the real list; `src/core/app.ts` implements it. Each call takes one params object and returns a promise. Expected failures come back as `{ ok: false, error }` with a readable sentence; anything else is a bug and throws. RPC calls are request and response, so search is one call per source rather than a stream. The UI fans out one `searchSource` per enabled source, and each result group appears as it arrives. Abridged:
 
 ```ts
+// App and keys
+getAppInfo() · getSources() · saveKey({ account, value }) · removeKey({ account }) · testSource({ sourceId })
+openKeyPage({ sourceId }) · openSourcePage({ workId }) · revealInFinder({ target: 'dataFolder' | 'backupFolder' })
+keyNeeds(): KeyNeed[]                                   // kinds only keyed sources search, and whether the key is missing
+
+// Settings, kinds and presets
+getSettings() · chooseBackupFolder()
+listKinds(): { kinds: KindInfo[]; custom: CustomKind[]; works: Record<Kind, number> }
+saveCustomKinds({ kinds })                              // refuses to remove a kind your works still use
+getPresets(): { presets; chosen: string | null; offer: boolean } · applyPreset({ presetId })
+saveTiers({ tiers }) · saveMediumGroups({ groups }) · getAliases() · saveAliases({ aliases }) · savePalettePrefixes({ prefixes })
+
 // Library
-listEntries(f: { status?: Status[]; groups?: string[]; kinds?: Kind[];
-                 loved?: boolean; q?: string; sort: Sort }): Promise<EntryCard[]>
-getWork(workId: string): Promise<{ work: Work; entry: Entry | null; series: SeriesStrip[];
-                                   links: Link[]; suggestions: LinkSuggestion[] }>
-openHit(hit: CatalogHit): Promise<string>                          // stores the work, returns workId
-addFromHit(hit: CatalogHit, init: { status: Status; rating?: number; kind?: Kind }): Promise<Entry>
-addManual(input: ManualWork, init: { status: Status }): Promise<Entry>
-updateEntry(entryId: string, patch: EntryPatch): Promise<Entry>    // writes events in the same tx
-bumpProgress(entryId: string, delta: 1 | 0.5): Promise<Entry>
-startReread(entryId: string): Promise<Entry>                       // in_progress, progress cleared, rating kept
-deleteEntry(entryId: string): Promise<void>
-updateWork(workId: string, patch: WorkPatch): Promise<Work>        // manual works, or overrides on sourced ones
-refreshWork(workId: string): Promise<Work>
-rematchWork(workId: string, hit: CatalogHit): Promise<Work>        // moves the entry to the new work
-confirmLink(workId: string, s: LinkSuggestion): Promise<void>
-dismissLink(workId: string, s: LinkSuggestion): Promise<void>
-createSeries(name: string): Promise<Series>
-setSeriesMembers(seriesId: string, members: { workId: string; position: number }[]): Promise<void>
+getLibraryMeta(): { groups (with "Other"); tiers; kinds: KindInfo[]; prefixes }
+listLibrary({ status, group?, kind?, q?, sort }) · getWork({ workId }) · getHome()
+addManual({ work, status, cover? }) · updateWork({ workId, patch, cover? }) · pickImageFile()
+updateEntry({ entryId, patch })                         // writes events in the same transaction
+bumpProgress({ entryId, delta: 1 | 0.5 }) · startReread({ entryId }) · deleteEntry({ entryId })
+tiers({ lovedOnly }) · moveInTier({ entryId, beforeId })  // your order inside a tier row
 
-// Catalog
-searchLibrary(q: string): Promise<EntryCard[]>
-searchSource(source: SourceId, q: string, kinds: Kind[], requestId: string): Promise<CatalogHit[]>
-browse(q: BrowseQuery, requestId: string): Promise<{ hits: CatalogHit[]; cursor?: string }>
-cancel(requestId: string): void                                    // aborts fetches, drops queued limiter jobs
+// Search, browse and sources
+searchPlan({ scope }) · searchLibrary({ q }) · searchSource({ source, q, kinds, requestId })
+cancel({ requestId })                                   // aborts fetches, drops queued limiter jobs
+cacheImage({ url }) · previewHit(hitRef) · addFromHit({ ...hitRef, status, rating? })
+rematchWork({ workId, ...hitRef })                      // points the work at a source title; the entry stays
+browseOptions({ group }) · browse({ ...query, requestId })
 
-// Views
-tiers(o: { lovedOnly: boolean }): Promise<TierSection[]>
-stats(o: { includeProvisional: boolean }): Promise<StatsBundle>
+// Work relations (src/core/relations.ts)
+getWorkRelations({ workId }): { series; moreFrom; links; suggestions }
+getMoreFrom({ creators, excludeWorkId? })               // the catalogue page, matched by creator names
+confirmLinkSuggestion(key) · dismissLinkSuggestion(key) · unlinkWorks({ workId, otherWorkId, relation })
+listSeries() · addToSeries({ workId, series: { id } | { name }, position }) · removeFromSeries({ workId, seriesId })
+addWorkToLibrary({ workId, status })                    // a stored work you opened, such as a linked one
 
-// Import / export / backup
-pickFile(o: { directory?: boolean; types?: string[] }): Promise<string | null>   // Electrobun file dialog
-startImport(origin: 'compendium' | 'letterboxd' | 'backloggd',
-            input: { text: string } | { path: string }): Promise<ImportSession>  // file, folder or ZIP path
-resolveImportItem(itemId: string, choice: { hit?: CatalogHit; manual?: ManualWork;
-                  update?: string; skip?: true }): Promise<void>
-commitImport(sessionId: string): Promise<{ created: number; updated: number; skipped: number; pending: number }>
-exportCompendium(): Promise<string>   // returns the file path
-backupNow(): Promise<string>
-exportEverything(): Promise<string>                                // ZIP: JSON backup + all covers; returns the path
-restoreBackup(path: string): Promise<void>                         // accepts a JSON backup or an export ZIP
-revealInFinder(path: string): void
+// Import and review
+pickImportFile({ origin }) · startImport({ origin, text? | path? }) · getImportSession({ sessionId }) · listImportSessions()
+resolveImportItem({ itemId, choice }) · commitImport({ sessionId })
+listReview() · decideReviewItem({ itemId, choice }) · rematchReview({ itemIds? })
+
+// Export, backup and restore
+exportCompendium() · backupNow() · listBackups()
+pickExportFolder() · exportEverything({ folder }): { path; covers; missing }
+pickRestoreFile() · restoreBackup({ path }): { coversDownloading? }   // a .json backup or an export .zip
+
+// Stats, diary, rough dates
+getStats({ year, includeProvisional }) · getDiary({ before, group }): { days; next }
+listRoughlyWhen() · setRoughDate({ entryId, finishedOn })   // "2019", "2019-03", "2019-03-04" or null
 ```
+
+Not in the API yet: `refreshWork` (refresh metadata) **[Not built yet]**. Earlier drafts' `createSeries` and `setSeriesMembers` became `addToSeries` and `removeFromSeries`, and `confirmLink` / `dismissLink` became `confirmLinkSuggestion` / `dismissLinkSuggestion`.
 
 ## Build order
 
@@ -1476,7 +1679,7 @@ Eight milestones, each one usable on its own. The app replaces Apple Notes at M3
      - Hardcover, Open Library and MangaUpdates, moved here so books, comics and web novels import with covers and metadata.
      - The parser, built against your real note, plus the matcher, review queue and commit.
      - COMPENDIUM export and the round-trip test.
-     - JSON backups, migration snapshots, restore, "Export everything" and the first-launch "Start fresh / Restore" screen, moved here because from now on the DB is your only copy, and a backup you can't restore isn't a backup.
+     - JSON backups, migration snapshots, restore, "Export everything" and the first-launch "Start fresh / Restore" screen (built as the welcome on an empty Home), moved here because from now on the DB is your only copy, and a backup you can't restore isn't a backup.
    - **Done when:**
      - The synthetic sample passes every parser rule.
      - The round-trip test passes.
@@ -1516,13 +1719,16 @@ Eight milestones, each one usable on its own. The app replaces Apple Notes at M3
 | 3 | COMPENDIUM export keeps as much as possible: visible markers plus a hidden metadata comment per line. Still to confirm from the real note: how ♥ appears in it today | Decided | M3 |
 | 4 | Light and web novels share one group, "Light & Web Novels" (renamable in settings) | Decided | — |
 | 5 | One entry and one rating per work; rereads tracked with `times_completed`; parts a source lists as one work (Chainsaw Man Part 1/2) stay one work | Decided | — |
-| 6 | App identifier `io.github.trisslazaj.compendium` (GitHub name; plehr stays the Letterboxd/Backloggd handle) | Decided | — |
-| 7 | **Visual design direction:** clean and Mac-native; reference and proposed spec changes in `docs/design/README.md` | Decided (proposals pending) | M1 (UI build) |
+| 6 | App identifier `io.github.trisslazaj.compendium`, from the repo owner's GitHub name | Decided | — |
+| 7 | **Visual design direction:** clean and Mac-native; reference and proposed spec changes in `docs/design/README.md` | Decided (Home and Stats as a year in covers adopted in revision 7; the other proposals pending) | M1 (UI build) |
 | 8 | Mac only for v1 | Decided | — |
 | 9 | Music: albums only | Decided | — |
-| 10 | **API keys when moving Macs:** re-enter them (default), or include them in "Export everything" encrypted with a password | Default: re-enter | M3 |
+| 10 | **API keys when moving Macs:** re-enter them (default), or include them in "Export everything" encrypted with a password (not built) | Default: re-enter | M3 |
 | 11 | Repo: local first, then a private GitHub repo, public at v1 | Decided | — |
 | 12 | Nothing outside the repo folder except the app's own data folder, Keychain entries and the installed .app | Decided | — |
+| 13 | **Who it's for:** anyone who clones the repo, out of the box: presets on first run, custom kinds, and labels, groups, abbreviations and prefixes edited in Settings. Still no accounts, server, social features or scraping, and everyone brings their own keys | Decided | — |
+| 14 | **Sharing builds:** `./hutch run package` makes an unsigned, un-notarised ZIP, and whoever downloads it clears the quarantine flag once (no notarisation, as M7 already settled). Each copy uses its owner's own keys (Hardcover's PATs are meant for tools you run yourself, which still fits) | Decided (script not run yet) | — |
+| 15 | **Dev and stable builds** keep separate data folders and Keychain entries; a library moves between them with Export Everything and restore | Decided | — |
 
 ## Changes from the Nov 5 draft
 

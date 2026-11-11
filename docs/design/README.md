@@ -105,14 +105,17 @@ These map one to one onto the `@theme` block in `src/ui/theme.css`. Dark is the 
 
 | Screen | Route | What it is |
 |---|---|---|
-| Home | `#/home` | "Continue" shelf with progress, a "Waiting on new releases" line, the "Lately" diary (8 lines), then Recently Finished and Up Next shelves |
+| Home | `#/home` | "Continue" shelf with progress, a "Waiting on new releases" line, the "Lately" diary (8 lines), then Recently Finished and Up Next shelves. In the app, "Show All" next to Lately opens the Diary |
+| First-run welcome | `#/home` on an empty library (app only) | "Welcome to Compendium" with Search or Add, Import and Restore from a File…, then "Pick a starting point": a Plain / The original segmented control that previews three tier labels on hover. *Built, not in the mock; not yet reviewed in a real window.* |
 | Library | `#/library` | Status tabs with counts. Grid in status sections, or list view. Sort and media popups |
-| Work | `#/work/:id` | Big cover on the left (sticky) and the work's colour tinting the top of the page. Right side: title, creator, alt title, genres, synopsis, source link, entry row, journal fields, then the series strip, "More from", adaptations and history |
+| Work | `#/work/:id` | Big cover on the left (sticky) and the work's colour tinting the top of the page. Right side: title, creator, alt title, genres, synopsis, source link, entry row, journal fields, then the series strip, "More from", adaptations and history. In the app, also: tags as one quiet line under the genres, "Prequels & Sequels", the source's suggestions (26 px rows with Dismiss and Confirm, a few then "Show More"), and an "Add to Series…" dialog from the ⋯ menu. *Those additions are built, not in the mock; not yet reviewed in a real window.* |
 | Catalogue work | `#/c/:slug` | Same page for a Browse or palette hit, with Add to Backlog / Start Now / Mark Completed in place of the entry row |
-| Tiers | `#/tiers` | One section per tier, headed "★★★★★ *changed something in me*", one row per medium group, a "♥ Only" toggle, and Unrated at the end |
+| Tiers | `#/tiers` | One section per tier, headed "★★★★★ *changed something in me*", one row per medium group, a "♥ Only" toggle, and Unrated at the end. In the app, covers can be dragged within their row (or moved with ⌥← →) |
 | Browse | `#/browse` | Medium group tabs, Sort / Genre / Year popups, 30 results, then "Show 30 More" |
-| Stats | `#/stats` | Year tabs and a big serif year, a written lede ("You finished 5 things in 2026: 3 books and 2 games…"), then covers finished each month, newest first, with a one-line all-time summary |
-| Settings | `#/settings` | System Settings-style groups: appearance, tier labels, data folder |
+| Stats | `#/stats` | Year tabs and a big serif year, a written lede ("You finished 5 things in 2026: 3 books and 2 games…"), then covers finished each month, newest first, with a one-line all-time summary. In the app, a "Sometime in <year>" row after the months, an undated line linking to Roughly when?, and short notes |
+| Diary | `#/diary` (app only) | The whole diary in Lately's rows, newest day first, whole days per page with "Show Earlier", and an All Media popup. *Built, not in the mock; not yet reviewed in a real window.* |
+| Roughly when? | `#/roughly-when` (app only) | One compact row per finished entry with no finish date. The current row shows year buttons that sit in the same spot on every row, a month menu and Skip; typing a date and ↩ works too. Reached from Stats' undated line and from Import. *Built, not in the mock; not yet reviewed in a real window.* |
+| Settings | `#/settings` | System Settings-style groups: appearance, tier labels, data folder. In the app, also API keys, Media Kinds (with an add/edit dialog), Medium Groups (kind chips that move between groups), Palette Prefixes, Import Abbreviations, Start Again from a Preset, Export Everything and This Build. *The editors are built, not in the mock; not yet reviewed in a real window.* |
 
 ## Motion
 
@@ -143,4 +146,6 @@ These aren't in SPEC.md yet. Fold them in, or drop them, when M1 starts:
 
 ## Not designed yet
 
-Import and its review queue, first launch with an empty library and no keys, loading and error states, the offline badge, API keys in Settings, About and attribution (TMDB, Last.fm), and real covers. The real covers will change the feel more than anything else here.
+Import and its review queue, loading and error states, the offline badge, API keys in Settings, About and attribution (TMDB, Last.fm), and real covers. The real covers will change the feel more than anything else here.
+
+Built in the app without a design pass, and not yet reviewed in a real window (see the Screens table): the first-run welcome with the preset choice, the Diary, Roughly when?, the Settings editors (tier labels, media kinds, medium groups, palette prefixes, abbreviations, start again from a preset), the key hint line ("Movies need a TMDB key and games an IGDB key.") in the palette, Browse and Find on Sources, drag to rank in Tiers, and the work page's suggestion rows and Add to Series dialog.
