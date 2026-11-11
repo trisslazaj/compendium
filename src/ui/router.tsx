@@ -1,6 +1,7 @@
 import type React from "react";
-import { createHashHistory, createRootRoute, createRoute, createRouter } from "@tanstack/react-router";
+import { createHashHistory, createRootRoute, createRoute, createRouter, Outlet } from "@tanstack/react-router";
 import { Shell } from "./components/Shell";
+import { BarPage, IN_BAR } from "./routes/Bar";
 import { BrowsePage } from "./routes/Browse";
 import { CataloguePage } from "./routes/Catalogue";
 import { DiaryPage } from "./routes/Diary";
@@ -13,10 +14,11 @@ import { SettingsPage } from "./routes/Settings";
 import { StatsPage } from "./routes/Stats";
 import { TiersPage } from "./routes/Tiers";
 import { WorkPage } from "./routes/Work";
-import { api } from "./rpc";
+import { api, onNavigate } from "./rpc";
 import { queryClient } from "./queryClient";
 
-const rootRoute = createRootRoute({ component: Shell });
+// The system-wide command bar's window (routes/Bar.tsx) shows the palette alone: no sidebar, no toolbar.
+const rootRoute = createRootRoute({ component: IN_BAR ? Outlet : Shell });
 
 const route = <P extends string>(path: P, component: () => React.ReactNode) => createRoute({ getParentRoute: () => rootRoute, path, component });
 
@@ -34,6 +36,8 @@ const routeTree = rootRoute.addChildren([
 	// "Roughly when?": rough finish dates for undated entries, reached from Stats and from Import after
 	// a commit (not a sidebar view, so no ⌘ number).
 	route("/roughly-when", RoughlyWhenPage),
+	// The system-wide command bar's own window (src/bun/globalBar.ts). Never shown in the main window.
+	route("/bar", BarPage),
 	// Detail pages load their data before they render, so the view transition captures the finished
 	// page and the cover can morph into place (not a "Loading…" frame).
 	createRoute({
@@ -67,6 +71,9 @@ const routeTree = rootRoute.addChildren([
 // Hash history: the app is served from views://mainview/index.html, so routes live after the #.
 // Every navigation runs in a view transition: the page fades and rises, covers morph (theme.css).
 export const router = createRouter({ routeTree, history: createHashHistory(), defaultViewTransition: true });
+
+// A page the command bar opened ("show me") shows here, in the main window.
+if (!IN_BAR) onNavigate((to) => router.history.push(to));
 
 declare module "@tanstack/react-router" {
 	interface Register {

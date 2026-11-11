@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { z, ZodError } from "zod";
-import type { AppInfo, CoreApi, SourceStatus } from "../shared/rpc";
+import type { AppInfo, CoreApi, GlobalBarSetting, GlobalBarView, SourceStatus } from "../shared/rpc";
 import { CoverError, createCoverRefill, removeCover, setCover } from "./covers";
 import { getKinds, libraryKindCounts, readCustomKinds, saveCustomKinds } from "./customKinds";
 import { inspectSqlite, transaction, type Db } from "./db/database";
@@ -11,7 +11,7 @@ import { Status, UnknownKindError } from "./kinds";
 import { listLibrary, mediumGroups, moveInTier, tiers } from "./library";
 import type { FetchFn } from "./net/http";
 import { InvalidSecretError, isSecretAccount, type SecretStore } from "./secrets";
-import { getAliases, getSetting, saveAliases, saveMediumGroups, savePalettePrefixes, saveTiers, setSetting } from "./settings";
+import { getAliases, getSetting, readGlobalBar, saveAliases, saveGlobalBar, saveMediumGroups, savePalettePrefixes, saveTiers, setSetting } from "./settings";
 import { applyPreset, offerPreset, PRESETS } from "./presets";
 import { keyNeeds } from "./keyNeeds";
 import { SOURCES } from "./sources/catalog";
@@ -24,6 +24,7 @@ import { getStats } from "./stats";
 import * as relations from "./relations";
 import type { ImportOrigin } from "../shared/rpc";
 import { listRoughlyWhen, setRoughDate } from "./roughlyWhen";
+import { createCommands } from "./command";
 
 /** OS actions the core asks the shell for, so the core stays independent of Electrobun. */
 export interface Shell {
@@ -40,7 +41,30 @@ export interface Shell {
 	pickExportFolder?(startingFolder: string): Promise<string | null>;
 	/** A .json backup or an export .zip, starting in `startingFolder`. */
 	pickRestoreFile?(startingFolder: string): Promise<string | null>;
+
+	/** The system-wide command bar. Only the app has one (src/bun/globalBar.ts): tests and the browser preview leave it out. */
+	globalBar?: GlobalBarShell;
 }
+
+/** What the core asks of the system-wide command bar. The setting itself is stored by the core (settings.ts). */
+export interface GlobalBarShell {
+	/** Registers, re-registers or drops the shortcut to match the setting. Answers why it couldn't, or null. */
+	apply(setting: GlobalBarSetting): string | null;
+	/** Lets go of the shortcut while Settings records a new one (true), and takes it back (false). */
+	hold(on: boolean): void;
+	/** Why the shortcut isn't working now (null when it is, or it's off), and whether macOS lets Compendium see other apps' keys. */
+	status(): { error: string | null; trusted: boolean | null };
+	/** Hides the bar and gives focus back to the app you were in. */
+	hide(): void;
+	/** Hides the bar, brings the main window forward and shows this page there. */
+	open(to: string): void;
+}
+
+/** System Settings › Privacy & Security › Accessibility. */
+const ACCESSIBILITY_SETTINGS = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
+
+/** A page of the app, as the bar asks the main window to show it: "/work/…", never a URL. */
+const AppPath = z.string().max(500).regex(/^\/(?!\/)[^\s\\]*$/, "Not a page of the app.");
 
 export interface CoreDeps {
 	db: Db;
@@ -81,6 +105,8 @@ export function createCore(deps: CoreDeps): CoreApi {
 	const imports = createImportService({ db, sources, clock: deps.clock, afterCommit: async () => void (await backups.backupNow({})) });
 	// Covers a JSON restore couldn't bring download in the background, through the source service's
 	// image cache and rate limiters; each batch that lands refreshes the views that show covers.
+	// Commands in the ⌘K bar add from the sources through the palette's own add path.
+	const commands = createCommands({ db, clock: deps.clock, addFromHit: (p) => sources.addFromHit(p) });
 	const coverRefill = createCoverRefill({
 		db,
 		dataDir: deps.app.dataDir,
@@ -93,6 +119,12 @@ export function createCore(deps: CoreDeps): CoreApi {
 		const dir = backupFolder(db, deps.app.dataDir);
 		return existsSync(dir) ? dir : deps.app.dataDir;
 	};
+	// The command bar as Settings shows it: the stored setting, and how it's going right now.
+	const globalBarView = (): GlobalBarView => ({
+		...readGlobalBar(db),
+		available: Boolean(shell.globalBar),
+		...(shell.globalBar?.status() ?? { error: null, trusted: null }),
+	});
 
 	return {
 		async getAppInfo(): Promise<AppInfo> {
@@ -395,6 +427,43 @@ export function createCore(deps: CoreDeps): CoreApi {
 			} catch (e) {
 				return { ok: false, error: userError(e) };
 			}
+		},
+
+		// --- commands in the ⌘K bar (src/core/command.ts) -----------------------------------------
+		// The preview and the run come from one plan; undo only ever reaches the last command.
+
+		planCommand: async (p) => commands.plan(p),
+		runCommand: (p) => commands.run(p),
+		undoCommand: async (p) => commands.undo(p),
+
+		// --- the system-wide command bar (src/bun/globalBar.ts) ------------------------------------
+		// The setting is stored here; the shell registers the shortcut and runs the bar's window.
+
+		getGlobalBar: async () => globalBarView(),
+
+		async setGlobalBar(p) {
+			const r = saveGlobalBar(db, p, (s) => shell.globalBar?.apply(s) ?? null);
+			return r.ok ? { ok: true, view: globalBarView() } : { ok: false, error: r.error, view: globalBarView() };
+		},
+
+		async holdGlobalShortcut(p) {
+			shell.globalBar?.hold(z.object({ hold: z.boolean() }).parse(p).hold);
+			return { ok: true };
+		},
+
+		async openAccessibilitySettings() {
+			shell.openExternal(ACCESSIBILITY_SETTINGS);
+			return { ok: true };
+		},
+
+		async hideBar() {
+			shell.globalBar?.hide();
+			return { ok: true };
+		},
+
+		async openInMainWindow(p) {
+			shell.globalBar?.open(z.object({ to: AppPath }).parse(p).to);
+			return { ok: true };
 		},
 	};
 }

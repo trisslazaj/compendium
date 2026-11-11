@@ -11,3 +11,12 @@ export const NAV = [
 	{ to: "/import", label: "Import", key: "7", action: "import" },
 	{ to: "/settings", label: "Settings", key: "8", action: "settings" },
 ] as const;
+
+/**
+ * The sidebar's bottom group, in order. "hotkeys" isn't a view: it opens the Hotkeys overlay
+ * (components/Hotkeys.tsx) over whatever view you're on, and is never the highlighted item.
+ */
+export const SIDEBAR_BOTTOM = ["review", "import", "hotkeys", "settings"] as const;
+
+/** The Hotkeys item: `?` opens it from anywhere but a text field. */
+export const HOTKEYS = { label: "Hotkeys", key: "?" } as const;

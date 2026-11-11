@@ -4,7 +4,7 @@ import { Group, GroupRow, Heading } from "./parts";
 type Theme = "dark" | "light";
 const THEME_KEY = "compendium-theme";
 
-function storedTheme(): Theme {
+export function storedTheme(): Theme {
 	try {
 		return localStorage.getItem(THEME_KEY) === "light" ? "light" : "dark";
 	} catch {

@@ -1,8 +1,21 @@
 import { z } from "zod";
 import { createKindRegistry, isBuiltinKind } from "../shared/kinds";
-import type { AliasRow, Result } from "../shared/rpc";
+import type { AliasRow, GlobalBarSetting, Result } from "../shared/rpc";
+import { DEFAULT_SHORTCUT, MODIFIERS, normalizeShortcut, shortcutProblem } from "../shared/shortcut";
 import type { Db } from "./db/database";
 import { CustomKindsZ, KindId, UnknownKindError } from "./kinds";
+
+/** A system-wide shortcut, stored in one spelling (src/shared/shortcut.ts), and only one Compendium can use. */
+const ShortcutZ = z
+	.object({ modifiers: z.array(z.enum(MODIFIERS as [string, ...string[]])).max(4), key: z.string().max(10) })
+	.transform((s) => normalizeShortcut(s as GlobalBarSetting["shortcut"]))
+	.superRefine((s, ctx) => {
+		const problem = shortcutProblem(s);
+		if (problem) ctx.addIssue({ code: "custom", message: problem });
+	});
+
+/** The system-wide command bar (src/bun/globalBar.ts). */
+const GlobalBarZ = z.object({ enabled: z.boolean(), shortcut: ShortcutZ });
 
 // Every setting is stored as JSON in the settings table and validated here on read.
 export const SETTINGS = {
@@ -21,6 +34,8 @@ export const SETTINGS = {
 	custom_kinds: CustomKindsZ,
 	/** The preset applied last (src/core/presets.ts). Null until you pick one: Home offers the choice then. */
 	preset: z.string().min(1).nullable(),
+	/** The command bar you can open from any app. Off until you turn it on: it listens for a key in every app. */
+	global_bar: GlobalBarZ,
 } as const;
 
 export type SettingKey = keyof typeof SETTINGS;
@@ -30,6 +45,7 @@ const DEFAULTS: { [K in SettingKey]?: SettingValue<K> } = {
 	backup_dir: null,
 	custom_kinds: [],
 	preset: null,
+	global_bar: { enabled: false, shortcut: DEFAULT_SHORTCUT },
 };
 
 export class SettingMissingError extends Error {}
@@ -186,4 +202,35 @@ export function savePalettePrefixes(db: Db, input: unknown): Result {
 		prefixes.set(prefix, kind);
 	}
 	return attempt(() => setSetting(db, "palette_prefixes", Object.fromEntries(prefixes)));
+}
+
+// --- the system-wide command bar (src/bun/globalBar.ts) ---------------------------------------
+
+/** The command bar's setting, or the default (off) when what's stored can't be read: a bad row must never stop the app starting. */
+export function readGlobalBar(db: Db): GlobalBarSetting {
+	try {
+		return getSetting(db, "global_bar");
+	} catch {
+		return DEFAULTS.global_bar!;
+	}
+}
+
+const GlobalBarInput = z.object({ enabled: z.boolean().optional(), shortcut: ShortcutZ.optional() });
+
+/**
+ * Turns the command bar on or off, or changes its shortcut. `apply` makes it so (registers the
+ * shortcut) and answers why it couldn't; then the previous setting is stored and applied again, so
+ * Settings always shows what actually works.
+ */
+export function saveGlobalBar(db: Db, input: unknown, apply: (s: GlobalBarSetting) => string | null = () => null): Result {
+	const parsed = GlobalBarInput.safeParse(input);
+	if (!parsed.success) return fail(firstIssue(parsed.error));
+	const before = readGlobalBar(db);
+	const next: GlobalBarSetting = { enabled: parsed.data.enabled ?? before.enabled, shortcut: parsed.data.shortcut ?? before.shortcut };
+	setSetting(db, "global_bar", next);
+	const refused = apply(next);
+	if (!refused) return { ok: true };
+	setSetting(db, "global_bar", before);
+	apply(before);
+	return fail(refused);
 }

@@ -1,20 +1,24 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import type { CatalogHit, EntryCard, Kind, MediumGroup, Status } from "../../shared/rpc";
+import { completeAction } from "../../shared/command";
+import type { CatalogHit, Kind, MediumGroup, Status } from "../../shared/rpc";
 import { api } from "../rpc";
 import { useRefreshLibrary } from "../lib/mutations";
 import { STATUS_LABEL } from "../lib/format";
-import { isSquare, kindLabel, libraryMetaQuery } from "../lib/kinds";
+import { kindLabel, libraryMetaQuery } from "../lib/kinds";
 import { requestWorkFocus } from "../state";
-import { Cover, HitCover } from "./Cover";
 import { scaleIn } from "./Dialog";
 import { useSourceSearch } from "./FindOnSources";
 import { KeyHint } from "./KeyHint";
 import { WorkForm } from "./WorkForm";
+import { Hint, hitKey, Key, PaletteRow, type Owned, type Row } from "./palette/rows";
+import { useCommand } from "./palette/useCommand";
 
-// The ⌘K palette: the add flow (SPEC "Command palette"). Your library answers instantly; the
-// sources answer after 250 ms of quiet. ↓ moves into the results, where b / s / c act on a row.
+// The ⌘K palette: search and add (SPEC "Command palette"), and commands. Your library answers
+// instantly; the sources answer after 250 ms of quiet. ↓ moves into the results, where b / s / c act
+// on a row. Text that starts with an action word is a command instead ("read tbate 250"): the line
+// under the field says what ↩ will record, Tab completes, ↑ ↓ pick another title (palette/useCommand).
 
 /**
  * Kind prefixes: "mg: berserk" searches manga only. These are the defaults (002_defaults.sql); the
@@ -37,6 +41,9 @@ export const PREFIXES: Record<string, Kind> = {
 
 /** Kinds whose prefixes the footer shows as examples. */
 const HINT_KINDS: Kind[] = ["movie", "anime", "manga", "book", "game", "album"];
+
+/** The quiet line an empty bar shows: what a command looks like. */
+const EXAMPLES = ["read one piece 1100", "watched severance +3", "finish dune 4.5", "add blood meridian"];
 
 export interface ParsedQuery {
 	text: string;
@@ -66,15 +73,6 @@ export function nextScope(groups: MediumGroup[], current: string | null, back = 
 	return ids[(i + (back ? ids.length - 1 : 1)) % ids.length] ?? null;
 }
 
-type Row =
-	| { type: "card"; group: string; card: EntryCard }
-	| { type: "hit"; group: string; hit: CatalogHit }
-	| { type: "manual"; group: string };
-
-/** What happened to a hit while the palette was open, so its row can show ✓ without a refetch. */
-type Owned = { workId: string; entryId: string | null; status: Status | null };
-
-const hitKey = (h: CatalogHit) => `${h.source}:${h.sourceId}`;
 const STATUS_FOR: Record<string, Status> = { b: "backlog", s: "in_progress", c: "completed" };
 
 export function Palette({ onClose }: { onClose: () => void }) {
@@ -87,6 +85,9 @@ export function Palette({ onClose }: { onClose: () => void }) {
 	const [msg, setMsg] = useState<ReactNode>(null);
 	const [manual, setManual] = useState(false);
 	const [owned, setOwned] = useState<Record<string, Owned>>({});
+	// The grey completion only shows with the caret at the end of text that fits the field.
+	const [caretAtEnd, setCaretAtEnd] = useState(true);
+	const [fits, setFits] = useState(true);
 	const input = useRef<HTMLInputElement>(null);
 	const panel = useRef<HTMLDivElement>(null);
 	const list = useRef<HTMLDivElement>(null);
@@ -94,9 +95,24 @@ export function Palette({ onClose }: { onClose: () => void }) {
 	const meta = useQuery(libraryMetaQuery);
 	const groups = meta.data?.groups ?? [];
 	const prefixes = meta.data?.prefixes ?? PREFIXES;
-	const parsed = parsePaletteQuery(q, groups.find((g) => g.id === scope) ?? null, prefixes);
+	const scopeGroup = groups.find((g) => g.id === scope) ?? null;
+	const parsed = parsePaletteQuery(q, scopeGroup, prefixes);
 	const { text, kinds } = parsed;
 	const inScope = (k: Kind) => !kinds || kinds.includes(k);
+
+	// --- actions ---------------------------------------------------------------------------
+	const close = onClose;
+	const openWork = (workId: string) => {
+		close();
+		navigate({ to: "/work/$workId", params: { workId }, viewTransition: true });
+	};
+	const focusInput = () => {
+		setMode("input");
+		input.current?.focus();
+	};
+
+	const cmd = useCommand({ q, scope: scopeGroup?.kinds ?? null, prefixes, setQ, setMsg, openWork, focusInput });
+	const command = cmd.active;
 
 	const cont = useQuery({
 		queryKey: ["palette", "continue"],
@@ -106,33 +122,33 @@ export function Palette({ onClose }: { onClose: () => void }) {
 	const lib = useQuery({
 		queryKey: ["palette", "library", text],
 		queryFn: () => api.searchLibrary({ q: text }),
-		enabled: Boolean(text),
+		enabled: Boolean(text) && !command,
 		placeholderData: keepPreviousData,
 	});
-	const sources = useSourceSearch(text, kinds, { delay: 250 });
+	const searched = useSourceSearch(command ? "" : text, kinds, { delay: 250 });
+	const sources = command ? cmd.sources : searched;
+
+	// Tab's completion: the command's own, or an action word still being typed ("fi" → finish). Only
+	// while typing with the caret at the end, so Tab never takes text you can't see.
+	const ghost = mode === "input" && caretAtEnd ? (command ? cmd.ghost : completeAction(q, prefixes)) : null;
 
 	// --- rows ------------------------------------------------------------------------------
-	const rows: Row[] = [];
-	if (!text) {
+	let rows: Row[] = [];
+	if (command) rows = cmd.rows;
+	else if (!text) {
 		for (const card of (cont.data?.cards ?? []).filter((c) => inScope(c.kind)).slice(0, 6)) rows.push({ type: "card", group: "Continue", card });
 	} else {
 		for (const card of (lib.data ?? []).filter((c) => inScope(c.kind)).slice(0, 5)) rows.push({ type: "card", group: "In Your Library", card });
 		for (const g of sources.groups) for (const hit of g.hits.slice(0, 6)) rows.push({ type: "hit", group: `Add · ${g.name}`, hit });
 	}
-	rows.push({ type: "manual", group: rows.some((r) => r.type === "hit") ? (rows[rows.length - 1]?.group ?? "Add") : "Add" });
-	const selIdx = Math.min(sel, rows.length - 1);
+	if (!command) rows.push({ type: "manual", group: rows.some((r) => r.type === "hit") ? (rows[rows.length - 1]?.group ?? "Add") : "Add" });
+	const selIdx = command ? cmd.selIdx : Math.min(sel, rows.length - 1);
 	const failed = sources.groups.filter((g) => g.error);
 
-	// --- actions ---------------------------------------------------------------------------
-	const close = onClose;
-	const openWork = (workId: string) => {
-		close();
-		navigate({ to: "/work/$workId", params: { workId }, viewTransition: true });
-	};
 	const ownedOf = (hit: CatalogHit): Owned | null =>
 		owned[hitKey(hit)] ?? (hit.inLibrary ? { workId: hit.inLibrary.workId, entryId: hit.inLibrary.entryId, status: null } : null);
 
-	const act = async (row: Row | undefined, status: Status | null, cmd = false) => {
+	const act = async (row: Row | undefined, status: Status | null, andOpen = false) => {
 		if (!row) return;
 		if (row.type === "manual") return setManual(true);
 		try {
@@ -154,7 +170,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
 			}
 			const hit = row.hit;
 			const have = ownedOf(hit);
-			if (!status && !cmd) {
+			if (!status && !andOpen) {
 				if (have) return openWork(have.workId);
 				close();
 				return navigate({ to: "/c/$source/$kind/$sourceId", params: { source: hit.source, kind: hit.kind, sourceId: hit.sourceId }, viewTransition: true });
@@ -177,7 +193,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
 			}
 			setOwned((o) => ({ ...o, [hitKey(hit)]: { workId, entryId, status: st } }));
 			refresh();
-			if (st === "completed" || cmd) {
+			if (st === "completed" || andOpen) {
 				if (st === "completed") requestWorkFocus("rating");
 				return openWork(workId);
 			}
@@ -191,18 +207,33 @@ export function Palette({ onClose }: { onClose: () => void }) {
 		}
 	};
 
+	/** Takes Tab's completion: the text becomes what it completes to, caret at the end. */
+	const accept = (next: string) => {
+		setQ(next);
+		setSel(0);
+		setMsg(null);
+		setCaretAtEnd(true);
+		focusInput();
+	};
+
 	// --- keyboard --------------------------------------------------------------------------
 	// One capture-phase listener owns the keyboard while the palette is open, so nothing on the
 	// page underneath reacts. The latest state is read through a ref.
-	const live = useRef({ q, rows, selIdx, mode, groups, scope, manual, act });
-	live.current = { q, rows, selIdx, mode, groups, scope, manual, act };
+	const live = useRef({ q, rows, selIdx, mode, groups, scope, manual, act, command, ghost, cmd, accept });
+	live.current = { q, rows, selIdx, mode, groups, scope, manual, act, command, ghost, cmd, accept };
 
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
 			const s = live.current;
 			if (s.manual) return; // the Add Manually form handles its own keys
-			if ((e.metaKey || e.ctrlKey) && e.key !== "Enter") return; // ⌘K closes through the Shell
 			if (e.isComposing) return;
+			// ⌘Z right after a command (the bar is empty again) undoes it, while its pill is up.
+			if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && !e.shiftKey && !s.q && s.cmd.undoLive) {
+				e.preventDefault();
+				e.stopPropagation();
+				return s.cmd.undo();
+			}
+			if ((e.metaKey || e.ctrlKey) && e.key !== "Enter") return; // ⌘K closes through the Shell
 			e.stopPropagation();
 			const k = e.key;
 			const typeBack = () => {
@@ -215,10 +246,19 @@ export function Palette({ onClose }: { onClose: () => void }) {
 			}
 			if (k === "Tab") {
 				e.preventDefault();
+				// Grey text after the caret: Tab takes it. In a command Tab only ever completes.
+				if (s.ghost && !e.shiftKey) return s.accept(s.ghost.accept);
+				if (s.command) return;
 				setScope(nextScope(s.groups, s.scope, e.shiftKey));
 				setSel(0);
 				setMsg(null);
 				return;
+			}
+			if (s.command && (k === "ArrowDown" || k === "ArrowUp")) {
+				// The caret stays in the text: ↑ ↓ choose which title the command means.
+				e.preventDefault();
+				setMsg(null);
+				return s.cmd.move(k === "ArrowDown" ? 1 : -1);
 			}
 			if (k === "ArrowDown") {
 				e.preventDefault();
@@ -240,6 +280,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
 			}
 			if (k === "Enter") {
 				e.preventDefault();
+				if (s.command) return void s.cmd.run();
 				void s.act(s.rows[s.selIdx], null, e.metaKey || e.ctrlKey);
 				return;
 			}
@@ -269,13 +310,29 @@ export function Palette({ onClose }: { onClose: () => void }) {
 	useEffect(() => {
 		list.current?.querySelector("[data-on]")?.scrollIntoView({ block: "nearest" });
 	}, [selIdx, mode]);
+	useLayoutEffect(() => {
+		const el = input.current;
+		setFits(!el || el.scrollWidth <= el.clientWidth);
+	}, [q]);
 
 	if (manual) return <WorkForm initialTitle={text} onClose={close} />;
 
 	// --- render ----------------------------------------------------------------------------
 	const results = mode === "results";
+	const ghostHint = ghost && fits ? ghost.hint : "";
 	let lastGroup = "";
 	const body: ReactNode[] = [];
+	// An empty bar: one quiet line of what a command looks like, above Continue.
+	if (!q.trim()) {
+		body.push(
+			<div key="examples" className="truncate whitespace-nowrap px-2.5 pb-1 pt-2 text-[11.5px] text-text-3">
+				Try{" "}
+				{EXAMPLES.map((ex) => (
+					<Key key={ex}>{ex}</Key>
+				))}
+			</div>,
+		);
+	}
 	rows.forEach((row, i) => {
 		if (row.group !== lastGroup) {
 			lastGroup = row.group;
@@ -300,19 +357,28 @@ export function Palette({ onClose }: { onClose: () => void }) {
 				text={text}
 				on={i === selIdx}
 				results={results}
+				command={command}
 				owned={row.type === "hit" ? ownedOf(row.hit) : null}
-				onHover={() => i !== selIdx && setSel(i)}
-				onClick={() => void act(row, null)}
+				onHover={() => !command && i !== selIdx && setSel(i)}
+				onClick={() => (command ? cmd.choose(i) : void act(row, null))}
 			/>,
 		);
 	});
+	if (command && cmd.sources.searching && rows.length > 0) {
+		body.push(
+			<div key="searching" className="animate-pulse px-2.5 pb-1 pt-2 text-[11.5px] text-text-3">
+				Searching sources…
+			</div>,
+		);
+	}
 
+	const line = cmd.line;
 	return (
-		<div data-dialog className="fixed inset-0 z-[60] flex items-start justify-center bg-black/20 pt-[12vh]" onMouseDown={close}>
+		<div data-dialog data-palette className="fixed inset-0 z-[60] flex items-start justify-center bg-black/20 pt-[12vh]" onMouseDown={close}>
 			<div
 				ref={panel}
 				role="dialog"
-				aria-label="Search or add"
+				aria-label="Search, add, or type a command"
 				onMouseDown={(e) => e.stopPropagation()}
 				className="frosted w-[min(660px,calc(100%-60px))] overflow-hidden rounded-[14px] text-text shadow-[0_0_0_0.5px_rgba(0,0,0,0.55),inset_0_0_0_0.5px_rgba(255,255,255,0.1),0_30px_80px_rgba(0,0,0,0.5)]"
 			>
@@ -321,23 +387,43 @@ export function Palette({ onClose }: { onClose: () => void }) {
 						<circle cx="7" cy="7" r="4.8" />
 						<path d="m10.6 10.6 3.4 3.4" strokeLinecap="round" />
 					</svg>
-					<input
-						ref={input}
-						value={q}
-						onChange={(e) => {
-							setQ(e.target.value);
-							setSel(0);
-							setMsg(null);
-							setMode("input");
-						}}
-						onFocus={() => setMode("input")}
-						placeholder="Search your library or add something"
-						autoComplete="off"
-						spellCheck={false}
-						className={`min-w-0 flex-1 border-0 bg-transparent text-[19px] outline-none placeholder:text-text-3 ${results ? "text-text-3" : "text-text"}`}
-					/>
+					<div className="relative min-w-0 flex-1">
+						{/* Tab's completion, in grey right after what's typed: an invisible copy of the text pushes it into place. */}
+						{ghostHint && (
+							<div aria-hidden className="pointer-events-none absolute inset-0 flex items-center overflow-hidden whitespace-pre text-[19px]">
+								<span className="invisible">{q}</span>
+								<span className="text-text-3">{ghostHint}</span>
+							</div>
+						)}
+						<input
+							ref={input}
+							value={q}
+							onChange={(e) => {
+								setQ(e.target.value);
+								setSel(0);
+								setMsg(null);
+								setMode("input");
+							}}
+							onSelect={(e) => {
+								const el = e.currentTarget;
+								setCaretAtEnd(el.selectionStart === el.value.length && el.selectionEnd === el.value.length);
+							}}
+							onFocus={() => setMode("input")}
+							placeholder="Search, add, or type a command"
+							autoComplete="off"
+							spellCheck={false}
+							className={`relative w-full border-0 bg-transparent text-[19px] outline-none placeholder:text-text-3 ${results ? "text-text-3" : "text-text"}`}
+						/>
+					</div>
 					<span className="flex h-[22px] shrink-0 items-center rounded-full bg-fill-2 px-2.5 text-[11.5px] text-text-2">{parsed.label}</span>
 				</div>
+				{/* What ↩ will record, before it's pressed; or, when it can't run, why. */}
+				{command && (
+					<div className={`flex h-[34px] items-center gap-2 border-b border-line px-4 text-[13px] ${line?.tone === "run" ? "text-text" : "text-text-3"}`}>
+						<span className={`min-w-0 flex-1 truncate ${line?.tone === "wait" ? "animate-pulse" : ""}`}>{line?.text ?? " "}</span>
+						{line?.tone === "run" && <span className="shrink-0 text-[11.5px] text-text-2">{cmd.busy ? "…" : "↩"}</span>}
+					</div>
+				)}
 				<div ref={list} className="max-h-[min(420px,56vh)] overflow-y-auto p-1.5">
 					{body}
 					{failed.length > 0 && !sources.searching && (
@@ -347,7 +433,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
 					)}
 					{/* Scoped to movies or games without the key: say so, rather than quietly finding nothing. */}
 					<KeyHint
-						scope={kinds}
+						scope={command ? (cmd.search?.kinds ?? null) : kinds}
 						className="px-2.5 pb-1 pt-2 text-[11px] text-text-3"
 						onOpenSettings={() => {
 							close();
@@ -357,7 +443,17 @@ export function Palette({ onClose }: { onClose: () => void }) {
 				</div>
 				<div className="flex flex-wrap gap-3.5 border-t border-line px-4 py-2 text-[11.5px] text-text-3">
 					{msg ? (
-						<span className="text-text">{msg}</span>
+						<>
+							<span className="min-w-0 truncate text-text">{msg}</span>
+							{cmd.undoLive && !q && <Hint k="⌘Z">Undo</Hint>}
+						</>
+					) : command ? (
+						<>
+							<Hint k="Tab">Complete</Hint>
+							<Hint k="↑↓">Choose</Hint>
+							<Hint k="↩">Run</Hint>
+							<Hint k="esc">Close</Hint>
+						</>
 					) : results ? (
 						<>
 							<Hint k="b">Backlog</Hint>
@@ -368,7 +464,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
 						</>
 					) : (
 						<>
-							<Hint k="Tab">Scope</Hint>
+							<Hint k="Tab">{ghost ? "Complete" : "Scope"}</Hint>
 							<span>
 								{/* Your own prefixes (they're editable in Settings) for a few common kinds. */}
 								{HINT_KINDS.map((k) => {
@@ -391,102 +487,3 @@ export function Palette({ onClose }: { onClose: () => void }) {
 		</div>
 	);
 }
-
-function PaletteRow({
-	row,
-	text,
-	on,
-	results,
-	owned,
-	onHover,
-	onClick,
-}: {
-	row: Row;
-	text: string;
-	on: boolean;
-	results: boolean;
-	owned: Owned | null;
-	onHover: () => void;
-	onClick: () => void;
-}) {
-	const solid = on && results;
-	const base = `flex min-h-[46px] items-center gap-3 rounded-lg px-2.5 py-[5px] ${solid ? "bg-accent text-white" : on ? "bg-fill-2" : ""}`;
-	const dim = solid ? "text-white/85" : "text-text-3";
-	const keys = on && (
-		<span className={`shrink-0 whitespace-nowrap text-[11.5px] ${solid ? "text-white/85" : "text-text-2"}`}>
-			{results ? (
-				<>
-					↩ Open <Key solid>b</Key> Backlog <Key solid>s</Key> Start <Key solid>c</Key> Done
-				</>
-			) : (
-				"↩ Open · ↓ for actions"
-			)}
-		</span>
-	);
-
-	if (row.type === "manual") {
-		return (
-			<div data-on={on || undefined} className={base} onMouseMove={onHover} onClick={onClick}>
-				<span className={`w-6 text-center text-[17px] ${solid ? "text-white" : "text-text-2"}`}>+</span>
-				<span className="min-w-0 flex-1 truncate">
-					Add manually{text ? <>: <b className="font-medium">“{text}”</b></> : "…"}
-				</span>
-				{on && <span className={`text-[11.5px] ${solid ? "text-white/85" : "text-text-2"}`}>↩</span>}
-			</div>
-		);
-	}
-
-	const isCard = row.type === "card";
-	const title = isCard ? row.card.title : row.hit.title;
-	const kind = isCard ? row.card.kind : row.hit.kind;
-	const year = isCard ? row.card.year : row.hit.year;
-	const by = isCard ? row.card.creator : (row.hit.creators[0]?.name ?? row.hit.subtitle);
-	const guessed = !isCard && row.hit.kindFrom === "heuristic";
-	const right = isCard ? (
-		<span className={`shrink-0 whitespace-nowrap text-[11.5px] ${dim}`}>
-			{STATUS_LABEL[row.card.status]}
-			{row.card.progressLabel ? ` · ${row.card.progressLabel}` : ""}
-		</span>
-	) : owned ? (
-		<span className={`shrink-0 whitespace-nowrap text-[11.5px] ${dim}`}>
-			<span className={`mr-1.5 font-bold ${solid ? "text-white" : "text-accent"}`}>✓</span>
-			{owned.status ? STATUS_LABEL[owned.status] : "In library"}
-		</span>
-	) : null;
-
-	return (
-		<div data-on={on || undefined} className={base} onMouseMove={onHover} onClick={onClick}>
-			<span className="shrink-0">
-				{isCard ? (
-					<Cover title={title} kind={kind} src={row.card.thumb} width={isSquare(kind) ? 30 : 24} />
-				) : (
-					<HitCover title={title} kind={kind} url={row.hit.thumbUrl ?? row.hit.coverUrl} width={isSquare(kind) ? 30 : 24} />
-				)}
-			</span>
-			<div className="min-w-0 flex-1">
-				<div className="truncate">
-					<b className="font-medium">{title}</b> {year && <span className={`text-[12px] ${dim}`}>{year}</span>}{" "}
-					<span
-						title={guessed ? "Kind guessed from the source; change it on the work page" : undefined}
-						className={`ml-1 rounded px-1.5 py-px text-[10.5px] font-semibold ${solid ? "bg-white/20 text-white/85" : "bg-fill text-text-2"}`}
-					>
-						{kindLabel(kind)}
-						{guessed ? "?" : ""}
-					</span>
-				</div>
-				{by && <div className={`truncate text-[11.5px] ${solid ? "text-white/85" : "text-text-2"}`}>{by}</div>}
-			</div>
-			{on ? keys : right}
-		</div>
-	);
-}
-
-const Key = ({ children, solid }: { children: ReactNode; solid?: boolean }) => (
-	<i className={`mx-0.5 rounded px-[5px] py-px not-italic ${solid ? "bg-white/20" : "bg-fill-2"}`}>{children}</i>
-);
-
-const Hint = ({ k, children }: { k: string; children: ReactNode }) => (
-	<span>
-		<Key>{k}</Key> {children}
-	</span>
-);

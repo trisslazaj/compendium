@@ -593,6 +593,77 @@ export interface SeriesSummary {
 	size: number;
 }
 
+// --- commands in the ⌘K bar: "read tbate 250" (src/shared/command.ts, src/core/command.ts) ------
+
+/** What a command does: log progress (read, watched, played…), finish, start, rate, ♥, set a status, or open. */
+export type CommandAction = "log" | "finish" | "start" | "rate" | "love" | "unlove" | "add" | "hold" | "drop" | "caught" | "open";
+
+/** A source hit the bar can add: its ref, and its titles to match the typed words against. */
+export interface CommandHit extends HitRef {
+	title: string;
+	altTitles?: string[];
+}
+
+/** The row you picked under the bar, when it isn't the best match: a library entry or a source hit. */
+export type CommandPick = { entryId: string } | { hit: CommandHit };
+
+export interface CommandRequest {
+	/** Everything in the bar, kind prefix included. */
+	text: string;
+	/** The Tab scope's kinds (null: all). A prefix in the text beats it. */
+	kinds: Kind[] | null;
+	pick?: CommandPick | null;
+}
+
+export interface CommandPlan {
+	/** The text this plan is for, so the window can tell an answer that's out of date. */
+	text: string;
+	action: CommandAction;
+	/** Library matches for the title, best first: the rows under the bar. */
+	candidates: EntryCard[];
+	/** Nothing in the library matches and the action can add: search the sources for this, then plan again with a hit. */
+	search: { query: string; kinds: Kind[] | null } | null;
+	/** The entry or hit ↩ acts on; null when there's none yet. */
+	target: { entryId: string; workId: string } | { hit: HitRef } | null;
+	/** Exactly what ↩ records, in one line: "Dune · In Progress → Completed · ★★★★½ · finished 2019". Null when it can't run. */
+	preview: string | null;
+	/** Why ↩ can't run yet, in plain words: what to type next, or what's wrong ("That's in the future."). */
+	problem: string | null;
+	/** Tab's completion: the whole text after accepting it, and the grey text shown after what was typed. */
+	ghost: { accept: string; hint: string } | null;
+}
+
+export type CommandRun =
+	/** `undo` is the token undoCommand takes (null: nothing to undo, e.g. open); `open` is a work to show. */
+	| { ok: true; message: string; undo: string | null; open: string | null }
+	| { ok: false; error: string };
+
+// --- the system-wide command bar (src/bun/globalBar.ts, src/shared/shortcut.ts) -----------------
+// A small floating window with only the palette, opened by a shortcut from any app. Off by default.
+
+export type ShortcutModifier = "control" | "option" | "shift" | "command";
+
+/** A system-wide shortcut: modifiers and one key ("K", "7" or "Space"). */
+export interface Shortcut {
+	modifiers: ShortcutModifier[];
+	key: string;
+}
+
+/** Settings key global_bar. */
+export interface GlobalBarSetting {
+	enabled: boolean;
+	shortcut: Shortcut;
+}
+
+export interface GlobalBarView extends GlobalBarSetting {
+	/** False where there's no system-wide bar at all: the browser preview. */
+	available: boolean;
+	/** Why the shortcut isn't working right now (it couldn't be set up at launch); null when it is, or it's off. */
+	error: string | null;
+	/** Whether macOS lets Compendium see keys pressed in other apps (Privacy & Security › Accessibility). Null: can't tell. */
+	trusted: boolean | null;
+}
+
 export interface CoreApi {
 	// app and settings (M0)
 	getAppInfo(p: Record<string, never>): Promise<AppInfo>;
@@ -753,6 +824,30 @@ export interface CoreApi {
 	 * it with null. Never before the work's release year, never in the future. Recorded in its history.
 	 */
 	setRoughDate(p: { entryId: string; finishedOn: string | null }): Promise<{ ok: true; finishedOn: string | null } | { ok: false; error: string }>;
+
+	// commands in the ⌘K bar (src/core/command.ts). The preview and the run come from the same plan.
+	/** What ↩ would do with this text, without doing it: the match, the preview line, Tab's completion. */
+	planCommand(p: CommandRequest): Promise<CommandPlan>;
+	/** Plans the text again and runs it, unless its preview is no longer `expect` (something changed since). */
+	runCommand(p: CommandRequest & { expect: string }): Promise<CommandRun>;
+	/** Puts back exactly what the last command changed and drops the history it wrote. Only the last command. */
+	undoCommand(p: { token: string }): Promise<Result>;
+
+	// the system-wide command bar (src/bun/globalBar.ts). Off by default.
+	getGlobalBar(p: Record<string, never>): Promise<GlobalBarView>;
+	/**
+	 * Turns the bar on or off, or changes its shortcut, and applies it at once. A shortcut Compendium
+	 * can't use, or macOS won't let it set up, is refused and the previous setting stays.
+	 */
+	setGlobalBar(p: Partial<GlobalBarSetting>): Promise<{ ok: true; view: GlobalBarView } | { ok: false; error: string; view: GlobalBarView }>;
+	/** While Settings records a new shortcut, the current one is let go (hold: true), so pressing it records it. */
+	holdGlobalShortcut(p: { hold: boolean }): Promise<Result>;
+	/** Opens System Settings at Privacy & Security › Accessibility. */
+	openAccessibilitySettings(p: Record<string, never>): Promise<Result>;
+	/** From the bar's window: hide it and give focus back to the app you were in. */
+	hideBar(p: Record<string, never>): Promise<Result>;
+	/** From the bar's window: hide it, bring the main window forward and show this page there ("/work/…"). */
+	openInMainWindow(p: { to: string }): Promise<Result>;
 }
 
 export type CoreMethod = keyof CoreApi;
@@ -772,4 +867,6 @@ export interface UiMessages {
 	queue: { source: string; name: string; queued: number; throttled: boolean };
 	/** Something changed in the background (import matching progress, a refresh): refetch these query keys. */
 	invalidate: { keys: string[] };
+	/** The command bar opened a page: show it in the main window ("/work/…"). */
+	navigate: { to: string };
 }

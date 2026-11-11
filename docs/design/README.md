@@ -68,7 +68,7 @@ These map one to one onto the `@theme` block in `src/ui/theme.css`. Dark is the 
 ## Shell
 
 - **Sidebar:** full height, traffic lights over it, and the mark (the doorway, see [assets/icon/](../../assets/icon/README.md)) plus "Compendium".
-  - Items: Home, Library, Tiers, Browse, Stats; Import and Settings pinned to the bottom.
+  - Items: Home, Library, Tiers, Browse, Stats; Review, Import, Hotkeys and Settings pinned to the bottom. Hotkeys (a keyboard icon) isn't a view: it opens the Hotkeys overlay over the current one and is never the highlighted item.
   - Selection is a rounded fill with an accent icon.
 - **Toolbar:**
   - Back and forward (⌘[ ⌘]), then the view title with an optional subtitle.
@@ -98,6 +98,8 @@ These map one to one onto the `@theme` block in `src/ui/theme.css`. Dark is the 
   - ✓ marks works already owned. The last row is always "Add manually".
   - ↓ enters results mode: the selected row turns solid accent and b, s, c and ↩ act on it. Any other key goes back to typing.
   - Tab cycles the scope; prefixes like `m:` and `mg:` narrow it to one kind. The palette stays open after b or s, so you can add several things in a row.
+  - Text that starts with an action word is a command (`read tbate 250`, `finish dune 4.5 2019`, `add blood meridian`; the grammar is in SPEC "Command palette"). What's left to type shows in grey right after the caret and Tab takes it; a quiet line under the field says exactly what ↩ will record, or why it can't; the rows are the titles it could mean, and ↑ ↓ pick one without leaving the field. After ↩ the field clears for the next command and the pill offers Undo (⌘Z too). An empty palette shows one quiet line of example commands above Continue.
+- **Hotkeys overlay (`?`, or Hotkeys in the sidebar):** every shortcut on one frosted sheet, in the palette's material, radius and scale-in, centred and scrolling when the window is short. Short headed groups flow down three columns (two in a narrow window); each row is the palette's key cap on the left and a few plain words on the right, typed commands span the row, and mouse moves are written out. Esc, `?` again or a click outside closes it, and no page key fires behind it. It sits above Quick Look and the notices, level with the palette (opening one closes the other). The list lives in `src/ui/lib/shortcuts.ts`.
 
 ## Screens
 
@@ -146,4 +148,4 @@ These aren't in SPEC.md yet. Fold them in, or drop them, when M1 starts:
 
 Import and its review queue, loading and error states, the offline badge, API keys in Settings, About and attribution (TMDB, Last.fm), and real covers. The real covers will change the feel more than anything else here.
 
-Built in the app without a design pass, and not yet reviewed in a real window (see the Screens table): the first-run welcome with the preset choice, the Diary, Roughly when?, the Settings editors (tier labels, media kinds, medium groups, palette prefixes, abbreviations, start again from a preset), the key hint line ("Movies need a TMDB key and games an IGDB key.") in the palette, Browse and Find on Sources, drag to rank in Tiers, and the work page's suggestion rows and Add to Series dialog.
+Built in the app without a design pass, and not yet reviewed in a real window (see the Screens table): the first-run welcome with the preset choice, the Diary, Roughly when?, the Settings editors (tier labels, media kinds, medium groups, palette prefixes, abbreviations, start again from a preset), the key hint line ("Movies need a TMDB key and games an IGDB key.") in the palette, Browse and Find on Sources, drag to rank in Tiers, the work page's suggestion rows and Add to Series dialog, and the Hotkeys overlay.

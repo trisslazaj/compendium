@@ -38,6 +38,17 @@ export function onInvalidate(listener: InvalidateListener): () => void {
 }
 const emitInvalidate = (keys: string[]) => invalidateListeners.forEach((l) => l(keys));
 
+// The command bar (routes/Bar.tsx) opens pages in the main window: the main process passes them on.
+type NavigateListener = (to: string) => void;
+const navigateListeners = new Set<NavigateListener>();
+
+/** Subscribe to "show this page" ("/work/…"), sent when the command bar opened something. */
+export function onNavigate(listener: NavigateListener): () => void {
+	navigateListeners.add(listener);
+	return () => navigateListeners.delete(listener);
+}
+const emitNavigate = (to: string) => navigateListeners.forEach((l) => l(to));
+
 /** True inside the real app; false in the browser preview. */
 export const inApp = typeof window !== "undefined" && "__electrobun" in window;
 
@@ -52,6 +63,7 @@ function electrobunTransport(): Call {
 				menu: ({ action }) => emitMenu(action),
 				queue: (status) => emitQueue(status),
 				invalidate: ({ keys }) => emitInvalidate(keys),
+				navigate: ({ to }) => emitNavigate(to),
 			},
 		},
 	});

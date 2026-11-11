@@ -1,0 +1,571 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createCommands } from "../src/core/command";
+import { openDatabase, transaction } from "../src/core/db/database";
+import { migrate } from "../src/core/db/migrate";
+import * as entries from "../src/core/entries";
+import { memoryStore } from "../src/core/secrets";
+import { createSourceService } from "../src/core/sources/service";
+import { hit, type SourceAdapter, type SourceDetails } from "../src/core/sources/types";
+import { insertManualWork } from "../src/core/works";
+import { completeAction, parseArgs, readCommand, titleScore } from "../src/shared/command";
+import type { CommandPick, Kind, Status, WorkInput } from "../src/shared/rpc";
+
+// The ⌘K bar's commands: the grammar (src/shared/command.ts), and resolving, previewing, running
+// and undoing them against an in-memory library (src/core/command.ts).
+
+const TODAY = "2026-11-11";
+
+// --- the grammar ---------------------------------------------------------------------------------
+
+describe("reading a command", () => {
+	test("an action word and a space make a command; the words after it keep their places", () => {
+		const c = readCommand("read tbate 250")!;
+		expect(c.action).toBe("log");
+		expect(c.words.map((w) => [w.text, w.at])).toEqual([
+			["tbate", 5],
+			["250", 11],
+		]);
+		expect(readCommand("Watched severance +3")!.action).toBe("log");
+		expect(readCommand("done dune")!.action).toBe("finish");
+		expect(readCommand("pause frieren")!.action).toBe("hold");
+		expect(readCommand("backlog x")!.action).toBe("add");
+	});
+
+	test("a search that merely starts like one stays a search", () => {
+		expect(readCommand("read")).toBeNull();
+		expect(readCommand("Reader")).toBeNull();
+		expect(readCommand("dune")).toBeNull();
+	});
+
+	test("a kind prefix works before or after the action word", () => {
+		const prefixes = { mg: "manga", m: "movie" } as Record<string, Kind>;
+		expect(readCommand("mg: read berserk 10", prefixes)).toMatchObject({ action: "log", kind: "manga" });
+		const c = readCommand("add m: dune", prefixes)!;
+		expect(c.kind).toBe("movie");
+		expect(c.words.map((w) => w.text)).toEqual(["dune"]);
+		expect(readCommand("read re:zero 3", prefixes)!.words[0]!.text).toBe("re:zero");
+	});
+
+	test("Tab completes a partial action word, common verbs first", () => {
+		expect(completeAction("fi")).toEqual({ accept: "finish ", hint: "nish" });
+		expect(completeAction("re")?.accept).toBe("read ");
+		expect(completeAction("wa")?.accept).toBe("watched ");
+		expect(completeAction("read")).toEqual({ accept: "read ", hint: "" });
+		expect(completeAction("r")).toBeNull();
+		expect(completeAction("dune")).toBeNull();
+		expect(completeAction("read tb")).toBeNull();
+	});
+});
+
+describe("arguments", () => {
+	test("positions: a number, +N, s2e4, a unit and a number", () => {
+		expect(parseArgs("log", ["250"], TODAY)).toEqual({ position: { type: "at", value: 250, season: null, unit: null } });
+		expect(parseArgs("log", ["+3"], TODAY)?.position).toEqual({ type: "more", count: 3 });
+		expect(parseArgs("log", ["s2e4"], TODAY)?.position).toEqual({ type: "at", value: 4, season: 2, unit: "episode" });
+		expect(parseArgs("log", ["s2", "e4"], TODAY)?.position).toMatchObject({ season: 2, value: 4 });
+		expect(parseArgs("log", ["ch", "250"], TODAY)?.position).toMatchObject({ value: 250, unit: "chapter" });
+		expect(parseArgs("log", ["v10"], TODAY)?.position).toMatchObject({ value: 10, unit: "volume" });
+		expect(parseArgs("log", ["ep", "3"], TODAY)?.position).toMatchObject({ value: 3, unit: "episode" });
+		expect(parseArgs("log", ["102.5"], TODAY)?.position).toMatchObject({ value: 102.5 });
+		expect(parseArgs("log", [], TODAY)).toEqual({});
+		expect(parseArgs("log", ["robot"], TODAY)).toBeNull();
+		expect(parseArgs("log", ["2", "50"], TODAY)).toBeNull();
+		expect(parseArgs("log", ["0"], TODAY)?.problem).toBe("Positions start at 1.");
+	});
+
+	test("finish: a rating and a date, both optional, in either order", () => {
+		expect(parseArgs("finish", ["4.5"], TODAY)).toEqual({ rating: 9 });
+		expect(parseArgs("finish", ["4,5"], TODAY)).toEqual({ rating: 9 });
+		expect(parseArgs("finish", ["2019"], TODAY)).toEqual({ date: "2019" });
+		expect(parseArgs("finish", ["4.5", "mar", "2019"], TODAY)).toEqual({ rating: 9, date: "2019-03", problem: undefined });
+		expect(parseArgs("finish", ["2019", "4"], TODAY)).toMatchObject({ rating: 8, date: "2019" });
+		expect(parseArgs("finish", ["mar", "4", "2019"], TODAY)).toEqual({ date: "2019-03-04" });
+		expect(parseArgs("finish", ["12", "mar", "2019"], TODAY)).toEqual({ date: "2019-03-12" });
+		expect(parseArgs("finish", ["4", "mar", "2019"], TODAY)).toMatchObject({ rating: 8, date: "2019-03" });
+		expect(parseArgs("finish", ["yesterday"], TODAY)).toEqual({ date: "2026-11-10" });
+		expect(parseArgs("finish", ["today"], TODAY)).toEqual({ date: TODAY });
+		expect(parseArgs("finish", ["2019-03-04"], TODAY)).toEqual({ date: "2019-03-04" });
+		expect(parseArgs("finish", [], TODAY)).toEqual({});
+		expect(parseArgs("finish", ["messiah"], TODAY)).toBeNull();
+	});
+
+	test("ratings and dates that look right but can't be used say why", () => {
+		expect(parseArgs("finish", ["6"], TODAY)?.problem).toBe("Ratings go from 1 to 5 stars.");
+		expect(parseArgs("finish", ["0.5"], TODAY)?.problem).toBe("Ratings go from 1 to 5 stars.");
+		expect(parseArgs("finish", ["4.3"], TODAY)?.problem).toBe("Ratings go in half stars, like 4.5.");
+		expect(parseArgs("finish", ["2030"], TODAY)?.problem).toBe("That's in the future.");
+		expect(parseArgs("finish", ["dec", "2026"], TODAY)?.problem).toBe("That's in the future.");
+		expect(parseArgs("rate", [], TODAY)?.problem).toMatch(/Add a rating/);
+		expect(parseArgs("rate", ["2019"], TODAY)?.problem).toBe("Ratings go from 1 to 5 stars.");
+	});
+
+	test("start takes a date; the status actions take nothing", () => {
+		expect(parseArgs("start", ["yesterday"], TODAY)).toEqual({ date: "2026-11-10" });
+		expect(parseArgs("start", ["2"], TODAY)).toBeNull();
+		expect(parseArgs("add", [], TODAY)).toEqual({});
+		expect(parseArgs("add", ["2"], TODAY)).toBeNull();
+		expect(parseArgs("rate", ["4"], TODAY)).toEqual({ rating: 8 });
+		expect(parseArgs("rate", ["4", "5"], TODAY)).toBeNull();
+	});
+});
+
+describe("matching titles", () => {
+	test("whole, start, words in order, initials, a typo", () => {
+		expect(titleScore("dune", "Dune")).toBe(100);
+		expect(titleScore("blade runner", "Blade Runner 2049")).toBe(90);
+		expect(titleScore("beginning end", "The Beginning After the End")).toBe(80);
+		expect(titleScore("tbate", "The Beginning After the End")).toBe(70);
+		expect(titleScore("tba", "The Beginning After the End")).toBe(65);
+		expect(titleScore("severence", "Severance")).toBe(60);
+		expect(titleScore("frieren journeys", "Frieren: Beyond Journey’s End")).toBe(80);
+		expect(titleScore("pokemon", "Pokémon")).toBe(100);
+	});
+
+	test("numbers match whole, and each typed word needs its own title word", () => {
+		expect(titleScore("blade runner 2", "Blade Runner 2049")).toBe(0);
+		expect(titleScore("persona 5 5", "Persona 5")).toBe(0);
+		expect(titleScore("86 3", "86")).toBe(0);
+		expect(titleScore("dune 2030", "Dune")).toBe(0);
+	});
+});
+
+// --- the library -----------------------------------------------------------------------------------
+
+const dirs: string[] = [];
+afterAll(() => {
+	for (const d of dirs) rmSync(d, { recursive: true, force: true });
+});
+
+/** Source details for a fake Open Library book. */
+function bookDetails(sourceId: string, title: string): SourceDetails {
+	return {
+		...hit({ source: "openlibrary", sourceId, kind: "book", title, year: 1985, coverUrl: null, thumbUrl: null }),
+		synopsis: null,
+		genres: [],
+		tags: [],
+		releaseDate: "1985",
+		releaseStatus: "finished",
+		totalUnits: null,
+		unit: "none",
+		seasonEpisodes: null,
+		country: null,
+		coverColor: null,
+		sourceUrl: null,
+		details: {},
+		externalIds: [],
+		related: [],
+	};
+}
+
+function setup() {
+	const db = openDatabase(":memory:");
+	migrate(db);
+	// 11 Nov 2026, 9:00 local; each step below moves it on a minute, so updated_at always changes.
+	let t = new Date(2026, 10, 11, 9, 0).getTime();
+	const clock = Object.assign(() => new Date(t), { advance: (ms = 60_000) => (t += ms) });
+	const ctx = { db, clock, origin: "app" as const };
+	const dataDir = mkdtempSync(join(tmpdir(), "compendium-cmd-"));
+	dirs.push(dataDir);
+	const fakeBooks = (): SourceAdapter => ({
+		id: "openlibrary",
+		name: "Open Library",
+		kinds: ["book"],
+		keys: [],
+		hosts: [],
+		limits: { perSecond: 100, burst: 100 },
+		async search() {
+			return [];
+		},
+		async details(id) {
+			return bookDetails(id, "Blood Meridian");
+		},
+	});
+	const service = createSourceService({ db, dataDir, secrets: memoryStore(), clock, fetch: async () => new Response(null, { status: 404 }), factories: [fakeBooks] });
+	const commands = createCommands({ db, clock, addFromHit: (p) => service.addFromHit(p) });
+
+	const add = (title: string, kind: Kind, status: Status, extra: Partial<entries.EntryInit> = {}, work: Partial<WorkInput> = {}) =>
+		transaction(db, () => {
+			const workId = insertManualWork(db, { title, kind, ...work }, clock);
+			return entries.insertEntry(ctx, workId, { status, ...extra });
+		});
+	const row = (id: string) => entries.getEntryRow(db, id)!;
+	const eventIds = (id: string) => entries.listHistory(db, id).map((e) => e.id);
+	const plan = (text: string, pick: CommandPick | null = null) => commands.plan({ text, kinds: null, pick });
+	/** Plans, runs what the preview showed, and moves the clock on. */
+	const run = async (text: string, pick: CommandPick | null = null) => {
+		clock.advance();
+		const p = plan(text, pick);
+		const r = await commands.run({ text, kinds: null, pick, expect: p.preview ?? "" });
+		clock.advance();
+		return r;
+	};
+	return { db, clock, commands, add, row, eventIds, plan, run };
+}
+
+/** The library the awkward cases need. */
+function library() {
+	const s = setup();
+	const ids = {
+		eightySix: s.add("86", "anime", "in_progress", { progress: { value: 1 } }, { totalUnits: 23 }),
+		br2049: s.add("Blade Runner 2049", "movie", "backlog"),
+		br: s.add("Blade Runner", "movie", "completed", { rating: 8 }),
+		w1917: s.add("1917", "movie", "backlog"),
+		onePiece: s.add("One Piece", "manga", "in_progress", { progress: { value: 1099 } }),
+		persona: s.add("Persona 5", "game", "completed"),
+		persona4: s.add("Persona 4", "game", "backlog"),
+		tbate: s.add("The Beginning After the End", "manhwa", "in_progress", { progress: { value: 249 } }),
+		severance: s.add("Severance", "show", "in_progress", { progress: { season: 2, value: 3 } }, { seasonEpisodes: [9, 10] }),
+		dune: s.add("Dune", "book", "in_progress"),
+		robot: s.add("Mr. Robot", "show", "backlog"),
+		frieren: s.add("Frieren: Beyond Journey’s End", "anime", "in_progress", { progress: { value: 12 } }, { altTitles: ["Sousou no Frieren"] }),
+		berserk: s.add("Berserk", "manga", "in_progress", { progress: { value: 300 } }, { totalUnits: 374 }),
+	};
+	return { ...s, ids };
+}
+
+describe("resolving the awkward cases", () => {
+	test("watched 86 3: the title is a number, the 3 is the episode", () => {
+		const { plan, ids } = library();
+		const p = plan("watched 86 3");
+		expect(p.target).toMatchObject({ entryId: ids.eightySix });
+		expect(p.preview).toBe("86 · Ep. 1 → Ep. 3");
+	});
+
+	test("finish blade runner 2049 4.5: the longest title wins, then the rating", () => {
+		const { plan, ids } = library();
+		const p = plan("finish blade runner 2049 4.5");
+		expect(p.target).toMatchObject({ entryId: ids.br2049 });
+		expect(p.preview).toBe("Blade Runner 2049 · Backlog → Completed · ★★★★½ · finished today");
+		expect(p.candidates.map((c) => c.title)).toEqual(["Blade Runner 2049"]);
+	});
+
+	test("finish 1917 2019: a year in the title, a year as the date", () => {
+		const { plan, ids } = library();
+		const p = plan("finish 1917 2019");
+		expect(p.target).toMatchObject({ entryId: ids.w1917 });
+		expect(p.preview).toBe("1917 · Backlog → Completed · finished 2019");
+	});
+
+	test("read one piece 1100: a four-digit chapter", () => {
+		const { plan } = library();
+		expect(plan("read one piece 1100").preview).toBe("One Piece · Ch. 1099 → Ch. 1100");
+	});
+
+	test("rate persona 5 5: Persona 5, five stars", () => {
+		const { plan, ids } = library();
+		const p = plan("rate persona 5 5");
+		expect(p.target).toMatchObject({ entryId: ids.persona });
+		expect(p.preview).toBe("Persona 5 · ★★★★★");
+		// Without the rating, the longest title still wins and the line asks for one.
+		expect(plan("rate persona 5").problem).toMatch(/Add a rating/);
+		expect(plan("rate persona 5").target).toMatchObject({ entryId: ids.persona });
+	});
+
+	test("abbreviations, initials, alt titles and typos find the title", () => {
+		const { plan, ids } = library();
+		expect(plan("read tbate 250").preview).toBe("The Beginning After the End · Ch. 249 → Ch. 250");
+		expect(plan("read TBATE 250").target).toMatchObject({ entryId: ids.tbate });
+		expect(plan("watched sousou 13").target).toMatchObject({ entryId: ids.frieren });
+		expect(plan("watched severence 5").target).toMatchObject({ entryId: ids.severance });
+	});
+
+	test("in-progress and recently touched works rank first among equal matches", () => {
+		const s = setup();
+		const old = s.add("Persona 3", "game", "completed");
+		const playing = s.add("Persona 4", "game", "in_progress");
+		s.clock.advance(40 * 86_400_000);
+		const recent = s.add("Persona 5", "game", "completed");
+		// All three start with "persona": the one you're playing, then the one touched lately.
+		expect(s.plan("open persona").candidates.map((c) => c.entryId)).toEqual([playing, recent, old]);
+		// A whole title still beats a boosted start of one.
+		const { plan, ids } = library();
+		expect(plan("open blade runner").candidates[0]!.entryId).toBe(ids.br);
+	});
+
+	test("a picked row is used instead of the best match", () => {
+		const { plan, ids } = library();
+		const p = plan("open persona", { entryId: ids.persona });
+		expect(p.target).toMatchObject({ entryId: ids.persona });
+		expect(p.preview).toBe("Open Persona 5");
+	});
+});
+
+describe("previews", () => {
+	test("progress: +N, the next unit, seasons, units and half steps", () => {
+		const { plan } = library();
+		expect(plan("watched severance +3").preview).toBe("Severance · S2 E3 → S2 E6");
+		expect(plan("watched severance").preview).toBe("Severance · S2 E3 → S2 E4");
+		expect(plan("watched severance s2e4").preview).toBe("Severance · S2 E3 → S2 E4");
+		expect(plan("watched severance 8").preview).toBe("Severance · S2 E3 → S2 E8");
+		expect(plan("read berserk ch 301").preview).toBe("Berserk · Ch. 300 → Ch. 301");
+		expect(plan("read berserk 300.5").preview).toBe("Berserk · Ch. 300 → Ch. 300.5");
+		expect(plan("read berserk vol 10").preview).toBe("Berserk · Ch. 300 → Vol. 10");
+	});
+
+	test("what can't run says why, in plain words", () => {
+		const { plan } = library();
+		expect(plan("watched severance s2e11").problem).toBe("Season 2 of Severance has 10 episodes.");
+		expect(plan("watched severance s3e1").problem).toBe("Severance has 2 seasons.");
+		expect(plan("read berserk 400").problem).toBe("Berserk has 374 chapters.");
+		expect(plan("watched severance 4.5").problem).toBe("Half steps only work for chapters and volumes.");
+		expect(plan("finish dune 2030").problem).toBe("That's in the future.");
+		expect(plan("rate dune 6").problem).toBe("Ratings go from 1 to 5 stars.");
+		expect(plan("hold mr robot").preview).toBe("Mr. Robot · Backlog → On Hold");
+		expect(plan("add mr robot").problem).toBe("Mr. Robot is already Backlog.");
+		expect(plan("unlove dune").problem).toBe("Dune has no ♥ to take away.");
+		expect(plan("rate zzzz 4").problem).toBe("Nothing in your library matches “zzzz”.");
+		for (const t of ["finish dune 2030", "rate dune 6", "unlove dune"]) expect(plan(t).preview).toBeNull();
+	});
+
+	test("finishing: status, rating, dates; a work with nothing to count finishes on a plain log", () => {
+		const { plan } = library();
+		expect(plan("finish dune 4.5 mar 2019").preview).toBe("Dune · In Progress → Completed · ★★★★½ · finished Mar 2019");
+		expect(plan("finish dune yesterday").preview).toBe("Dune · In Progress → Completed · finished yesterday");
+		expect(plan("read dune").preview).toBe("Dune · In Progress → Completed · finished today");
+		expect(plan("finish blade runner").problem).toBe("Blade Runner is already Completed.");
+		expect(plan("finish blade runner 4.5").preview).toBe("Blade Runner · ★★★★ → ★★★★½");
+	});
+
+	test("rating something unfinished is provisional; starting, loving, opening", () => {
+		const { plan } = library();
+		expect(plan("rate dune 4").preview).toBe("Dune · ~★★★★");
+		expect(plan("start mr robot").preview).toBe("Mr. Robot · Backlog → In Progress · started today");
+		expect(plan("start mr robot 2019").preview).toBe("Mr. Robot · Backlog → In Progress · started 2019");
+		expect(plan("start blade runner").preview).toBe("Blade Runner · Completed → In Progress · Rewatch · started today");
+		expect(plan("love dune").preview).toBe("Dune · ♥ Loved");
+		expect(plan("open dune").preview).toBe("Open Dune");
+	});
+
+	test("arguments still being typed keep the title instead of searching the sources", () => {
+		const { plan, ids } = library();
+		const p = plan("finish dune 4.");
+		expect(p.target).toMatchObject({ entryId: ids.dune });
+		expect(p.search).toBeNull();
+		expect(p.problem).toBe("“4.” isn't a rating like 4.5 or a date like 2019 yet.");
+		expect(plan("watched severance s2").target).toMatchObject({ entryId: ids.severance });
+		expect(plan("read tbate ch").problem).toBe("“ch” isn't a position like 250, +3 or s2e4 yet.");
+		// Words that can't become arguments are a title: add searches for Dune Messiah, log for Berserk Deluxe.
+		expect(plan("add dune messiah").search).toEqual({ query: "dune messiah", kinds: null });
+		expect(plan("read berserk deluxe").search?.query).toBe("berserk deluxe");
+		expect(plan("read berserk mar").search?.query).toBe("berserk mar");
+	});
+
+	test("case doesn't matter, and nothing to change says so", () => {
+		const { plan } = library();
+		expect(plan("FINISH Dune 4.5").preview).toBe("Dune · In Progress → Completed · ★★★★½ · finished today");
+		expect(plan("Watched Severance S2E5").preview).toBe("Severance · S2 E3 → S2 E5");
+		expect(plan("watched severance 3").problem).toBe("Severance is already at S2 E3.");
+		expect(plan("love dune").problem).toBeNull();
+	});
+
+	test("an empty title lists what you're in the middle of and says what to type", () => {
+		const { plan } = library();
+		const p = plan("read ");
+		expect(p.problem).toMatch(/^Type a title/);
+		expect(p.candidates.length).toBeGreaterThan(0);
+		expect(p.candidates.every((c) => c.status === "in_progress")).toBe(true);
+		expect(p.ghost?.accept).toBe(`read ${p.candidates[0]!.title} `);
+		expect(plan("start ").candidates.every((c) => c.status === "backlog")).toBe(true);
+	});
+});
+
+describe("Tab's completion", () => {
+	test("the title while it's typed, then the next unit", () => {
+		const { plan } = library();
+		expect(plan("read the beg").ghost).toEqual({ accept: "read The Beginning After the End ", hint: "inning After the End" });
+		expect(plan("read tbate").ghost).toEqual({ accept: "read The Beginning After the End ", hint: " — The Beginning After the End" });
+		expect(plan("read tbate ").ghost).toEqual({ accept: "read tbate 250", hint: "250" });
+		expect(plan("read The Beginning After the End").ghost).toEqual({ accept: "read The Beginning After the End 250", hint: " 250" });
+		expect(plan("watched severance ").ghost?.hint).toBe("4");
+		expect(plan("finish dune ye").ghost).toEqual({ accept: "finish dune yesterday ", hint: "sterday" });
+	});
+
+	test("the next season is typed as s3e1", () => {
+		const s = setup();
+		s.add("Severance", "show", "in_progress", { progress: { season: 1, value: 9 } }, { seasonEpisodes: [9, 10] });
+		expect(s.plan("watched severance ").ghost?.hint).toBe("s2e1");
+	});
+});
+
+describe("adding from the sources", () => {
+	const bloodMeridian: CommandPick = { hit: { source: "openlibrary", sourceId: "OL1", kind: "book", title: "Blood Meridian" } };
+
+	test("nothing in the library: search the sources, then preview the picked hit", () => {
+		const { plan } = library();
+		const p = plan("add blood meridian");
+		expect(p.search).toEqual({ query: "blood meridian", kinds: null });
+		expect(p.target).toBeNull();
+		expect(plan("add blood meridian", bloodMeridian).preview).toBe("Add Blood Meridian to Backlog");
+		expect(plan("finish blood meridian 4.5 2019", bloodMeridian).preview).toBe("Add Blood Meridian to Completed · ★★★★½ · finished 2019");
+		expect(plan("start blood meridian", bloodMeridian).preview).toBe("Add Blood Meridian to In Progress · started today");
+		// The search keeps the words that make sense as arguments out of the query.
+		expect(plan("finish blood meridian 4.5 2019").search?.query).toBe("blood meridian");
+		// Only adding actions search; rate can't add.
+		expect(plan("rate blood meridian 4").search).toBeNull();
+	});
+
+	test("a prefix narrows the search", () => {
+		const { plan } = library();
+		expect(plan("add b: blood meridian").search).toEqual({ query: "blood meridian", kinds: ["book"] });
+	});
+});
+
+// --- running and undoing ------------------------------------------------------------------------------
+
+describe("running and undoing", () => {
+	/** Runs a command, checks it changed the entry and wrote history, then undoes it and checks it's all back. */
+	async function roundTrip(text: string, entryId: (ids: ReturnType<typeof library>["ids"]) => string, check: (after: entries.EntryRow) => void) {
+		const lib = library();
+		const id = entryId(lib.ids);
+		const before = lib.row(id);
+		const history = lib.eventIds(id);
+		const r = await lib.run(text);
+		if (!r.ok) throw new Error(r.error);
+		expect(r.undo).toBeString();
+		const after = lib.row(id);
+		check(after);
+		expect(after.updated_at).not.toBe(before.updated_at);
+		// History is written as for any edit in the app.
+		const written = entries.listHistory(lib.db, id).filter((e) => !history.includes(e.id));
+		expect(written.length).toBeGreaterThan(0);
+		expect(written.every((e) => e.origin === "app")).toBe(true);
+		expect(lib.commands.undo({ token: r.undo! })).toEqual({ ok: true });
+		expect(lib.row(id)).toEqual(before);
+		expect(lib.eventIds(id)).toEqual(history);
+		return { lib, r };
+	}
+
+	test("log: the next unit, a position, +N", async () => {
+		await roundTrip("watched severance", (i) => i.severance, (a) => expect([a.progress_season, a.progress_value]).toEqual([2, 4]));
+		await roundTrip("read tbate 250", (i) => i.tbate, (a) => expect(a.progress_value).toBe(250));
+		await roundTrip("watched severance +3", (i) => i.severance, (a) => expect(a.progress_value).toBe(6));
+	});
+
+	test("log on something in the backlog starts it", async () => {
+		const s = setup();
+		const id = s.add("Vagabond", "manga", "backlog");
+		const before = s.row(id);
+		const r = await s.run("read vagabond 10");
+		expect(r.ok && r.message).toBe("Vagabond · Backlog → In Progress · Ch. 10 · started today");
+		expect(s.row(id)).toMatchObject({ status: "in_progress", progress_value: 10, started_on: TODAY });
+		expect(s.commands.undo({ token: (r as { undo: string }).undo })).toEqual({ ok: true });
+		expect(s.row(id)).toEqual(before);
+	});
+
+	test("finish: status, rating, date, times completed", async () => {
+		await roundTrip("finish dune 4.5 mar 2019", (i) => i.dune, (a) =>
+			expect(a).toMatchObject({ status: "completed", rating: 9, finished_on: "2019-03", times_completed: 1, rating_provisional: 0 }),
+		);
+	});
+
+	test("finish a provisional rating makes it final, and undo makes it provisional again", async () => {
+		const s = setup();
+		const id = s.add("Vinland Saga", "manga", "in_progress", { rating: 8 });
+		expect(s.row(id).rating_provisional).toBe(1);
+		const { undo } = (await s.run("finish vinland saga")) as { undo: string };
+		expect(s.row(id)).toMatchObject({ status: "completed", rating_provisional: 0 });
+		s.commands.undo({ token: undo });
+		expect(s.row(id)).toMatchObject({ status: "in_progress", rating_provisional: 1, times_completed: 0, finished_on: null });
+	});
+
+	test("start, and start on something finished (a reread)", async () => {
+		await roundTrip("start mr robot yesterday", (i) => i.robot, (a) => expect(a).toMatchObject({ status: "in_progress", started_on: "2026-11-10" }));
+		await roundTrip("start blade runner", (i) => i.br, (a) => expect(a).toMatchObject({ status: "in_progress", started_on: TODAY }));
+	});
+
+	test("rate, love, unlove", async () => {
+		const { lib } = await roundTrip("rate persona 5 4.5", (i) => i.persona, (a) => expect(a.rating).toBe(9));
+		await roundTrip("love dune", (i) => i.dune, (a) => expect(a.loved).toBe(1));
+		// unlove needs a ♥ first
+		await lib.run("love frieren");
+		const id = lib.ids.frieren;
+		const before = lib.row(id);
+		const history = lib.eventIds(id);
+		const r = (await lib.run("unlove frieren")) as { ok: true; undo: string };
+		expect(lib.row(id).loved).toBe(0);
+		lib.commands.undo({ token: r.undo });
+		expect(lib.row(id)).toEqual(before);
+		expect(lib.eventIds(id)).toEqual(history);
+	});
+
+	test("a new rating clears the tier rank; undo puts the rank back", async () => {
+		const s = setup();
+		const id = s.add("Monster", "manga", "completed", { rating: 10, tierRank: 2.5 });
+		expect(s.row(id).tier_rank).toBe(2.5);
+		const r = (await s.run("rate monster 4.5")) as { undo: string };
+		expect(s.row(id).tier_rank).toBeNull();
+		s.commands.undo({ token: r.undo });
+		expect(s.row(id)).toMatchObject({ rating: 10, tier_rank: 2.5 });
+	});
+
+	test("add, hold, drop, caught: statuses", async () => {
+		await roundTrip("add frieren", (i) => i.frieren, (a) => expect(a.status).toBe("backlog"));
+		await roundTrip("hold frieren", (i) => i.frieren, (a) => expect(a.status).toBe("on_hold"));
+		await roundTrip("drop berserk", (i) => i.berserk, (a) => expect(a.status).toBe("dropped"));
+		await roundTrip("caught one piece", (i) => i.onePiece, (a) => expect(a.status).toBe("caught_up"));
+	});
+
+	test("a command that added a new entry: undo removes it, the stored work stays", async () => {
+		const s = setup();
+		const pick: CommandPick = { hit: { source: "openlibrary", sourceId: "OL1", kind: "book", title: "Blood Meridian" } };
+		const r = await s.run("finish blood meridian 4.5 2019", pick);
+		if (!r.ok) throw new Error(r.error);
+		expect(r.message).toBe("Added Blood Meridian to Completed · ★★★★½ · finished 2019");
+		const entry = s.db.query("SELECT e.* FROM entries e JOIN works w ON w.id = e.work_id WHERE w.title = 'Blood Meridian'").get() as entries.EntryRow;
+		expect(entry).toMatchObject({ status: "completed", rating: 9, finished_on: "2019" });
+		expect(s.commands.undo({ token: r.undo! })).toEqual({ ok: true });
+		expect(entries.getEntryRow(s.db, entry.id)).toBeNull();
+		expect(s.db.query("SELECT COUNT(*) AS n FROM events WHERE entry_id = ?").get(entry.id)).toEqual({ n: 0 });
+		expect(s.db.query("SELECT COUNT(*) AS n FROM works WHERE title = 'Blood Meridian'").get()).toEqual({ n: 1 });
+		// It's in the library no more, so the same command searches again.
+		expect(s.plan("add blood meridian").search?.query).toBe("blood meridian");
+	});
+
+	test("a hit already in your library changes that entry instead", async () => {
+		const s = setup();
+		const pick: CommandPick = { hit: { source: "openlibrary", sourceId: "OL1", kind: "book", title: "Blood Meridian" } };
+		await s.run("add blood meridian", pick);
+		const p = s.plan("start blood", pick);
+		expect(p.preview).toBe("Blood Meridian · Backlog → In Progress · started today");
+	});
+
+	test("open runs nothing and has no undo", async () => {
+		const { run, ids } = library();
+		const r = await run("open dune");
+		expect(r).toEqual({ ok: true, message: "Open Dune", undo: null, open: expect.any(String) });
+		expect(r.ok && r.open).not.toBe(ids.dune); // a work id, not the entry id
+	});
+
+	test("only the last command can be undone, and not after something else changed it", async () => {
+		const lib = library();
+		const first = (await lib.run("read tbate 250")) as { undo: string };
+		const second = (await lib.run("read tbate 251")) as { undo: string };
+		expect(lib.commands.undo({ token: first.undo })).toEqual({ ok: false, error: "Only the last command can be undone." });
+		// A +1 on the card after the command: undoing would throw that away too, so it's refused.
+		lib.clock.advance();
+		entries.bumpProgress({ db: lib.db, clock: lib.clock, origin: "app" }, lib.ids.tbate, 1);
+		expect(lib.commands.undo({ token: second.undo }).ok).toBe(false);
+		expect(lib.row(lib.ids.tbate).progress_value).toBe(252);
+	});
+
+	test("a preview that's out of date doesn't run", async () => {
+		const lib = library();
+		const r = await lib.commands.run({ text: "read tbate 250", kinds: null, expect: "The Beginning After the End · Ch. 1 → Ch. 250" });
+		expect(r.ok).toBe(false);
+		expect(lib.row(lib.ids.tbate).progress_value).toBe(249);
+	});
+
+	test("the preview is a dry run: planning writes nothing", () => {
+		const lib = library();
+		const count = () => lib.db.query("SELECT (SELECT COUNT(*) FROM events) + (SELECT COUNT(*) FROM works) + (SELECT COUNT(*) FROM entries) AS n").get();
+		const before = count();
+		const snapshot = lib.row(lib.ids.dune);
+		lib.plan("finish dune 4.5 2019");
+		lib.plan("add blood meridian", { hit: { source: "openlibrary", sourceId: "OL1", kind: "book", title: "Blood Meridian" } });
+		expect(count()).toEqual(before);
+		expect(lib.row(lib.ids.dune)).toEqual(snapshot);
+	});
+});

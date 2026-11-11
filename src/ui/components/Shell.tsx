@@ -3,8 +3,10 @@ import { createPortal } from "react-dom";
 import { Link, Outlet, useCanGoBack, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, inApp, onInvalidate, onMenu, onQueue } from "../rpc";
-import { NAV } from "../nav";
+import { HOTKEYS, NAV, SIDEBAR_BOTTOM } from "../nav";
 import { useUiActions, useUiValues } from "../state";
+import { useKeys } from "../lib/keys";
+import { Hotkeys } from "./Hotkeys";
 import { Notices } from "./Notices";
 import { Palette } from "./Palette";
 import { QuickLookHost } from "./QuickLook";
@@ -64,6 +66,8 @@ export function Shell() {
 	const [scopeEl, setScopeEl] = useState<HTMLElement | null>(null);
 	const slots = useMemo<Slots>(() => ({ title: titleEl, tools: toolsEl, scope: scopeEl }), [titleEl, toolsEl, scopeEl]);
 	const content = useRef<HTMLElement>(null);
+	// The Hotkeys overlay: not a view, so it lives here rather than in the router.
+	const [hotkeysOpen, setHotkeysOpen] = useState(false);
 
 	// The sidebar keeps the list view you came from highlighted on a work page.
 	const lastList = useRef("/library");
@@ -93,6 +97,8 @@ export function Shell() {
 
 	useEffect(() => {
 		const handle = (action: MenuAction) => {
+			// Every menu command (⌘K, ⌘N, ⌘1–8, ⌘[ ⌘]) takes over from the Hotkeys sheet.
+			setHotkeysOpen(false);
 			if (action === "palette") return setPaletteOpen((open) => !open);
 			if (action === "back") return router.history.back();
 			if (action === "forward") return router.history.forward();
@@ -131,11 +137,18 @@ export function Shell() {
 		};
 	}, [navigate, router, setAddOpen, setPaletteOpen]);
 
+	// ? opens the Hotkeys sheet from anywhere but a text field (useKeys skips those, and stands down
+	// while the palette, a dialog or a menu is open). The open sheet handles ? and Esc itself.
+	useKeys((e) => {
+		if (e.key !== HOTKEYS.key) return;
+		e.preventDefault();
+		setHotkeysOpen(true);
+	});
+
 	// Import lines waiting for a decision; the badge shows only when there are some.
 	const review = useQuery({ queryKey: ["review"], queryFn: () => api.listReview({}), select: (d) => d.items.length });
-	const BOTTOM = new Set<string>(["review", "import", "settings"]);
-	const top = NAV.filter((n) => !BOTTOM.has(n.action));
-	const bottom = NAV.filter((n) => BOTTOM.has(n.action));
+	const inBottom = (a: string) => (SIDEBAR_BOTTOM as readonly string[]).includes(a);
+	const top = NAV.filter((n) => !inBottom(n.action));
 	const item = (n: (typeof NAV)[number]) => (
 		<Link key={n.to} to={n.to} className={`side-item${navPath === n.to ? " on" : ""}`} title={`${n.label} (⌘${n.key})`}>
 			{ICONS[n.action]}
@@ -144,6 +157,24 @@ export function Shell() {
 			{n.action === "review" && review.data ? <span className="n due">{review.data}</span> : null}
 		</Link>
 	);
+	// Hotkeys sits in the bottom group but opens an overlay; it's never the highlighted view.
+	const bottom = SIDEBAR_BOTTOM.map((a) => {
+		if (a !== "hotkeys") return item(NAV.find((n) => n.action === a)!);
+		return (
+			<button
+				key="hotkeys"
+				type="button"
+				className="side-item"
+				aria-haspopup="dialog"
+				aria-expanded={hotkeysOpen}
+				title={`${HOTKEYS.label} (${HOTKEYS.key})`}
+				onClick={() => setHotkeysOpen((open) => !open)}
+			>
+				{HOTKEYS_ICON}
+				{HOTKEYS.label}
+			</button>
+		);
+	});
 
 	return (
 		<SlotsCtx.Provider value={slots}>
@@ -158,7 +189,7 @@ export function Shell() {
 						Compendium
 					</div>
 					<nav className="side-nav">{top.map(item)}</nav>
-					<nav className="side-nav bottom">{bottom.map(item)}</nav>
+					<nav className="side-nav bottom">{bottom}</nav>
 					<BuildTag />
 				</aside>
 
@@ -205,6 +236,7 @@ export function Shell() {
 				</div>
 			</div>
 			<QuickLookHost />
+			{hotkeysOpen && <Hotkeys onClose={() => setHotkeysOpen(false)} />}
 			{paletteOpen && <Palette onClose={() => setPaletteOpen(false)} />}
 			{addOpen && <WorkForm onClose={() => setAddOpen(false)} />}
 		</SlotsCtx.Provider>
@@ -378,3 +410,11 @@ const ICONS: Record<MenuAction, ReactNode> = {
 	back: null,
 	forward: null,
 };
+
+// A keyboard: two rows of keys and a space bar.
+const HOTKEYS_ICON = icon(
+	<>
+		<rect x="1.5" y="3.5" width="13" height="9" rx="1.6" />
+		<path d="M4.3 6.5h.01M6.77 6.5h.01M9.23 6.5h.01M11.7 6.5h.01M4.3 9.5h.01M11.7 9.5h.01M6.5 9.5h3" />
+	</>,
+);

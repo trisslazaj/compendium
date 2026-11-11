@@ -1538,3 +1538,167 @@ html[data-vt="reflow"] .banner {
 		transition-duration: 0.01ms !important;
 	}
 }
+
+/* --- Hotkeys overlay (components/Hotkeys.tsx) ------------------------------------------------ */
+
+/* Frosted and rounded like Quick Look and the palette, centred, scrolling when the window is short.
+   Above Quick Look (40) and the notices (50), level with the palette (60: opening one closes the
+   other), under dialogs (70) and menus (80). It scales in from JS (scaleIn), never under Reduce Motion. */
+@layer components {
+	.hk {
+		position: fixed;
+		inset: 0;
+		z-index: 60;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		padding: 32px;
+		background: rgb(0 0 0 / 0.22);
+	}
+	.hkp {
+		width: min(1000px, 100%);
+		max-height: 100%;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		padding: 20px 28px 4px;
+		border-radius: 14px;
+		color: var(--color-text);
+		background: var(--color-menu);
+		backdrop-filter: blur(30px) saturate(1.6);
+		-webkit-backdrop-filter: blur(30px) saturate(1.6);
+		box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.5), inset 0 0 0 0.5px rgb(255 255 255 / 0.1), 0 30px 80px rgb(0 0 0 / 0.5);
+		scrollbar-width: thin;
+		scrollbar-color: rgb(128 128 128 / 0.35) transparent;
+	}
+	.hk-head {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 16px;
+		margin-bottom: 16px;
+	}
+	.hk-head h2 {
+		font-size: 15px;
+		font-weight: 600;
+	}
+	.hk-head > span {
+		font-size: 11.5px;
+		color: var(--color-text-3);
+	}
+	/* Groups flow down three columns (two in a narrow window) and never split. */
+	.hk-cols {
+		columns: 3 240px;
+		column-gap: 36px;
+	}
+	.hk-group {
+		break-inside: avoid;
+		padding-bottom: 18px;
+	}
+	.hk-group h3 {
+		margin-bottom: 7px;
+		font-size: 11.5px;
+		font-weight: 600;
+		color: var(--color-text-2);
+	}
+	/* What to press on the left, what it does on the right; the left column fits the widest keys. */
+	.hk-rows {
+		display: grid;
+		grid-template-columns: max-content minmax(0, 1fr);
+		align-items: baseline;
+		gap: 5px 12px;
+		font-size: 12.5px;
+		line-height: 1.35;
+	}
+	.hk-rows.paired {
+		grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr);
+	}
+	/* A typed command spans the row, its meaning right after it. */
+	.hk-exrow {
+		grid-column: 1 / -1;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: 2px 10px;
+	}
+	.hk-keys {
+		display: flex;
+		align-items: baseline;
+		gap: 3px;
+		white-space: nowrap;
+	}
+	/* The palette's key cap. */
+	.hk-cap {
+		display: inline-block;
+		min-width: 19px;
+		padding: 1px 5px;
+		border-radius: 4px;
+		font-family: inherit;
+		font-size: 11.5px;
+		line-height: 1.4;
+		text-align: center;
+		white-space: nowrap;
+		color: var(--color-text);
+		background: var(--color-fill-2);
+	}
+	.hk-or {
+		padding: 0 2px;
+		font-size: 11px;
+		color: var(--color-text-3);
+	}
+	/* A command as you'd type it. */
+	.hk-ex {
+		padding: 1px 6px;
+		border-radius: 4px;
+		font-family: var(--font-mono);
+		font-size: 11.5px;
+		white-space: nowrap;
+		color: var(--color-text);
+		background: var(--color-fill);
+	}
+	.hk-mouse {
+		white-space: nowrap;
+		color: var(--color-text-2);
+	}
+	.hk-note {
+		margin-top: 7px;
+		font-size: 11.5px;
+		line-height: 1.4;
+		color: var(--color-text-3);
+	}
+}
+/* The panel takes focus only so the keys scroll it: no focus ring. Outside the layer, to beat the
+   global :focus-visible rule (it opens from the ? key, so WebKit would otherwise ring it). */
+.hkp:focus,
+.hkp:focus-visible {
+	outline: none;
+}
+
+/* --- the system-wide command bar's window (#/bar, routes/Bar.tsx) ------------------------------
+   The window itself is transparent: only the palette shows, floating over whatever app you're in.
+   Outside any layer, so these beat the palette's own backdrop utilities (bg-black/20, pt-[12vh]). */
+html.bar,
+html.bar body,
+html.bar #root {
+	background: transparent;
+}
+html.bar [data-dialog] {
+	background: transparent;
+	padding-top: 16px;
+}
+/* A web page can't blur the desktop behind it, so the panel is solid rather than frosted, and its
+   shadow is kept within the window's margin (a larger one would be cut off at the window's edge). */
+html.bar [data-dialog] > [role="dialog"] {
+	background: var(--color-win);
+	box-shadow:
+		0 0 0 0.5px rgb(0 0 0 / 0.55),
+		inset 0 0 0 0.5px rgb(255 255 255 / 0.1),
+		0 10px 26px rgb(0 0 0 / 0.38);
+}
+
+/* --- commands in the ⌘K palette (components/Palette.tsx, palette/useCommand.tsx) ---------------
+   The palette stays open after a command, and the confirmation pill offers Undo: while it's open,
+   the notices (50) rise over its dimmed backdrop (60), so the pill reads clearly and its Undo can be
+   clicked without the click landing on the backdrop and closing the palette. */
+body:has([data-palette]) .notices {
+	z-index: 65;
+}

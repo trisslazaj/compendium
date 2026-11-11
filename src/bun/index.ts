@@ -9,6 +9,7 @@ import { openDatabase, type Db } from "../core/db/database";
 import { migrate, snapshotDatabase } from "../core/db/migrate";
 import { keychainStore } from "../core/secrets";
 import { MENU_ACTIONS, type CoreApi, type CoreRequests, type MenuAction, type UiMessages } from "../shared/rpc";
+import { createGlobalBar, type GlobalBar } from "./globalBarNative";
 
 const APP_NAME = "Compendium";
 const IDENTIFIER = "io.github.trisslazaj.compendium";
@@ -49,6 +50,17 @@ const backups = createBackupService({ db: db!, dataDir, appVersion: version });
 let sendQueue: (s: { source: string; name: string; queued: number; throttled: boolean }) => void = () => {};
 let sendInvalidate: (keys: string[]) => void = () => {};
 const keychainService = channel === "stable" ? IDENTIFIER : `${IDENTIFIER}.${channel}`;
+
+// The command bar you can open from any app (src/bun/globalBar.ts). Off by default: until it's
+// turned on in Settings, nothing is registered and no window is made. Any failure in it is logged
+// and the app carries on without it.
+let globalBar: GlobalBar | null = null;
+try {
+	globalBar = createGlobalBar({ db: db!, bundleId: IDENTIFIER });
+} catch (e) {
+	console.error("[command bar] couldn't be set up:", e);
+}
+
 const core: CoreApi = createCore({
 	db: db!,
 	secrets: keychainStore(keychainService),
@@ -106,6 +118,7 @@ const core: CoreApi = createCore({
 			});
 			return picked.find((p) => p.trim() !== "") ?? null;
 		},
+		globalBar: globalBar?.shell,
 	},
 	app: { name: APP_NAME, version, channel, dataDir, dbPath, snapshot },
 	backups,
@@ -212,13 +225,24 @@ const mainWindow = new BrowserWindow({
 	frame: { width: 1280, height: 860, x: 120, y: 80 },
 });
 
-// 6. Backups: the first launch of each day, and on quit (the quit waits for the backup).
+// 6. The command bar: registers its shortcut only if it's turned on (start() never throws). Its
+// window answers the same calls as this one, and tells this window to refresh or show a page.
+globalBar?.start({
+	mainWindow,
+	requests,
+	sendInvalidate: (keys) => rpc.send.invalidate({ keys }),
+	sendNavigate: (to) => rpc.send.navigate({ to }),
+});
+
+// 7. Backups: the first launch of each day, and on quit (the quit waits for the backup).
 void backups.maybeDailyBackup();
 let quitting = false;
 Electrobun.events.on("before-quit", (event: unknown) => {
 	if (quitting) return;
 	quitting = true;
 	(event as { response?: { allow: boolean } }).response = { allow: false };
+	// Let go of the command bar's shortcut and close its window first (never throws).
+	globalBar?.stop();
 	void (async () => {
 		await backups.backupOnQuit();
 		try {

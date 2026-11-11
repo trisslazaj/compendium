@@ -105,7 +105,7 @@ This section is for anyone proposing UI or visual design. Everything outside it 
 
 **Screens.**
 
-- **Shell:** a left sidebar with eight views (Home, Library, Tiers, Browse, Stats, Review, Import, Settings). The Cmd+K palette and a quiet status line for rate limiting and offline state work from every view.
+- **Shell:** a left sidebar with eight views (Home, Library, Tiers, Browse, Stats, Review, Import, Settings). Between Import and Settings, a Hotkeys item (or `?`) opens a sheet of every shortcut over the current view; it isn't a view. The Cmd+K palette and a quiet status line for rate limiting and offline state work from every view.
 - **Home:** a banner for what you're into right now, the Continue shelf, the Lately diary with a link to the full Diary, and the Up Next shelf. An empty library gets a welcome instead (see [Home](#home)).
 - **Library:** status tabs with counts, medium chips, and a kind dropdown. The grid has 150 px cards at 2:3 (albums 1:1, and any custom kind with a square cover), and there is a list/table toggle.
 - **Tiers:** one section per half-star tier with its label. Inside each, one row per medium group, in your own order (drag to rank). A final Unrated section.
@@ -352,6 +352,7 @@ Migration `002_defaults.sql` seeds these settings with `INSERT OR IGNORE`: `tier
 | `backup_dir` | The chosen backup folder, or null (then `backups/` in the data folder) |
 | `custom_kinds` | Kinds you added (see [Kinds are data](#kinds-are-data)). Defaults to none |
 | `preset` | The preset applied last, or null until you pick one |
+| `global_bar` | The command bar from any app: `{enabled, shortcut: {modifiers, key}}`. Defaults to off, ⌃⌥K |
 
 `medium_groups` and `palette_prefixes` may only name kinds that exist, built-in or custom.
 
@@ -842,7 +843,7 @@ Anything in your library is stored on disk and works offline. Only search and br
 
 ## Screens and interactions
 
-The app has eight views in a left sidebar (Home, Library, Tiers, Browse, Stats, Review, Import, Settings, on ⌘1 to ⌘8), two pages without a sidebar item (Diary, reached from Home, and Roughly when?, reached from Stats and Import), a work detail page, a catalogue page for search and browse hits, and a Cmd+K palette that works from anywhere. Everything is keyboard-first; the mouse is optional.
+The app has eight views in a left sidebar (Home, Library, Tiers, Browse, Stats, Review, Import, Settings, on ⌘1 to ⌘8), two pages without a sidebar item (Diary, reached from Home, and Roughly when?, reached from Stats and Import), a work detail page, a catalogue page for search and browse hits, and a Cmd+K palette that works from anywhere. The sidebar's Hotkeys item, between Import and Settings, opens the Hotkeys overlay (see [Keyboard](#keyboard)) instead of a view. Everything is keyboard-first; the mouse is optional.
 
 ### Home
 
@@ -920,6 +921,23 @@ Home is now the first view (see [Home](#home)); the heading keeps its old name s
 - **Adding:** fetches details first (cached 30 days). If details can't be fetched, the work is added from the search hit's fields and refreshed later.
 - **Last row:** always "Add manually", prefilled with your query.
 
+**Commands.** Text that starts with an action word and a space is a command, typed with plain spaces as `action title arguments`. Anything else is a search, as above.
+
+| Typed | Records |
+|---|---|
+| `read tbate 250` | progress at Ch. 250: a bare number is a place in the work's unit; `ch 250`, `ep 3`, `vol 10`, `v10`, `s2e4` and half steps (chapters, volumes) work too |
+| `watched severance +3`, `watched severance` | three more units; the next one, exactly as +1. With nothing to count, or already at the end, it finishes instead |
+| `finish dune 4.5 mar 2019` | completed, ★★★★½, finished March 2019. Rating and date are optional, in either order; a date is a year, a month, a day, `today` or `yesterday`; none means today |
+| `rate dune 4`, `love dune`, `unlove dune` | the rating (1 to 5 stars in halves: ½ star can't be stored, the tiers start at ★), the ♥ |
+| `start mr robot [date]`, `add …`, `hold …`, `drop …`, `caught …`, `open …` | in progress (a finished work starts a reread), backlog, on hold, dropped, caught up, the work page |
+
+- **Words:** read, watch(ed), play(ed), listen(ed) and log all log progress, and the verb isn't checked against the medium; finish(ed), done, complete; start, begin; add, backlog; hold, pause. Case doesn't matter. Logging progress on something in the backlog, on hold, dropped or to revisit also moves it to In Progress.
+- **The title** is matched in your library first: titles, alt titles, your abbreviations, initials (`tbate`), one typo; in-progress and recently touched works rank up, and ↑ ↓ pick another row. Titles contain numbers, so the longest run of words that names a real title wins and the rest are arguments (`watched 86 3`, `finish blade runner 2049 4.5`, `rate persona 5 5`). When nothing matches, add, start, finish, hold, drop and log search the sources (same debounce and prefixes: `add b: blood meridian`) and ↩ adds the chosen hit with that status, rating, date or position.
+- **The bar** completes in grey (the action word, the title, then the next unit) and Tab takes it; in a command Tab only completes. A line under the field says exactly what ↩ records ("Dune · In Progress → Completed · ★★★★½ · finished 2019") or, when it can't run, why. The line comes from a rolled-back dry run of the same entry calls ↩ makes, and ↩ runs only while the line is still the same. After a command the field clears for the next one.
+- **Undo:** the confirmation pill has Undo (⌘Z while the field is empty), for the last command only, while the pill is up. The entry goes back exactly as it was (every column, dates, times completed, tier rank and `updated_at` included) and the events the command wrote are deleted: an undone typo isn't history. An entry the command added is removed; the stored work stays. Something else changing the entry since blocks the undo. Code: `src/shared/command.ts` (the grammar), `src/core/command.ts` (`planCommand`, `runCommand`, `undoCommand`).
+
+**From any app.** The palette can also open as a small floating bar over whatever app you're in, with a system-wide shortcut (⌃⌥K unless you change it). It's **off by default**, because it means Compendium listens for that shortcut in every app; turn it on in Settings → Command Bar. The bar is its own frameless, transparent, always-on-top window showing only the palette (the `#/bar` page of the same UI), made the first time you use it and then shown and hidden, on the screen with the pointer, a fifth of the way down. The shortcut again, Esc, or clicking elsewhere hides it. Opening something ("show me") brings the main window forward on that page; a command that records something leaves the main window where it is and refreshes its views. Done with Esc or the shortcut, focus goes back to the app you were in. macOS only passes keys pressed in other apps to Compendium once it's allowed under Privacy & Security → Accessibility; until then the shortcut works only while Compendium is in front. The logic is in `src/bun/globalBar.ts`, the Electrobun side in `src/bun/globalBarNative.ts`.
+
 ### Work detail
 
 - **Layout:** large cover on the left, tinted by its `cover_color`. On the right: title, alt titles, kind (editable), full release date and release status, then "who made it" (creators grouped by role: author, artist, director, studio, developer, publisher, musician). Then media-specific sections, each shown only when there's data: cast (movies, shows, anime), seasons and episode counts (shows), episodes (anime), chapters and volumes (manga, novels), runtime (movies), network (shows), platforms (games), pages (books), tracklist (albums). Then genre chips with the tags as one quiet line under them (a dozen, then "+N more"), a synopsis collapsed to 4 lines, and a credit and link to the source page. The page's parts live in `src/ui/routes/work/`.
@@ -966,6 +984,7 @@ Laid out like macOS System Settings: headed groups of rows, edited in place, eac
   - **Tier Labels:** the nine labels.
   - **Media Kinds:** the 12 built-ins (fixed) and your own: Add Kind… / Edit… with name (its id is made from the name once and shown, "Saved as podcast"), plural, diary verb, finish verb, what progress counts in, and cover shape. Remove is refused while works use the kind. See [Kinds are data](#kinds-are-data).
   - **Medium Groups:** rename, reorder (move up and down), add and remove groups, and click a kind to move it to another group or to none ("Other").
+  - **Command Bar:** "Open the command bar from any app" (off by default) and its shortcut as key caps, with Change… to record a new one. A shortcut needs at least two of ⌃ ⌥ ⌘ and a letter, digit or Space, and can't be one the Mac already uses; one that can't be set up is refused and the old one stays. When macOS hasn't allowed Compendium under Accessibility, a line says so, with a button that opens that pane. Changes apply at once.
   - **Palette Prefixes:** 1 to 3 letters per kind; a prefix can mean only one kind.
   - **Import Abbreviations** (`aliases`): each abbreviation once, matched exactly.
   - **Start Again from a Preset:** see [Presets](#presets).
@@ -1001,8 +1020,11 @@ Laid out like macOS System Settings: headed groups of rows, edited in place, eac
 | e | Edit note |
 | ⌥← / ⌥→ (in Tiers) | Move the selected cover one place within its row |
 | Esc | Back |
+| ? | Hotkeys: every shortcut on one sheet |
 
 `+` and Shift+`=` are the same key on a Mac keyboard, so +0.5 can't be Shift++; it's `.` instead.
+
+**Hotkeys overlay.** `?` (anywhere but a text field) or the sidebar's Hotkeys item opens a frosted sheet listing every shortcut the app handles, grouped (Everywhere, Covers and grids, Quick Look, Tiers, Work page, Rating, Command bar, Search and add, your kind prefixes, Roughly When?, Import and Review, Mouse). Esc, `?` again or a click outside closes it; while it's open no page shortcut fires behind it, and any menu command closes it. Its list is `src/ui/lib/shortcuts.ts`, which is updated with every key added or changed.
 
 **Where shortcuts live.**
 
@@ -1620,6 +1642,11 @@ pickRestoreFile() · restoreBackup({ path }): { coversDownloading? }   // a .jso
 // Stats, diary, rough dates
 getStats({ year, includeProvisional }) · getDiary({ before, group }): { days; next }
 listRoughlyWhen() · setRoughDate({ entryId, finishedOn })   // "2019", "2019-03", "2019-03-04" or null
+
+// Commands in the ⌘K palette (src/core/command.ts)
+planCommand({ text, kinds, pick? }): { candidates; search; target; preview; problem; ghost }   // a dry run: writes nothing
+runCommand({ text, kinds, pick?, expect }): { message; undo; open }   // plans again; runs only if the preview is still `expect`
+undoCommand({ token })                                  // the last command only
 ```
 
 Not in the API yet: `refreshWork` (refresh metadata) **[Not built yet]**. Earlier drafts' `createSeries` and `setSeriesMembers` became `addToSeries` and `removeFromSeries`, and `confirmLink` / `dismissLink` became `confirmLinkSuggestion` / `dismissLinkSuggestion`.

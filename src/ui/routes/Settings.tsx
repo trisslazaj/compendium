@@ -1,5 +1,6 @@
 import { Aliases } from "./settings/Aliases";
 import { Appearance } from "./settings/Appearance";
+import { CommandBar } from "./settings/CommandBar";
 import { AboutSection, DataSection } from "./settings/Data";
 import { MediumGroups } from "./settings/Groups";
 import { MediaKinds } from "./settings/Kinds";
@@ -23,6 +24,7 @@ export function SettingsPage() {
 			<TierLabels />
 			<MediaKinds />
 			<MediumGroups />
+			<CommandBar />
 			<PalettePrefixes />
 			<Aliases />
 			<StartAgain />
