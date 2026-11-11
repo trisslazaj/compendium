@@ -1020,6 +1020,135 @@ textarea,
 
 	/* --- home ----------------------------------------------------------------------- */
 
+	/* The banner (ContinueBanner): the most recently touched work in progress, edge to edge under
+	   the toolbar and unboxed. Cover and text sit on one baseline at the bottom; its side padding is
+	   the page's, so the cover lines up with the shelves below. */
+	.banner {
+		position: relative;
+		isolation: isolate; /* the art's z-index stays inside the banner */
+		overflow: hidden; /* and so does its blur: never over the toolbar, the sidebar or the shelves */
+		display: flex;
+		align-items: flex-end;
+		gap: 24px;
+		height: 280px;
+		padding: 0 28px 22px;
+	}
+	/* The background. Works have no wide art, only covers, so it's the cover itself: the thumbnail
+	   (small, cheap to blur) blown up past the edges, where the blur's soft rim gets clipped, and
+	   faint over a wash of the cover colour, which is all there is without a cover. */
+	.banner-art {
+		position: absolute;
+		inset: 0;
+		z-index: -1;
+		background: color-mix(in srgb, var(--c) 24%, var(--color-win));
+	}
+	.banner-art > img {
+		position: absolute;
+		top: -96px;
+		left: -96px;
+		width: calc(100% + 192px);
+		height: calc(100% + 192px);
+		object-fit: cover;
+		filter: blur(40px) saturate(1.25);
+		opacity: 0.55;
+		/* A layer of its own: blurred on the GPU, not again each time the text in front repaints. */
+		transform: translateZ(0);
+	}
+	html.light .banner-art > img {
+		opacity: 0.45;
+	}
+	/* The scrim: toward the window colour on the left, where the text is, and all the way to it at
+	   the bottom, so the shelves continue the page. Dark, it darkens; light, it lightens: either
+	   way the text keeps its contrast. */
+	.banner-art::after {
+		content: "";
+		position: absolute;
+		inset: 0;
+		background:
+			linear-gradient(180deg, transparent 30%, var(--color-win)),
+			linear-gradient(
+				90deg,
+				color-mix(in srgb, var(--color-win) 70%, transparent),
+				color-mix(in srgb, var(--color-win) 40%, transparent) 55%,
+				color-mix(in srgb, var(--color-win) 10%, transparent)
+			);
+	}
+	.banner-cover {
+		flex: none;
+	}
+	/* Outside the selection grid, so it lifts on hover like the work page's strips. */
+	.banner-cover:hover .cover {
+		transform: translateY(-3px);
+		box-shadow: 0 2px 4px rgb(0 0 0 / 0.3), 0 14px 26px -10px var(--color-shadow);
+	}
+	.banner-text {
+		min-width: 0;
+		max-width: 600px;
+	}
+	/* The work page's serif title, a size down (36 px there), at most two lines. */
+	.banner-title {
+		display: -webkit-box;
+		margin: 6px 0;
+		overflow: hidden;
+		font: 600 29px/1.1 var(--font-serif);
+		letter-spacing: -0.005em;
+		-webkit-line-clamp: 2;
+		-webkit-box-orient: vertical;
+	}
+	.banner-meta {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		font-size: 13px;
+		color: var(--color-text-2);
+		white-space: nowrap;
+	}
+	.banner-meta .by {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.banner-meta .where {
+		display: inline-block; /* so it can roll */
+		color: var(--color-text);
+	}
+	/* The work page's progress bar (ProgressStepper): thin, accent, easing to its new width. */
+	.banner-meta .bar {
+		flex: none;
+		width: 110px;
+		height: 4px;
+		margin-left: 6px;
+		overflow: hidden;
+		border-radius: 999px;
+		background: var(--color-fill-2);
+	}
+	.banner-meta .bar > i {
+		display: block;
+		height: 100%;
+		border-radius: 999px;
+		background: var(--color-accent);
+		transition: width 300ms var(--ease-mac);
+	}
+	.banner-syn {
+		display: -webkit-box;
+		margin: 10px 0 0;
+		overflow: hidden;
+		font-size: 13px;
+		line-height: 1.5;
+		color: color-mix(in srgb, var(--color-text) 82%, transparent);
+		-webkit-line-clamp: 2;
+		-webkit-box-orient: vertical;
+	}
+	.banner-actions {
+		display: flex;
+		gap: 8px;
+		margin-top: 16px;
+	}
+	/* The banner's own bottom padding already parts it from the first heading. */
+	.banner + .page {
+		padding-top: 14px;
+	}
+
 	.shelf {
 		display: flex;
 		gap: 22px;
@@ -1036,16 +1165,6 @@ textarea,
 	.shelf > .card,
 	.shelf-day-cards > .card {
 		flex: none;
-	}
-	/* Continue's first card, what you're into right now, is a size up (CoverCard's lead: a 200 px
-	   cover, not 150) with its title a step larger. The cards after it drop by the difference in
-	   their 2:3 boxes (300 − 225 px), so every cover ends on one baseline and the captions share a
-	   row, the way square covers sit on a portrait one's baseline. */
-	.card.lead .card-t {
-		font-size: 15px;
-	}
-	.shelf > .card.lead ~ .card {
-		margin-top: 75px;
 	}
 	/* Lately: one shelf, its cards grouped by day under the diary's day label (.dday). A little more
 	   room between days than between cards, so each day reads as a group; the label clears the
@@ -1390,6 +1509,16 @@ html[data-vt="reflow"]::view-transition-group(scope),
 html[data-vt="ql"]::view-transition-group(toolbar),
 html[data-vt="ql"]::view-transition-group(scope) {
 	animation-duration: 0s;
+}
+/* Home's banner, named only in a reflow: when another work becomes the most recent, the old banner
+   cross-fades into the new one while the two covers trade places with the shelf. (On a page change
+   it's part of the page, and fades with it.) */
+html[data-vt="reflow"] .banner {
+	view-transition-name: home-banner;
+}
+::view-transition-old(home-banner),
+::view-transition-new(home-banner) {
+	animation-timing-function: var(--ease-mac);
 }
 ::view-transition-new(qlpanel) {
 	animation: 300ms var(--ease-mac) both ql-in;

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { dateProblem } from "../shared/dates";
+import { nextProgress } from "../shared/progress";
 import type { EntryPatch, EntryView, HistoryEvent, Progress } from "../shared/rpc";
 import { getKinds } from "./customKinds";
 import { transaction, type Db } from "./db/database";
@@ -418,28 +419,16 @@ export function bumpProgress(ctx: Ctx, entryId: string, delta: 1 | 0.5): BumpRes
 		if (unit === "none") throw new EntryError("This doesn't track progress.");
 		if (delta === 0.5 && !HALF_STEP_UNITS.has(unit)) throw new EntryError("Half steps only work for chapters and volumes.");
 
-		const seasons = work.season_episodes ? (JSON.parse(work.season_episodes) as number[]) : null;
-		const isShow = work.kind === "show";
-		let season = row.progress_season;
-		let value: number;
-		if (row.progress_value === null) {
-			value = delta;
-			if (isShow && season === null) season = 1;
-		} else {
-			value = Math.round((row.progress_value + delta) * 2) / 2;
-			const inSeason = isShow && seasons && season !== null ? seasons[season - 1] : undefined;
-			if (inSeason !== undefined && value > inSeason) {
-				season = (season ?? 1) + 1;
-				value = 1;
-			}
-		}
-
-		let reachedEnd = false;
-		if (isShow && seasons && season !== null) {
-			reachedEnd = season === seasons.length && value >= seasons[seasons.length - 1]!;
-		} else if (work.total_units) {
-			reachedEnd = value >= work.total_units;
-		}
+		// The arithmetic is shared with Home's banner, which names this step on its button.
+		const { season, value, reachedEnd } = nextProgress(
+			{ season: row.progress_season, value: row.progress_value },
+			{
+				kind: work.kind,
+				totalUnits: work.total_units,
+				seasonEpisodes: work.season_episodes ? (JSON.parse(work.season_episodes) as number[]) : null,
+			},
+			delta,
+		);
 		const { entry } = applyPatch(ctx, entryId, { progress: { season, value, text: null } });
 		return { entry, reachedEnd };
 	});

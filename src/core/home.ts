@@ -4,7 +4,7 @@
 // the diary's last 7 days as a shelf of cards; the Diary page pages through all of it (getDiary).
 import { z } from "zod";
 import { UNIT_PLURAL, type KindRegistry } from "../shared/kinds";
-import type { DiaryDay, DiaryLine, DiaryPage, HomeView, Kind, KindInfo, LatelyDay, Progress, Status } from "../shared/rpc";
+import type { DiaryDay, DiaryLine, DiaryPage, HomeBanner, HomeView, Kind, KindInfo, LatelyDay, Progress, Status, Unit } from "../shared/rpc";
 import { getKinds } from "./customKinds";
 import type { Db } from "./db/database";
 import { systemClock, todayLocal, type Clock } from "./db/time";
@@ -21,14 +21,45 @@ const DIARY_PAGE_LINES = 40;
 export function getHome(db: Db, clock: Clock = systemClock): HomeView {
 	const cards = (status: Status, sort: "updated" | "added") => listLibrary(db, { status, sort }).cards;
 	const week = lately(db, clock);
+	const cont = cards("in_progress", "updated").slice(0, SHELF);
 	return {
 		empty: !db.query("SELECT 1 FROM entries LIMIT 1").get(),
-		continue: cards("in_progress", "updated").slice(0, SHELF),
+		continue: cont,
+		banner: cont[0] ? banner(db, cont[0].entryId) : null,
 		lately: week,
 		// Whether the Diary shows anything: a week with lines proves it; otherwise look for its newest
 		// day with the same walk the Diary page does.
 		hasDiary: week.length > 0 || !diaryDays(db, null, null, clock).next().done,
 		upNext: cards("backlog", "added").reverse().slice(0, SHELF),
+	};
+}
+
+/** The banner's details for one entry: one row, read only for the first Continue card. */
+function banner(db: Db, entryId: string): HomeBanner | null {
+	const r = db
+		.query(
+			`SELECT e.progress_season, e.progress_value, e.progress_unit, e.progress_text,
+			        w.kind, w.unit, w.season_episodes, w.synopsis
+			 FROM entries e JOIN works w ON w.id = e.work_id WHERE e.id = ?`,
+		)
+		.get(entryId) as {
+		progress_season: number | null;
+		progress_value: number | null;
+		progress_unit: Unit | null;
+		progress_text: string | null;
+		kind: Kind;
+		unit: Unit | null;
+		season_episodes: string | null;
+		synopsis: string | null;
+	} | null;
+	if (!r) return null;
+	return {
+		entryId,
+		progress: { season: r.progress_season, value: r.progress_value, unit: r.progress_unit, text: r.progress_text },
+		// Resolved the way the work page and bumpProgress do: the work's own unit, else its kind's.
+		unit: r.unit ?? getKinds(db).info(r.kind).unit,
+		seasonEpisodes: r.season_episodes ? (JSON.parse(r.season_episodes) as number[]) : null,
+		synopsis: r.synopsis?.trim() || null,
 	};
 }
 

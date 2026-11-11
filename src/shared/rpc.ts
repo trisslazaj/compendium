@@ -121,7 +121,7 @@ export interface EntryCard {
 	year: number | null;
 	creator: string | null;
 	thumb: string | null; // appdata:// URL, or null for a placeholder
-	full: string | null; // the full-size image, for a cover drawn larger than the thumbnail (Home's first Continue card)
+	full: string | null; // the full-size image, for a cover drawn larger than the thumbnail (see coverSrc in Cover.tsx)
 	coverColor: string | null;
 	status: Status;
 	progressLabel: string | null;
@@ -343,10 +343,26 @@ export interface LatelyDay {
 	cards: LatelyCard[];
 }
 
+/**
+ * What the banner at the top of Home needs beyond the first Continue card: exactly where you are
+ * (for the progress line and the button that logs the next step) and a little about the work.
+ */
+export interface HomeBanner {
+	/** The first Continue card's entry. */
+	entryId: string;
+	progress: Progress;
+	/** What the work counts progress in: its own unit, else its kind's ("none": it doesn't count). */
+	unit: Unit;
+	seasonEpisodes: number[] | null;
+	synopsis: string | null;
+}
+
 export interface HomeView {
 	/** No entries at all: Home shows the welcome instead. */
 	empty: boolean;
 	continue: EntryCard[]; // in progress, most recently updated first
+	/** The first Continue card's details, for the banner; null when nothing is in progress. */
+	banner: HomeBanner | null;
 	lately: LatelyDay[]; // the last 7 days (today included), newest first; at most 24 cards
 	/** The Diary has any days at all, so a quiet week still shows Lately's heading and its link. */
 	hasDiary: boolean;

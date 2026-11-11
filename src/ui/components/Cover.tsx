@@ -33,7 +33,7 @@ const THUMB_WIDTH = 300;
 
 /**
  * The image for a cover drawn `width` px wide: the thumbnail while it has the pixels for a 2×
- * display, the full-size image past that (Home's larger first Continue card).
+ * display, the full-size image past that.
  */
 export function coverSrc(urls: { thumb: string | null; full: string | null }, width: number): string | null {
 	if (width * 2 > THUMB_WIDTH && urls.full) return urls.full;
@@ -349,4 +349,4 @@ const PlaceholderArt = memo(function PlaceholderArt({ title, kind, width, creato
 });
 
 /** The browser preview can't load appdata://, so its core serves the same files over http. */
-const previewSrc = (src: string) => (inApp || !src.startsWith("appdata://") ? src : src.replace("appdata://", "http://127.0.0.1:5174/appdata/"));
+export const previewSrc = (src: string) => (inApp || !src.startsWith("appdata://") ? src : src.replace("appdata://", "http://127.0.0.1:5174/appdata/"));

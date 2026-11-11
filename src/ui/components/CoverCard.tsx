@@ -24,23 +24,14 @@ interface Props {
 	inLibrary?: boolean;
 	/** Hover text, when the line under the title is a summary of something longer (Home's Lately). */
 	tip?: string;
-	/**
-	 * Home's first Continue card, a size up: the cover LEAD_WIDTH wide instead of `width`, the
-	 * full-size image so it stays sharp, and a larger title (.card.lead in theme.css).
-	 */
-	lead?: boolean;
 }
-
-/** The lead card's cover: about 1.35× the shelf's 150 px. theme.css drops its neighbours to match. */
-const LEAD_WIDTH = 200;
 
 /**
  * A cover with its title: the unit of every grid and shelf. Minimal on purpose: details live in
  * Quick Look and on the work page. Selection (lift, accent ring, tinted glow) is styled from
  * aria-selected in theme.css.
  */
-export const CoverCard = memo(function CoverCard({ card, width: base = 150, bind, variant = "grid", sub, onPlus, inLibrary, tip, lead }: Props) {
-	const width = lead ? LEAD_WIDTH : base;
+export const CoverCard = memo(function CoverCard({ card, width = 150, bind, variant = "grid", sub, onPlus, inLibrary, tip }: Props) {
 	const openWork = useOpenWork();
 	const pills = variant === "grid" && width >= 120;
 	const glow = card.coverColor ?? placeholderColor(card.title, card.kind);
@@ -60,7 +51,7 @@ export const CoverCard = memo(function CoverCard({ card, width: base = 150, bind
 	const standalone = bind ? {} : { onClick: () => void openWork(card.workId) };
 
 	return (
-		<div className={`card ${variant}${lead ? " lead" : ""}`} style={{ width, ["--c" as string]: glow }} title={tip} {...bind} {...standalone}>
+		<div className={`card ${variant}`} style={{ width, ["--c" as string]: glow }} title={tip} {...bind} {...standalone}>
 			<div className="card-art" style={{ height: Math.round(width * 1.5) }}>
 				<Cover
 					title={card.title}
@@ -132,7 +123,6 @@ function sameCard(a: Props, b: Props) {
 		a.onPlus === b.onPlus &&
 		a.inLibrary === b.inLibrary &&
 		a.tip === b.tip &&
-		a.lead === b.lead &&
 		a.bind?.["aria-selected"] === b.bind?.["aria-selected"] &&
 		a.bind?.onClick === b.bind?.onClick
 	);

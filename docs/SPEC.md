@@ -106,7 +106,7 @@ This section is for anyone proposing UI or visual design. Everything outside it 
 **Screens.**
 
 - **Shell:** a left sidebar with eight views (Home, Library, Tiers, Browse, Stats, Review, Import, Settings). The Cmd+K palette and a quiet status line for rate limiting and offline state work from every view.
-- **Home:** the Continue shelf, the Lately diary with a link to the full Diary, and the Up Next shelf. An empty library gets a welcome instead (see [Home](#home)).
+- **Home:** a banner for what you're into right now, the Continue shelf, the Lately diary with a link to the full Diary, and the Up Next shelf. An empty library gets a welcome instead (see [Home](#home)).
 - **Library:** status tabs with counts, medium chips, and a kind dropdown. The grid has 150 px cards at 2:3 (albums 1:1, and any custom kind with a square cover), and there is a list/table toggle.
 - **Tiers:** one section per half-star tier with its label. Inside each, one row per medium group, in your own order (drag to rank). A final Unrated section.
 - **Diary and Roughly when?:** two pages with no sidebar item. The Diary is the whole history, day by day. Roughly when? gives undated finished entries a year or a month.
@@ -846,7 +846,8 @@ The app has eight views in a left sidebar (Home, Library, Tiers, Browse, Stats, 
 
 ### Home
 
-- **Shelves and lines:** a Continue shelf (in progress, most recently updated first; the first card, what you're into right now, is a size up: a 200 px cover from the full-size image and a 15 px title, with the other cards on its baseline), Lately (the last 7 days of the diary as covers, grouped by day; finishes are there too, so there's no Recently Finished shelf), then Up Next (backlog, oldest first).
+- **Banner:** the most recently updated work in progress fills the top of Home, edge to edge: its cover, kind and year, title, creator, where you are (with a bar when the total is known) and a little of the synopsis, plus two buttons. The primary one does the next thing and says what it records: "Log Ch. 30", "Log S4 E2" (the same +1 as the round + on a card, season rollover and the "last one" follow-up included), or "Mark Finished" (In Progress → Completed, with the usual rating follow-up) when the work doesn't count units, its progress is a note, or it's at the known end. "Open", the cover or the title open the work page. The banner isn't part of the arrow-key selection. With nothing in progress there's no banner.
+- **Shelves and lines:** a Continue shelf (the rest of what's in progress, most recently updated first; hidden when the banner is all there is, and "Nothing in progress." when there's nothing at all), Lately (the last 7 days of the diary as covers, grouped by day; finishes are there too, so there's no Recently Finished shelf), then Up Next (backlog, oldest first).
 - **Lately → Diary:** "Show All" next to Lately opens the Diary. A quiet week keeps the heading and the link, with "Nothing in the last week."; with no diary at all, Lately is hidden.
 - **First launch:** an empty library shows a welcome instead: Search or Add (opens the palette), Import, and Restore from a File… (a JSON backup or an Export Everything ZIP, for a new Mac; no confirm, because there's nothing to replace and the core keeps a copy anyway). Under them, while the library is new (no `preset` chosen and no entries), the preset choice: "Plain" or "The original", previewed on hover and applied on click (see [Presets](#presets)).
 

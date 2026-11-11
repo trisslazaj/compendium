@@ -5,7 +5,8 @@ import * as entries from "../src/core/entries";
 import { dayLabel, getDiary, getHome } from "../src/core/home";
 import { insertManualWork } from "../src/core/works";
 import { hoverPick, layoutRows, neighbour, type PointerMove } from "../src/ui/lib/keys";
-import type { DiaryDay, DiaryPage, Kind, Status } from "../src/shared/rpc";
+import { nextStep } from "../src/ui/routes/work/progress";
+import type { DiaryDay, DiaryPage, Kind, Progress, Status, Unit } from "../src/shared/rpc";
 
 // Cover.tsx imports the RPC client, which opens a connection when it loads; only its pure helpers
 // are tested here, so the client is replaced first.
@@ -48,7 +49,7 @@ function setup() {
 describe("home", () => {
 	test("a new library is empty everywhere", () => {
 		const { db, clock } = setup();
-		expect(getHome(db, clock)).toEqual({ empty: true, continue: [], lately: [], hasDiary: false, upNext: [] });
+		expect(getHome(db, clock)).toEqual({ empty: true, continue: [], banner: null, lately: [], hasDiary: false, upNext: [] });
 	});
 
 	test("shelves: continue by last update, up next oldest first", () => {
@@ -66,6 +67,37 @@ describe("home", () => {
 		expect(home.empty).toBe(false);
 		expect(home.continue.map((c) => c.workId)).toEqual([berserk.workId, frieren.workId]);
 		expect(home.upNext.map((c) => c.workId)).toEqual([first.workId, second.workId]);
+	});
+
+	test("the banner's details are the first Continue card's", () => {
+		const { db, clock, add, bump } = setup();
+		add("Dune", "book", "in_progress", {}, { synopsis: "  Spice.  " });
+		expect(getHome(db, clock).banner).toEqual({
+			entryId: getHome(db, clock).continue[0]!.entryId,
+			progress: { season: null, value: null, unit: null, text: null },
+			unit: "none", // the kind's: books don't count
+			seasonEpisodes: null,
+			synopsis: "Spice.",
+		});
+		const got = add("Game of Thrones", "show", "in_progress", { progress: { season: 3, value: 9 } }, { seasonEpisodes: [10, 10, 10, 10] });
+		bump(got.entryId); // touched last, so it's the banner now
+		expect(getHome(db, clock).banner).toEqual({
+			entryId: got.entryId,
+			progress: { season: 3, value: 10, unit: null, text: null },
+			unit: "episode",
+			seasonEpisodes: [10, 10, 10, 10],
+			synopsis: null,
+		});
+		// A work's own unit beats its kind's: this book counts pages.
+		const pages = add("Gödel, Escher, Bach", "book", "in_progress", { progress: { value: 120 } }, { unit: "page", totalUnits: 777 });
+		expect(getHome(db, clock).banner).toMatchObject({ entryId: pages.entryId, unit: "page" });
+	});
+
+	test("nothing in progress: no banner", () => {
+		const { db, clock, add } = setup();
+		add("Iron Gold", "book", "backlog");
+		add("Sakamoto Days", "manga", "caught_up");
+		expect(getHome(db, clock)).toMatchObject({ continue: [], banner: null });
 	});
 
 	test("a quiet week keeps Lately's way to the Diary; no diary at all hides it", () => {
@@ -426,21 +458,55 @@ describe("grid selection", () => {
 		const shelf = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => card(`s${i}`, i, 0));
 		expect(layoutRows(shelf)).toHaveLength(1);
 	});
+});
 
-	test("Continue's larger first card and the lower cards after it are one row", () => {
-		// A 200 px lead card (300 px box), then 150 px cards dropped 75 px to its baseline; Lately below.
-		const lead = { key: "lead", r: { left: 28, width: 200, top: 0, bottom: 340 } };
-		const rest = [1, 2, 3].map((i) => ({ key: `c${i}`, r: { left: 28 + 222 + (i - 1) * 172, width: 150, top: 75, bottom: 340 } }));
-		const lately = [0, 1, 2, 3].map((i) => card(`l${i}`, i, 400));
-		const shelves = layoutRows([lead, ...rest, ...lately]);
-		expect(shelves.map((r) => r.map((p) => p.key))).toEqual([
-			["lead", "c1", "c2", "c3"],
-			["l0", "l1", "l2", "l3"],
-		]);
-		expect(neighbour(shelves, "lead", "right", null)?.key).toBe("c1");
-		expect(neighbour(shelves, "lead", "down", null)?.key).toBe("l0");
-		expect(neighbour(shelves, "c1", "down", null)?.key).toBe("l1");
-		expect(neighbour(shelves, "l0", "up", null)?.key).toBe("lead");
+// The banner's main button says exactly what a click records: the next unit (the same +1 as the
+// round + on a card), or Mark Finished when there's nothing to count.
+describe("the banner's button", () => {
+	const p = (x: Partial<Progress> = {}): Progress => ({ season: null, value: null, unit: null, text: null, ...x });
+	const work = (kind: Kind, unit: Unit, more: { totalUnits?: number; seasonEpisodes?: number[] } = {}) => ({
+		kind,
+		unit,
+		totalUnits: more.totalUnits ?? null,
+		seasonEpisodes: more.seasonEpisodes ?? null,
+	});
+	const label = (progress: Progress, w: ReturnType<typeof work>) => nextStep(progress, w).label;
+
+	test("a counted unit logs the next one", () => {
+		expect(nextStep(p({ value: 29 }), work("manga", "chapter", { totalUnits: 194 }))).toEqual({ log: true, label: "Log Ch. 30" });
+		expect(label(p({ value: 9 }), work("light_novel", "volume"))).toBe("Log Vol. 10");
+		expect(label(p({ value: 12 }), work("anime", "episode"))).toBe("Log Ep. 13");
+		expect(label(p({ value: 29.5 }), work("manga", "chapter"))).toBe("Log Ch. 30.5");
+		// Nothing logged yet: the first one.
+		expect(label(p(), work("manga", "chapter"))).toBe("Log Ch. 1");
+		// Progress kept in another unit than the work's counts in that unit.
+		expect(label(p({ value: 2, unit: "volume" }), work("manga", "chapter"))).toBe("Log Vol. 3");
+	});
+
+	test("shows count episodes within seasons, rolling over when the season's length is known", () => {
+		const got = work("show", "episode", { seasonEpisodes: [10, 10, 10, 10] });
+		expect(label(p({ season: 4, value: 1 }), got)).toBe("Log S4 E2");
+		expect(label(p({ season: 3, value: 10 }), got)).toBe("Log S4 E1");
+		expect(label(p({ season: 3, value: 10 }), work("show", "episode"))).toBe("Log S3 E11");
+		expect(label(p(), work("show", "episode"))).toBe("Log S1 E1");
+	});
+
+	test("the last unit is logged like any other; at the known end, finishing is what's left", () => {
+		expect(label(p({ value: 193 }), work("manga", "chapter", { totalUnits: 194 }))).toBe("Log Ch. 194");
+		expect(nextStep(p({ value: 194 }), work("manga", "chapter", { totalUnits: 194 }))).toEqual({ log: false, label: "Mark Finished" });
+		const got = work("show", "episode", { seasonEpisodes: [10, 10, 10, 10] });
+		expect(label(p({ season: 4, value: 9 }), got)).toBe("Log S4 E10");
+		expect(label(p({ season: 4, value: 10 }), got)).toBe("Mark Finished");
+	});
+
+	test("kinds that don't count units finish; a work that counts pages logs them", () => {
+		for (const kind of ["book", "movie", "game"]) expect(nextStep(p(), work(kind, "none"))).toEqual({ log: false, label: "Mark Finished" });
+		expect(label(p({ value: 120 }), work("book", "page", { totalUnits: 777 }))).toBe("Log p. 121");
+	});
+
+	test("progress kept as a note finishes: +1 would throw the note away", () => {
+		expect(label(p({ text: "progress on Stremio" }), work("show", "episode"))).toBe("Mark Finished");
+		expect(label(p({ value: 4, text: "on paper" }), work("manga", "chapter"))).toBe("Mark Finished");
 	});
 });
 
@@ -448,11 +514,11 @@ describe("grid selection", () => {
 describe("cover image", () => {
 	const urls = { thumb: "appdata://covers/thumb/w.jpg?v=1", full: "appdata://covers/full/w.png?v=1" };
 
-	test("shelf and grid sizes keep the thumbnail", () => {
+	test("shelf, grid and banner sizes keep the thumbnail", () => {
 		for (const width of [26, 84, 100, 150]) expect(coverSrc(urls, width)).toBe(urls.thumb);
 	});
 
-	test("Home's larger Continue card loads the full-size image", () => {
+	test("a cover drawn wider than 150 px loads the full-size image", () => {
 		expect(coverSrc(urls, 200)).toBe(urls.full);
 	});
 

@@ -1,7 +1,9 @@
+import { nextProgress } from "../../../shared/progress";
 import type { EntryView, Progress, Unit, WorkView } from "../../../shared/rpc";
 
-// Progress arithmetic and wording for the work page. Pure functions, so they're unit-tested
-// (tests/ui-work-palette.test.ts).
+// Progress arithmetic and wording for the work page, and for the banner on Home, which shows the
+// same line and bar. Pure functions, so they're unit-tested (tests/ui-work-palette.test.ts,
+// tests/home.test.ts).
 
 /** −1 on the stepper: steps back a season boundary on shows; undefined when there's nothing sensible to do. */
 export function stepBack(p: Progress, isShow: boolean, seasons: number[] | null): Partial<Progress> | undefined {
@@ -60,4 +62,28 @@ export function progressShort(p: Progress, unit: Unit): string | null {
 		default:
 			return null;
 	}
+}
+
+/** The banner's main button: log the next unit, or finish. */
+export type NextStep = { log: true; label: string } | { log: false; label: "Mark Finished" };
+
+const FINISH: NextStep = { log: false, label: "Mark Finished" };
+
+/**
+ * What the banner on Home offers for an in-progress work, worded as exactly what a click records:
+ * "Log Ch. 30", "Log S4 E1" (the same +1 as the round + on a card, season rollover included), or
+ * "Mark Finished" when there's no next unit to log: the work doesn't count any (books, movies and
+ * games by default), its progress is a note (+1 would throw the note away; the work page won't
+ * either), or it's already at the known end.
+ */
+export function nextStep(
+	p: Progress,
+	work: Pick<WorkView, "kind" | "unit" | "totalUnits" | "seasonEpisodes">,
+): NextStep {
+	const unit = p.unit ?? work.unit;
+	if (unit === "none" || p.text) return FINISH;
+	if (p.value !== null && progressFraction(p, work) === 1) return FINISH;
+	const next = nextProgress(p, work, 1);
+	const label = progressShort({ ...p, season: next.season, value: next.value }, unit);
+	return label ? { log: true, label: `Log ${label}` } : FINISH;
 }

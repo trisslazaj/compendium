@@ -12,7 +12,8 @@ const STATUS_KEYS: Record<string, Status> = { b: "backlog", s: "in_progress", c:
  * Keys on the selected card, for useGridSelection's onKey:
  * = or + is +1 and . is +½, − is −1; Shift+L toggles ♥; p toggles provisional;
  * b / s / c set Backlog / In Progress / Completed; r and e open the work page on the rating or note.
- * Also returns bump(), for the round + on in-progress covers.
+ * Also returns bump(), for the round + on in-progress covers, and setStatus(), the c key's path for
+ * a button (Home's banner: "Mark Finished"), follow-ups included.
  */
 export function useEntryKeys() {
 	const { notify } = useUiActions();
@@ -47,6 +48,16 @@ export function useEntryKeys() {
 		last.current = card;
 		live.current.bump(card.entryId, delta);
 	}, []);
+
+	const setStatus = useCallback(
+		(card: EntryCard, status: Status) => {
+			last.current = card;
+			if (card.status === status) return notify(`Already in ${STATUS_LABEL[status]}`);
+			live.current.update(card.entryId, { status });
+			notify(`${card.title} → ${STATUS_LABEL[status]}`);
+		},
+		[notify],
+	);
 
 	const stepBack = useCallback(
 		async (card: EntryCard) => {
@@ -92,11 +103,7 @@ export function useEntryKeys() {
 			}
 			const status = STATUS_KEYS[k];
 			if (status) {
-				if (card.status === status) notify(`Already in ${STATUS_LABEL[status]}`);
-				else {
-					a.update(card.entryId, { status });
-					notify(`${card.title} → ${STATUS_LABEL[status]}`);
-				}
+				setStatus(card, status);
 				return true;
 			}
 			if (k === "r" || k === "e") {
@@ -105,8 +112,8 @@ export function useEntryKeys() {
 			}
 			return false;
 		},
-		[bump, stepBack, notify, openOn],
+		[bump, setStatus, stepBack, notify, openOn],
 	);
 
-	return useMemo(() => ({ onKey, bump }), [onKey, bump]);
+	return useMemo(() => ({ onKey, bump, setStatus }), [onKey, bump, setStatus]);
 }
