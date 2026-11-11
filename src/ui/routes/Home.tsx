@@ -89,7 +89,7 @@ export function HomePage() {
 						<section className="section">
 							<h2 className="sh">Continue</h2>
 							{shelves.cont.length ? (
-								<Shelf cards={shelves.cont} bind={sel.bind} onPlus={entryKeys.bump} sub={(c) => c.progressLabel ?? kindYear(c.kind, c.year)} />
+								<Shelf cards={shelves.cont} bind={sel.bind} onPlus={entryKeys.bump} sub={(c) => c.progressLabel ?? kindYear(c.kind, c.year)} lead />
 							) : (
 								<p className="quiet">Nothing in progress. Start something from Up Next.</p>
 							)}
@@ -130,21 +130,24 @@ export function HomePage() {
 	);
 }
 
+/** A row of cards. With `lead` (Continue) the first card, the most recently updated, is a size up. */
 function Shelf({
 	cards,
 	bind,
 	sub,
 	onPlus,
+	lead = false,
 }: {
 	cards: Item[];
 	bind: GridSelection["bind"];
 	sub: (c: Item) => ReactNode;
 	onPlus?: (c: EntryCard) => void;
+	lead?: boolean;
 }) {
 	return (
 		<div className="shelf">
-			{cards.map((c) => (
-				<CoverCard key={c.key} card={c} bind={bind(c.key)} sub={sub(c)} onPlus={onPlus} />
+			{cards.map((c, i) => (
+				<CoverCard key={c.key} card={c} bind={bind(c.key)} sub={sub(c)} onPlus={onPlus} lead={lead && i === 0} />
 			))}
 		</div>
 	);

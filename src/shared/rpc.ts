@@ -121,6 +121,7 @@ export interface EntryCard {
 	year: number | null;
 	creator: string | null;
 	thumb: string | null; // appdata:// URL, or null for a placeholder
+	full: string | null; // the full-size image, for a cover drawn larger than the thumbnail (Home's first Continue card)
 	coverColor: string | null;
 	status: Status;
 	progressLabel: string | null;

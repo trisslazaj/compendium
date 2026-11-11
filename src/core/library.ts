@@ -75,6 +75,7 @@ export function cardContext(db: Db): CardContext {
 }
 
 export function toCard(r: CardRow, ctx: CardContext): EntryCard {
+	const cover = coverUrls({ id: r.work_id, cover_file: r.cover_file, updated_at: r.work_updated_at });
 	return {
 		entryId: r.id,
 		workId: r.work_id,
@@ -83,7 +84,8 @@ export function toCard(r: CardRow, ctx: CardContext): EntryCard {
 		title: r.title,
 		year: r.year,
 		creator: mainCreator(r.creators),
-		thumb: coverUrls({ id: r.work_id, cover_file: r.cover_file, updated_at: r.work_updated_at }).thumb,
+		thumb: cover.thumb,
+		full: cover.full,
 		coverColor: r.cover_color,
 		status: r.status,
 		progressLabel: formatProgress(

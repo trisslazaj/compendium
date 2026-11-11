@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import { openDatabase, transaction } from "../src/core/db/database";
 import { migrate } from "../src/core/db/migrate";
 import * as entries from "../src/core/entries";
@@ -6,6 +6,11 @@ import { dayLabel, getDiary, getHome } from "../src/core/home";
 import { insertManualWork } from "../src/core/works";
 import { hoverPick, layoutRows, neighbour, type PointerMove } from "../src/ui/lib/keys";
 import type { DiaryDay, DiaryPage, Kind, Status } from "../src/shared/rpc";
+
+// Cover.tsx imports the RPC client, which opens a connection when it loads; only its pure helpers
+// are tested here, so the client is replaced first.
+mock.module("../src/ui/rpc", () => ({ api: {}, inApp: false, onMenu: () => () => {} }));
+const { coverSrc } = await import("../src/ui/components/Cover");
 
 // A clock we can move, starting Thu Nov 5 2026, 9:00 local.
 function makeClock(start = new Date(2026, 10, 5, 9, 0)) {
@@ -420,6 +425,40 @@ describe("grid selection", () => {
 	test("a horizontal shelf is one row", () => {
 		const shelf = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => card(`s${i}`, i, 0));
 		expect(layoutRows(shelf)).toHaveLength(1);
+	});
+
+	test("Continue's larger first card and the lower cards after it are one row", () => {
+		// A 200 px lead card (300 px box), then 150 px cards dropped 75 px to its baseline; Lately below.
+		const lead = { key: "lead", r: { left: 28, width: 200, top: 0, bottom: 340 } };
+		const rest = [1, 2, 3].map((i) => ({ key: `c${i}`, r: { left: 28 + 222 + (i - 1) * 172, width: 150, top: 75, bottom: 340 } }));
+		const lately = [0, 1, 2, 3].map((i) => card(`l${i}`, i, 400));
+		const shelves = layoutRows([lead, ...rest, ...lately]);
+		expect(shelves.map((r) => r.map((p) => p.key))).toEqual([
+			["lead", "c1", "c2", "c3"],
+			["l0", "l1", "l2", "l3"],
+		]);
+		expect(neighbour(shelves, "lead", "right", null)?.key).toBe("c1");
+		expect(neighbour(shelves, "lead", "down", null)?.key).toBe("l0");
+		expect(neighbour(shelves, "c1", "down", null)?.key).toBe("l1");
+		expect(neighbour(shelves, "l0", "up", null)?.key).toBe("lead");
+	});
+});
+
+// Which image a cover loads: thumbnails are 300 px wide, enough for 150 px on a 2× display.
+describe("cover image", () => {
+	const urls = { thumb: "appdata://covers/thumb/w.jpg?v=1", full: "appdata://covers/full/w.png?v=1" };
+
+	test("shelf and grid sizes keep the thumbnail", () => {
+		for (const width of [26, 84, 100, 150]) expect(coverSrc(urls, width)).toBe(urls.thumb);
+	});
+
+	test("Home's larger Continue card loads the full-size image", () => {
+		expect(coverSrc(urls, 200)).toBe(urls.full);
+	});
+
+	test("no full-size image falls back to the thumbnail; no cover at all is the placeholder", () => {
+		expect(coverSrc({ thumb: urls.thumb, full: null }, 200)).toBe(urls.thumb);
+		expect(coverSrc({ thumb: null, full: null }, 200)).toBeNull();
 	});
 });
 

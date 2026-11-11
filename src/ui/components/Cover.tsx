@@ -28,6 +28,18 @@ interface Props {
 export const coverRadius = (width: number) => Math.max(3, Math.round(width * 0.04));
 export const coverHeight = (kind: Kind, width: number) => (isSquare(kind) ? width : Math.round(width * 1.5));
 
+/** Thumbnails are made to fit 300 px wide (src/core/covers.ts): sharp up to a 150 px cover on a 2× display. */
+const THUMB_WIDTH = 300;
+
+/**
+ * The image for a cover drawn `width` px wide: the thumbnail while it has the pixels for a 2×
+ * display, the full-size image past that (Home's larger first Continue card).
+ */
+export function coverSrc(urls: { thumb: string | null; full: string | null }, width: number): string | null {
+	if (width * 2 > THUMB_WIDTH && urls.full) return urls.full;
+	return urls.thumb;
+}
+
 /**
  * The one cover component, used at every size: the image, or generated placeholder art when there
  * is none. Soft shadow and a 0.5 px inner edge come from the .cover class in theme.css.

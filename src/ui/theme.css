@@ -1037,6 +1037,16 @@ textarea,
 	.shelf-day-cards > .card {
 		flex: none;
 	}
+	/* Continue's first card, what you're into right now, is a size up (CoverCard's lead: a 200 px
+	   cover, not 150) with its title a step larger. The cards after it drop by the difference in
+	   their 2:3 boxes (300 − 225 px), so every cover ends on one baseline and the captions share a
+	   row, the way square covers sit on a portrait one's baseline. */
+	.card.lead .card-t {
+		font-size: 15px;
+	}
+	.shelf > .card.lead ~ .card {
+		margin-top: 75px;
+	}
 	/* Lately: one shelf, its cards grouped by day under the diary's day label (.dday). A little more
 	   room between days than between cards, so each day reads as a group; the label clears the
 	   selection ring. */
