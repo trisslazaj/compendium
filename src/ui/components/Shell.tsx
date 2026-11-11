@@ -97,7 +97,7 @@ export function Shell() {
 
 	useEffect(() => {
 		const handle = (action: MenuAction) => {
-			// Every menu command (⌘K, ⌘N, ⌘1–8, ⌘[ ⌘]) takes over from the Hotkeys sheet.
+			// Every menu command (⌘K, ⌘N, ⌘1–9, ⌘,, ⌘[ ⌘]) takes over from the Hotkeys sheet.
 			setHotkeysOpen(false);
 			if (action === "palette") return setPaletteOpen((open) => !open);
 			if (action === "back") return router.history.back();
@@ -114,7 +114,7 @@ export function Shell() {
 		};
 		const off = onMenu(handle);
 
-		// In the app, ⌘K, ⌘N, ⌘[ ⌘] and ⌘1–8 come from the menu bar. The browser preview has no menu
+		// In the app, ⌘K, ⌘N, ⌘[ ⌘], ⌘1–9 and ⌘, come from the menu bar. The browser preview has no menu
 		// bar, so it listens for the same keys directly.
 		if (inApp) return off;
 		const onKey = (e: KeyboardEvent) => {
@@ -377,6 +377,22 @@ const ICONS: Record<MenuAction, ReactNode> = {
 		<>
 			<path d="M8 2 14 5 8 8 2 5z" />
 			<path d="m2 8 6 3 6-3M2 11l6 3 6-3" />
+		</>,
+	),
+	// A note with a folded corner and two lines of writing.
+	commonplace: icon(
+		<>
+			<path d="M3 2.5h10v7.2l-3.3 3.8H3z" />
+			<path d="M9.7 13.5V9.7H13M5.5 5.5h5M5.5 8h3" />
+		</>,
+	),
+	// Three works and the lines between them.
+	map: icon(
+		<>
+			<circle cx="4" cy="4.5" r="1.8" />
+			<circle cx="12" cy="6" r="1.8" />
+			<circle cx="6.5" cy="12" r="1.8" />
+			<path d="M5.8 4.8 10.2 5.7M4.6 6.2l1.3 4.1M10.8 7.3l-3.1 3.4" />
 		</>,
 	),
 	browse: icon(

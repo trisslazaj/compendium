@@ -26,8 +26,9 @@ export function DataSection() {
 		onSuccess: (r) => {
 			setError(r.ok ? null : r.error);
 			if (r.ok) {
-				const left = r.missing ? ` ${plural(r.missing, "cover was", "covers were")} missing and left out.` : "";
-				setExported(`Saved ${r.path}, with ${plural(r.covers, "cover")}.${left}`);
+				const left = r.missing ? ` ${plural(r.missing, "file was", "files were")} missing and left out.` : "";
+				const pictures = r.images ? ` and ${plural(r.images, "picture")} from your notes` : "";
+				setExported(`Saved ${r.path}, with ${plural(r.covers, "cover")}${pictures}.${left}`);
 			}
 		},
 		onError: (e) => setError(String(e)),

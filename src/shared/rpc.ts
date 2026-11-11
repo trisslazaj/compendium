@@ -695,6 +695,80 @@ export interface GlobalBarView extends GlobalBarSetting {
 	trusted: boolean | null;
 }
 
+// --- clips (commonplace) ------------------------------------------------------------------------
+// The Commonplace: anything worth keeping (a quote, a thought, a pasted image, a link), attached to
+// no work, one or several. The app calls each one a note; the code calls it a clip, because
+// entries.note (a one-line remark on an entry) already exists. Logic: src/core/clips.ts.
+
+/**
+ * Where a wall item comes from. "clip" is a note you made in the Commonplace. The other two are read
+ * live from your entries, never copied: an entry's note, and its "what it changed". They're read-only
+ * here (edited on the work page), and always have exactly one work: the entry's.
+ */
+export type ClipSource = "clip" | "entry_note" | "entry_why";
+
+/** A work a clip is attached to, as a note shows it. */
+export interface ClipWork {
+	workId: string;
+	title: string;
+	kind: Kind;
+	thumb: string | null; // appdata:// URL, or null for a placeholder (see previewSrc in Cover.tsx)
+	coverColor: string | null;
+	/** Where you were in the work when the note was attached to it: "Ch. 249", "S2 E4". Null when unknown, and always for entry notes. */
+	positionText: string | null;
+}
+
+export interface ClipView {
+	/** A clip's own id; for entry items "entry_note:<entryId>" or "entry_why:<entryId>". Unique on the wall. */
+	id: string;
+	source: ClipSource;
+	/** Plain text. URLs in it are plain text too: there are no link previews. Empty for a picture-only note. */
+	body: string;
+	/** An appdata:// URL (pass it through previewSrc like a cover) and the picture's size in pixels, as shown. */
+	image: { url: string; width: number; height: number } | null;
+	/** In the order they were attached. Entry items have exactly one. */
+	works: ClipWork[];
+	/** The entry behind an entry_note or entry_why item; null for a clip. */
+	entryId: string | null;
+	/** For entry items both are the time of the entry's latest note or why change (else the entry's updated_at). */
+	createdAt: string;
+	updatedAt: string;
+}
+
+/** One page of the wall, newest first. */
+export interface ClipPage {
+	items: ClipView[];
+	/** Pass back as `before` for the next page; null when there's nothing older. */
+	next: string | null;
+}
+
+/**
+ * A picture for a note: its bytes as base64, or a data: URL (what FileReader.readAsDataURL gives).
+ * PNG, JPEG, WebP or GIF, at most 15 MB; the type is read from the bytes, never from a name.
+ */
+export interface ClipImageInput {
+	data: string;
+}
+
+export interface ClipInput {
+	body: string;
+	image?: ClipImageInput | null;
+	/** The works to attach it to, in order. May be empty. */
+	workIds: string[];
+}
+
+export interface ClipPatch {
+	id: string;
+	body?: string;
+	/** The whole new list. Works already attached keep where you were when they were attached. */
+	workIds?: string[];
+	/** A new picture in place of the old one. */
+	image?: ClipImageInput | null;
+	removeImage?: boolean;
+}
+
+export type ClipResult = { ok: true; clip: ClipView } | { ok: false; error: string };
+
 export interface CoreApi {
 	// app and settings (M0)
 	getAppInfo(p: Record<string, never>): Promise<AppInfo>;
@@ -833,8 +907,11 @@ export interface CoreApi {
 	// export everything and restore from a file (src/core/backup.ts)
 	/** The folder picker for "Export Everything…", starting in the backup folder. */
 	pickExportFolder(p: Record<string, never>): Promise<{ path: string | null }>;
-	/** Writes compendium-export-YYYY-MM-DD.zip into the folder: the full JSON backup and every cover file. */
-	exportEverything(p: { folder: string }): Promise<{ ok: true; path: string; covers: number; missing: number } | { ok: false; error: string }>;
+	/**
+	 * Writes compendium-export-YYYY-MM-DD.zip into the folder: the full JSON backup, every cover file
+	 * and every picture in a note. `missing` counts covers and pictures that weren't on disk.
+	 */
+	exportEverything(p: { folder: string }): Promise<{ ok: true; path: string; covers: number; images: number; missing: number } | { ok: false; error: string }>;
 	/** The file picker for a .json backup or an export .zip, starting in the backup folder. */
 	pickRestoreFile(p: Record<string, never>): Promise<{ path: string | null }>;
 
@@ -879,6 +956,26 @@ export interface CoreApi {
 	hideBar(p: Record<string, never>): Promise<Result>;
 	/** From the bar's window: hide it, bring the main window forward and show this page there ("/work/…"). */
 	openInMainWindow(p: { to: string }): Promise<Result>;
+
+	// --- clips (commonplace) (src/core/clips.ts) ---
+	/**
+	 * The Commonplace wall, newest first: your notes, plus every entry's note and "what it changed" as
+	 * read-only items. `before` is the previous page's `next`. `workId` keeps the items attached to one
+	 * work; `query` searches the words (clips through full-text search, entry texts with LIKE).
+	 */
+	listClips(p: { before?: string | null; limit?: number; workId?: string | null; query?: string | null }): Promise<ClipPage>;
+	/** A work's own notes (clips only), in reading order: where you were when each was attached, then the date. */
+	clipsForWork(p: { workId: string }): Promise<ClipView[]>;
+	/** One item for the day, the same all day and a different one tomorrow; null when there's nothing. `localDate` defaults to today. */
+	clipOfTheDay(p: { localDate?: string | null }): Promise<ClipView | null>;
+	/** A new note. Each attached work is stamped with where its entry is right now. */
+	createClip(p: ClipInput): Promise<ClipResult>;
+	/** Changes a note. Works that stay attached keep their stamp; newly attached ones get today's. */
+	updateClip(p: ClipPatch): Promise<ClipResult>;
+	/** Deletes a note and its picture. `undo` is the token undoDeleteClip takes (the last delete only). */
+	deleteClip(p: { id: string }): Promise<{ ok: true; undo: string } | { ok: false; error: string }>;
+	/** Puts the last deleted note back exactly: same id, times, works, stamps and picture. */
+	undoDeleteClip(p: { token: string }): Promise<ClipResult>;
 }
 
 export type CoreMethod = keyof CoreApi;
@@ -889,7 +986,7 @@ export type ResultOf<M extends CoreMethod> = Awaited<ReturnType<CoreApi[M]>>;
 export type CoreRequests = { [M in CoreMethod]: { params: ParamsOf<M>; response: ResultOf<M> } };
 
 /** Menu bar shortcuts, sent from the main process to the UI. */
-export const MENU_ACTIONS = ["palette", "home", "library", "tiers", "browse", "stats", "review", "import", "settings", "add", "back", "forward"] as const;
+export const MENU_ACTIONS = ["palette", "home", "library", "tiers", "commonplace", "map", "browse", "stats", "review", "import", "settings", "add", "back", "forward"] as const;
 export type MenuAction = (typeof MENU_ACTIONS)[number];
 
 export interface UiMessages {

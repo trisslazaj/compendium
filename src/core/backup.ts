@@ -6,6 +6,7 @@ import { isAbsolute, join } from "node:path";
 import { strFromU8, strToU8 } from "fflate";
 import { isDate } from "../shared/dates";
 import type { BackupInfo, CoreApi } from "../shared/rpc";
+import { CLIPS_DIR, isClipFileName, MAX_CLIP_IMAGE_BYTES } from "./clips";
 import { isCoverFileName, makeMissingThumbnails, sniffImage } from "./covers";
 import { adoptLibraryKinds } from "./customKinds";
 import { transaction, type Db } from "./db/database";
@@ -14,6 +15,7 @@ import { nowIso, stampLocal, todayLocal, type Clock } from "./db/time";
 import { ulid } from "./db/ulid";
 import { writeCompendiumExport } from "./export/compendium";
 import { CustomKindsZ } from "./kinds";
+import { readImageHeader } from "./imageHeader";
 import { getSetting } from "./settings";
 import { isSafeEntryName, openZip, ZipError, ZipWriter } from "./zip";
 
@@ -31,12 +33,32 @@ export interface BackupService extends Pick<CoreApi, "exportCompendium" | "backu
 	backupOnQuit(): Promise<void>;
 }
 
+/**
+ * The backup file's own format. Still 1: a newer schema only adds tables and columns, which an older
+ * app never reads (and it refuses a backup from a newer schema anyway), and older files restore here
+ * with the tables they have. Clips (schema 6) added two tables and a clips/ folder, nothing more.
+ */
 export const FORMAT_VERSION = 1;
 const KEEP_DAYS = 30;
 const MAX_BACKUP_BYTES = 500 * 1024 * 1024;
 
-/** Every table a backup holds, parents before children (insert order; delete runs in reverse). */
-export const BACKUP_TABLES = ["works", "work_ids", "entries", "events", "series", "series_members", "work_links", "link_suggestions", "settings"] as const;
+/**
+ * Every table a backup holds, parents before children (insert order; delete runs in reverse). A
+ * backup from before a table existed (clips before schema 6) simply has none of its rows.
+ */
+export const BACKUP_TABLES = [
+	"works",
+	"work_ids",
+	"entries",
+	"events",
+	"series",
+	"series_members",
+	"work_links",
+	"link_suggestions",
+	"clips",
+	"clip_works",
+	"settings",
+] as const;
 type Table = (typeof BACKUP_TABLES)[number];
 type Row = Record<string, string | number | null>;
 
@@ -73,6 +95,9 @@ export function snapshot(db: Db, appVersion: string, clock?: Clock): BackupFile 
 		series_members: all("SELECT * FROM series_members ORDER BY rowid"),
 		work_links: all("SELECT * FROM work_links ORDER BY rowid"),
 		link_suggestions: all("SELECT * FROM link_suggestions ORDER BY rowid"),
+		clips: all("SELECT * FROM clips ORDER BY rowid"),
+		// In rowid order: the order a clip's works were attached in.
+		clip_works: all("SELECT * FROM clip_works ORDER BY rowid"),
 		settings: all("SELECT * FROM settings ORDER BY key").filter((s) => !PRIVATE_SETTING.test(String(s.key))),
 	};
 }
@@ -107,6 +132,25 @@ function copyManualCovers(db: Db, dataDir: string, dir: string) {
 	}
 }
 
+/**
+ * Pictures in notes can't be downloaded again either, so they're copied next to the backups in
+ * clips/, under the same names. Names are never reused, so a file already there is the same picture.
+ * Best effort, like the covers: a missing picture never stops a backup.
+ */
+function copyClipImages(db: Db, dataDir: string, dir: string) {
+	const rows = db.query("SELECT image_file FROM clips WHERE image_file IS NOT NULL").all() as { image_file: string }[];
+	for (const { image_file: name } of rows) {
+		if (!isClipFileName(name)) continue;
+		const from = join(dataDir, CLIPS_DIR, name);
+		const to = join(dir, CLIPS_DIR, name);
+		try {
+			if (!existsSync(from) || existsSync(to)) continue;
+			mkdirSync(join(dir, CLIPS_DIR), { recursive: true });
+			copyFileSync(from, to);
+		} catch {}
+	}
+}
+
 /** Writes compendium-<prefix>-YYYY-MM-DD-HHmm.json into the backup folder and returns its path. */
 export function writeBackup(deps: BackupServiceDeps, prefix: "backup" | "before-restore" = "backup"): string {
 	const dir = backupFolder(deps.db, deps.dataDir);
@@ -114,6 +158,7 @@ export function writeBackup(deps: BackupServiceDeps, prefix: "backup" | "before-
 	const path = join(dir, `compendium-${prefix}-${stampLocal(deps.clock)}.json`);
 	writeAtomic(path, JSON.stringify(snapshot(deps.db, deps.appVersion, deps.clock), null, 1));
 	copyManualCovers(deps.db, deps.dataDir, dir);
+	copyClipImages(deps.db, deps.dataDir, dir);
 	return path;
 }
 
@@ -187,6 +232,14 @@ export function validateBackup(data: unknown, schemaVersion: number): BackupFile
 			throw new BackupError("The backup has a work with a broken id or cover file name.");
 		}
 	}
+	// A clip's picture name becomes a file name in clips/, so it must be one this app makes. A clip has
+	// words or a picture (the table's CHECK says so too; this says it in words, before anything changes).
+	for (const c of d.clips as Row[]) {
+		if (typeof c.id !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(c.id) || (c.image_file != null && !isClipFileName(c.image_file))) {
+			throw new BackupError("The backup has a note with a broken id or picture name.");
+		}
+		if (!c.body && c.image_file == null) throw new BackupError("The backup has a note with neither words nor a picture.");
+	}
 	// Entry dates are a year, a month or a day: "2019", "2019-03" or "2019-03-04".
 	for (const e of d.entries as Row[]) {
 		for (const v of [e.started_on, e.finished_on]) {
@@ -239,6 +292,21 @@ export function restoreRows(db: Db, backup: BackupFile): void {
 	});
 }
 
+/** Copies the pictures this backup's notes use from clips/ beside it into the data folder, where they're missing. */
+function restoreClipImages(backupPath: string, dataDir: string, backup: BackupFile) {
+	const from = join(backupPath, "..", CLIPS_DIR);
+	if (!existsSync(from)) return;
+	const to = join(dataDir, CLIPS_DIR);
+	for (const c of backup.clips) {
+		const name = c.image_file;
+		if (!isClipFileName(name) || existsSync(join(to, name)) || !existsSync(join(from, name))) continue;
+		try {
+			mkdirSync(to, { recursive: true });
+			copyFileSync(join(from, name), join(to, name));
+		} catch {}
+	}
+}
+
 /** Copies hand-made covers saved beside a backup back into the data folder, where they're missing. */
 function restoreManualCovers(backupPath: string, dataDir: string) {
 	const src = join(backupPath, "..", "covers-manual");
@@ -278,17 +346,20 @@ function readJsonBackup(path: string, schemaVersion: number): BackupFile {
 //   compendium-backup.json        the full JSON backup, the same file a daily backup is
 //   covers/full/<work id>.<ext>   every cover the library uses, as downloaded
 //   covers/thumb/<work id>.jpg    and its thumbnail, so a restore works offline straight away
+//   clips/<name>                  every picture in a note (schema 6 and later)
 // Never secrets (snapshot leaves them out), the API cache or the search image cache.
 
 export const BACKUP_IN_ZIP = "compendium-backup.json";
 const MAX_COVER_BYTES = 50 * 1024 * 1024;
 const COVER_IN_ZIP = /^covers\/(full|thumb)\/([^/]+)$/;
+const CLIP_IN_ZIP = /^clips\/([^/]+)$/;
 
 /**
  * Writes compendium-export-YYYY-MM-DD.zip into the folder (…-2, …-3 when the name is taken) and
- * returns its path. Covers are read one at a time, so memory stays flat however many there are.
+ * returns its path. Covers and pictures are read one at a time, so memory stays flat however many
+ * there are. `missing` counts covers and pictures that weren't on disk.
  */
-export async function writeExport(deps: BackupServiceDeps, folder: string): Promise<{ path: string; covers: number; missing: number }> {
+export async function writeExport(deps: BackupServiceDeps, folder: string): Promise<{ path: string; covers: number; images: number; missing: number }> {
 	const day = todayLocal(deps.clock);
 	let path = join(folder, `compendium-export-${day}.zip`);
 	for (let i = 2; existsSync(path); i++) path = join(folder, `compendium-export-${day}-${i}.zip`);
@@ -314,11 +385,22 @@ export async function writeExport(deps: BackupServiceDeps, folder: string): Prom
 			const thumb = join(deps.dataDir, "covers", "thumb", thumbName);
 			if (existsSync(thumb)) zip.add(`covers/thumb/${thumbName}`, await Bun.file(thumb).bytes(), false);
 		}
+		let images = 0;
+		const clips = deps.db.query("SELECT image_file FROM clips WHERE image_file IS NOT NULL ORDER BY rowid").all() as { image_file: string }[];
+		for (const { image_file: name } of clips) {
+			const file = join(deps.dataDir, CLIPS_DIR, name);
+			if (!isClipFileName(name) || !existsSync(file)) {
+				missing++;
+				continue;
+			}
+			zip.add(`${CLIPS_DIR}/${name}`, await Bun.file(file).bytes(), false);
+			images++;
+		}
 		zip.end();
 		closeSync(fd);
 		open = false;
 		renameSync(tmp, path);
-		return { path, covers, missing };
+		return { path, covers, images, missing };
 	} catch (e) {
 		if (open) closeSync(fd);
 		rmSync(tmp, { force: true });
@@ -360,6 +442,17 @@ async function readExport(path: string, dataDir: string, schemaVersion: number):
 			mkdirSync(join(staging, sub), { recursive: true });
 			await Bun.write(join(staging, sub, m[2]!), bytes);
 		}
+		// Pictures in notes: only names this backup's notes use (validateBackup checked them), and only
+		// real PNG, JPEG, WebP or GIF files, as when a note is made.
+		const pictures = new Set(backup.clips.map((c) => c.image_file).filter(isClipFileName));
+		for (const e of zip.entries) {
+			const name = CLIP_IN_ZIP.exec(e.name)?.[1];
+			if (!name || !pictures.has(name)) continue;
+			const bytes = zip.read(e, MAX_CLIP_IMAGE_BYTES);
+			if (!readImageHeader(bytes)) continue; // not a picture after all: that note shows without one
+			mkdirSync(join(staging, CLIPS_DIR), { recursive: true });
+			await Bun.write(join(staging, CLIPS_DIR, name), bytes);
+		}
 		return { backup, staging };
 	} catch (e) {
 		rmSync(staging, { recursive: true, force: true });
@@ -369,8 +462,13 @@ async function readExport(path: string, dataDir: string, schemaVersion: number):
 	}
 }
 
-/** Moves unpacked covers into covers/, replacing a work's earlier cover (whose extension may differ). */
+/** Moves unpacked covers into covers/ (replacing a work's earlier cover, whose extension may differ) and pictures into clips/. */
 function placeCovers(staging: string, dataDir: string) {
+	const clipsFrom = join(staging, CLIPS_DIR);
+	if (existsSync(clipsFrom)) {
+		mkdirSync(join(dataDir, CLIPS_DIR), { recursive: true });
+		for (const f of readdirSync(clipsFrom)) renameSync(join(clipsFrom, f), join(dataDir, CLIPS_DIR, f));
+	}
 	for (const sub of ["full", "thumb"] as const) {
 		const from = join(staging, sub);
 		if (!existsSync(from)) continue;
@@ -485,10 +583,15 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 				} catch (e) {
 					return fail(`That backup couldn't be restored, so nothing changed: ${message(e)}`);
 				}
-				// 4. Covers: a ZIP brings them all; beside a JSON backup there are only the hand-made ones.
+				// 4. Covers and pictures: a ZIP brings them all; beside a JSON backup there are only the
+				//    hand-made covers and the pictures in notes. Files the old library used stay on disk
+				//    (the compendium.db.bak copy still points at them).
 				try {
 					if (staging) placeCovers(staging, deps.dataDir);
-					else restoreManualCovers(path, deps.dataDir);
+					else {
+						restoreManualCovers(path, deps.dataDir);
+						restoreClipImages(path, deps.dataDir, backup);
+					}
 				} catch (e) {
 					console.error("[backup] restored, but couldn't put every cover in place:", e);
 				}

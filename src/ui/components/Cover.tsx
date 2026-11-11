@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api, inApp } from "../rpc";
 import type { Kind } from "../../shared/rpc";
 import { isSquare, kindLabel } from "../lib/kinds";
+import { PREVIEW_CORE_HOST } from "../preview";
 
 interface Props {
 	title: string;
@@ -348,5 +349,5 @@ const PlaceholderArt = memo(function PlaceholderArt({ title, kind, width, creato
 	);
 });
 
-/** The browser preview can't load appdata://, so its core serves the same files over http. */
-export const previewSrc = (src: string) => (inApp || !src.startsWith("appdata://") ? src : src.replace("appdata://", "http://127.0.0.1:5174/appdata/"));
+/** The browser preview can't load appdata://, so its core serves the same files over http (covers, and note pictures too). */
+export const previewSrc = (src: string) => (inApp || !src.startsWith("appdata://") ? src : src.replace("appdata://", `http://${PREVIEW_CORE_HOST}/appdata/`));

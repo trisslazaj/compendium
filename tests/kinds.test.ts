@@ -194,13 +194,13 @@ describe("migration 004: works.kind loses its CHECK", () => {
 			populate(db);
 			const before = dumpAll(db);
 			// A bad migration: with foreign keys off, dropping works rows would orphan their entries.
-			MIGRATIONS.push({ version: 6, name: "006_bad", sql: "DELETE FROM works;", foreignKeysOff: true });
+			MIGRATIONS.push({ version: 7, name: "007_bad", sql: "DELETE FROM works;", foreignKeysOff: true });
 			try {
 				expect(() => migrate(db)).toThrow("would break");
 			} finally {
 				MIGRATIONS.pop();
 			}
-			expect(currentSchemaVersion(db)).toBe(5);
+			expect(currentSchemaVersion(db)).toBe(6);
 			expect(dumpAll(db)).toEqual(before);
 			expect((db.query("PRAGMA foreign_keys").get() as { foreign_keys: number }).foreign_keys).toBe(1);
 			db.close();

@@ -2,6 +2,7 @@
 // dev-only browser preview it talks to src/preview/server.ts over a local WebSocket instead.
 import Electrobun, { Electroview, type RPCSchema } from "electrobun/view";
 import type { CoreApi, CoreRequests, MenuAction, UiMessages } from "../shared/rpc";
+import { PREVIEW_CORE_HOST } from "./preview";
 
 type AppRPC = {
 	bun: RPCSchema<{ requests: CoreRequests; messages: {} }>;
@@ -11,7 +12,7 @@ type AppRPC = {
 type MenuListener = (action: MenuAction) => void;
 const menuListeners = new Set<MenuListener>();
 
-/** Subscribe to menu bar shortcuts (⌘K, ⌘1–7). Returns an unsubscribe function. */
+/** Subscribe to menu bar shortcuts (⌘K, ⌘1–⌘9, ⌘,). Returns an unsubscribe function. */
 export function onMenu(listener: MenuListener): () => void {
 	menuListeners.add(listener);
 	return () => menuListeners.delete(listener);
@@ -106,7 +107,7 @@ function previewTransport(url: string): Call {
 	};
 }
 
-const call: Call = inApp ? electrobunTransport() : previewTransport("ws://127.0.0.1:5174");
+const call: Call = inApp ? electrobunTransport() : previewTransport(`ws://${PREVIEW_CORE_HOST}`);
 
 /** Typed client: api.getSources({}) etc. Every method mirrors CoreApi in src/shared/rpc.ts. */
 export const api = new Proxy({} as CoreApi, {

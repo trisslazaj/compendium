@@ -116,7 +116,7 @@ describe("settings and shell actions", () => {
 	test("app info", async () => {
 		const { core } = makeCore();
 		const info = await core.getAppInfo({});
-		expect(info.schemaVersion).toBe(5);
+		expect(info.schemaVersion).toBe(6);
 		expect(info.sqliteVersion).toMatch(/^3\.\d+\.\d+$/);
 		expect(info.channel).toBe("test");
 	});

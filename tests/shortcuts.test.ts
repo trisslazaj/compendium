@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { NAV } from "../src/ui/nav";
+import { NAV, NUMBERED_VIEWS } from "../src/ui/nav";
 import { COMMAND_EXAMPLES, hotkeyRows, keyCaps, MAX_KEYS } from "../src/ui/lib/shortcuts";
 import { readCommand } from "../src/shared/command";
 
@@ -39,10 +39,14 @@ describe("shortcut registry", () => {
 		expect(anyApp(hotkeyRows({ globalShortcut: "⌃⌥K" }))?.keys).toBe("⌃⌥K");
 	});
 
-	test("the view row follows the sidebar", () => {
+	test("the view row follows the sidebar: ⌘1–⌘9 for the first nine, Settings on ⌘, and not listed", () => {
 		const views = hotkeyRows().find((r) => r.label === "Switch view")!;
-		expect(views.keys).toBe(`⌘${NAV[0].key}–⌘${NAV[NAV.length - 1].key}`);
-		expect(views.keys).toBe("⌘1–⌘8");
+		expect(views.keys).toBe(`⌘${NUMBERED_VIEWS[0]!.key}–⌘${NUMBERED_VIEWS[NUMBERED_VIEWS.length - 1]!.key}`);
+		expect(views.keys).toBe("⌘1–⌘9");
+		expect(NAV.map((n) => n.label)).toEqual(["Home", "Library", "Tiers", "Commonplace", "Map", "Browse", "Stats", "Review", "Import", "Settings"]);
+		expect(NUMBERED_VIEWS.map((n) => n.key)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9"]);
+		expect(NAV.find((n) => n.action === "settings")?.key).toBe(",");
+		expect(hotkeyRows().some((r) => r.keys.includes("⌘,"))).toBe(false);
 	});
 
 	test("every command bar example reads as a command", () => {
@@ -55,7 +59,7 @@ describe("key caps", () => {
 	test("spaces separate caps; a combination is one cap", () => {
 		expect(keyCaps("← → ↑ ↓ ↩")).toEqual(["←", "→", "↑", "↓", "↩"]);
 		expect(keyCaps("⌘[ ⌘]")).toEqual(["⌘[", "⌘]"]);
-		expect(keyCaps("⌘1–⌘8")).toEqual(["⌘1–⌘8"]);
+		expect(keyCaps("⌘1–⌘9")).toEqual(["⌘1–⌘9"]);
 		expect(keyCaps("Space")).toEqual(["Space"]);
 	});
 });

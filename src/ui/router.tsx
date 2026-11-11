@@ -4,12 +4,14 @@ import { Shell } from "./components/Shell";
 import { BarPage, IN_BAR } from "./routes/Bar";
 import { BrowsePage } from "./routes/Browse";
 import { CataloguePage } from "./routes/Catalogue";
+import { CommonplacePage } from "./routes/Commonplace";
 import { DiaryPage } from "./routes/Diary";
 import { HomePage } from "./routes/Home";
 import { ImportPage } from "./routes/Import";
 import { ReviewPage } from "./routes/Review";
 import { RoughlyWhenPage } from "./routes/RoughlyWhen";
 import { LibraryPage } from "./routes/Library";
+import { MapPage } from "./routes/Map";
 import { SettingsPage } from "./routes/Settings";
 import { StatsPage } from "./routes/Stats";
 import { TiersPage } from "./routes/Tiers";
@@ -26,6 +28,8 @@ const routeTree = rootRoute.addChildren([
 	route("/", HomePage),
 	route("/library", LibraryPage),
 	route("/tiers", TiersPage),
+	route("/commonplace", CommonplacePage),
+	route("/map", MapPage),
 	route("/browse", BrowsePage),
 	route("/stats", StatsPage),
 	route("/review", ReviewPage),

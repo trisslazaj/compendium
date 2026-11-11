@@ -57,7 +57,7 @@ describe("JSON backups", () => {
 		const r = await s.svc.backupNow({});
 		expect(r).toEqual({ ok: true, path: join(s.backupDir, "compendium-backup-2026-11-06-0900.json") });
 		const file = JSON.parse(readFileSync((r as { path: string }).path, "utf8"));
-		expect(file).toMatchObject({ format_version: 1, schema_version: 5, app_version: "0.1.0-test", exported_at: "2026-11-06T" + file.exported_at.slice(11) });
+		expect(file).toMatchObject({ format_version: 1, schema_version: 6, app_version: "0.1.0-test", exported_at: "2026-11-06T" + file.exported_at.slice(11) });
 		// Your order inside a tier travels with the entry.
 		expect(file.entries.map((e: { rating: number; tier_rank: number | null }) => [e.rating, e.tier_rank])).toEqual([
 			[10, null],

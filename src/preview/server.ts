@@ -1,6 +1,8 @@
 // DEV ONLY, never shipped. Runs the real core against a seeded in-memory database and a fake
 // Keychain, and serves it to the browser preview (Vite on :5173) over ws://127.0.0.1:5174.
 // Start both with: ./hutch run preview
+// Other ports, to run several previews side by side (vite.config.ts reads the same two):
+//   PREVIEW_UI_PORT=5273 PREVIEW_CORE_PORT=5274 PREVIEW_DATA_DIR=<a copy ending in /dev> ./hutch run preview
 import { createCore } from "../core/app";
 import { openDatabase } from "../core/db/database";
 import { migrate } from "../core/db/migrate";
@@ -17,8 +19,9 @@ const EXISTING = process.env.PREVIEW_DATA_DIR?.replace(/\/$/, "");
 if (EXISTING && !EXISTING.endsWith("/dev")) throw new Error("PREVIEW_DATA_DIR must be a dev data folder (…/dev).");
 const DATA_DIR = EXISTING ?? mkdtempSync(join(tmpdir(), "compendium-preview-"));
 
-const PORT = 5174;
-const ALLOWED_ORIGINS = new Set(["http://localhost:5173", "http://127.0.0.1:5173"]);
+const PORT = Number(process.env.PREVIEW_CORE_PORT || 5174);
+const UI_PORT = Number(process.env.PREVIEW_UI_PORT || 5173);
+const ALLOWED_ORIGINS = new Set([`http://localhost:${UI_PORT}`, `http://127.0.0.1:${UI_PORT}`]);
 
 const db = openDatabase(EXISTING ? join(EXISTING, "compendium.db") : ":memory:");
 migrate(db);
@@ -82,6 +85,8 @@ Bun.serve({
 		return new Response("Compendium preview core", { status: 200 });
 	},
 	websocket: {
+		// A note's picture arrives as base64 in one call: up to 15 MB of image is about 20 MB of text.
+		maxPayloadLength: 32 * 1024 * 1024,
 		async message(ws, raw) {
 			const { id, method, params } = JSON.parse(String(raw)) as { id: number; method: string; params: unknown };
 			try {
@@ -95,4 +100,4 @@ Bun.serve({
 	},
 });
 
-console.log(`[preview] core on ws://127.0.0.1:${PORT}; open http://localhost:5173`);
+console.log(`[preview] core on ws://127.0.0.1:${PORT}; open http://localhost:${UI_PORT}`);

@@ -1,8 +1,8 @@
 # Compendium — Spec
 
-Revision 7 · Nov 10, 2026 · trisslazaj · v1 plus kinds as data, presets, fuzzy dates and Export Everything
+Revision 8 · Nov 11, 2026 · trisslazaj · v1 plus kinds as data, presets, fuzzy dates, Export Everything and the Commonplace's notes
 
-Revision 2 folds in a research pass over the Nov 5 draft. Tauri plugin source was read, keyless APIs were called live, image encoding was tested in a real WebKit view on the target Mac, and the whole spec was reviewed for gaps. **Items marked [Open] are undecided.** See [Open decisions](#open-decisions). [Changes from the Nov 5 draft](#changes-from-the-nov-5-draft) lists what moved and why. Revision 3 records the decisions made after that review: the app identifier, one group for light and web novels, one entry per work, a lossless COMPENDIUM export, and the native-layer language constraint. Revision 4 replaces Tauri with Electrobun, so the whole app is TypeScript, after a hands-on test; see [Platform layer](#platform-layer). Revision 5 keeps the toolchain inside the repo folder, makes the repo private until v1, and adds moving to a new Mac (see [Moving to a new Mac](#moving-to-a-new-mac)). Revision 6 settles the visual direction (decision 7): clean and Mac-native, with a clickable reference in `docs/design/`, and the doorway app icon in `assets/icon/`. Revision 7 brings the spec in line with the code after four more commits. The app is now meant to work for anyone who clones it (see [Goals](#goals) and [Non-goals](#non-goals)): kinds are data and you can add your own, a new library picks a preset, and tier labels, medium groups, abbreviations and palette prefixes are edited in Settings. It also adds the work page's related sections, a Diary page, drag to rank inside a tier, dates that can be just a year or a month with a "Roughly when?" pass, Export Everything with restore from a ZIP or JSON, a packaging script, and [Dev and stable builds](#dev-and-stable-builds). Promises the code doesn't keep yet are marked **[Not built yet]** instead of being removed. The Home view and Stats as a year in covers, proposed in `docs/design/`, are built, so this revision describes them as adopted.
+Revision 2 folds in a research pass over the Nov 5 draft. Tauri plugin source was read, keyless APIs were called live, image encoding was tested in a real WebKit view on the target Mac, and the whole spec was reviewed for gaps. **Items marked [Open] are undecided.** See [Open decisions](#open-decisions). [Changes from the Nov 5 draft](#changes-from-the-nov-5-draft) lists what moved and why. Revision 3 records the decisions made after that review: the app identifier, one group for light and web novels, one entry per work, a lossless COMPENDIUM export, and the native-layer language constraint. Revision 4 replaces Tauri with Electrobun, so the whole app is TypeScript, after a hands-on test; see [Platform layer](#platform-layer). Revision 5 keeps the toolchain inside the repo folder, makes the repo private until v1, and adds moving to a new Mac (see [Moving to a new Mac](#moving-to-a-new-mac)). Revision 6 settles the visual direction (decision 7): clean and Mac-native, with a clickable reference in `docs/design/`, and the doorway app icon in `assets/icon/`. Revision 7 brings the spec in line with the code after four more commits. The app is now meant to work for anyone who clones it (see [Goals](#goals) and [Non-goals](#non-goals)): kinds are data and you can add your own, a new library picks a preset, and tier labels, medium groups, abbreviations and palette prefixes are edited in Settings. It also adds the work page's related sections, a Diary page, drag to rank inside a tier, dates that can be just a year or a month with a "Roughly when?" pass, Export Everything with restore from a ZIP or JSON, a packaging script, and [Dev and stable builds](#dev-and-stable-builds). Promises the code doesn't keep yet are marked **[Not built yet]** instead of being removed. The Home view and Stats as a year in covers, proposed in `docs/design/`, are built, so this revision describes them as adopted. Revision 8 adds the Commonplace: notes (a quote, a thought, a pasted picture, a link) attached to any number of works, with their data (migration 006), core calls, backups and two new sidebar views, Commonplace and Map, whose screens are **[Not built yet]**; the views move to ⌘1–⌘9 and Settings to ⌘,.
 
 ## Overview
 
@@ -52,7 +52,7 @@ The UI talks only to `src/core`, through those typed calls. Electron is out beca
 | UI | React 19 + TypeScript + Vite | Runs in the window. Vite builds it into the app's views. |
 | Styling | Tailwind v4 | Design tokens live in one CSS file (`src/ui/theme.css`, `@theme` block). Tailwind v4 has no config file. |
 | Server state | TanStack Query v5 | Wraps every RPC call: caching, loading states, retries |
-| Routing | TanStack Router | Typed routes for Home, Library, Tiers, Browse, Stats, Review, Import, Settings, Diary, Roughly when?, Work and the catalogue page |
+| Routing | TanStack Router | Typed routes for Home, Library, Tiers, Commonplace, Map, Browse, Stats, Review, Import, Settings, Diary, Roughly when?, Work and the catalogue page |
 | Lists | @tanstack/react-virtual | Library grid and list are virtualized; the library can reach thousands of entries |
 | Database | SQLite via `bun:sqlite` | macOS's built-in SQLite (3.51 on macOS 26), with FTS5, JSON and math functions. Synchronous, one connection, real transactions. |
 | Migrations | Numbered .sql files run by a TypeScript runner on startup | Files in `src/core/db/migrations/`. A `schema_version` table tracks what has run, and each file runs in one transaction. |
@@ -74,6 +74,7 @@ The UI talks only to `src/core`, through those typed calls. Electron is out beca
 - `exports/`: `COMPENDIUM.md` and `entries.csv`
 - `backups/`: JSON backups, until you choose a backup folder in Settings
 - `snapshots/`: automatic DB copies taken before migrations
+- `clips/`: the pictures in your notes (see [Commonplace](#commonplace)), named by the app
 - `compendium.db.bak-<timestamp>`: a copy of the database kept by each restore (never pruned)
 - `tmp/`: scratch space, for example a restore unpacking a ZIP
 
@@ -88,6 +89,7 @@ The window reads these files through Electrobun's `appdata://` scheme (for examp
 - Vite serves the UI.
 - A Bun script runs the same `src/core` with a seeded in-memory database, and recorded fixtures instead of the network.
 - The two talk over a dev-only local WebSocket that mimics the app's RPC.
+- Its ports are `PREVIEW_UI_PORT` (Vite, 5173 unless set) and `PREVIEW_CORE_PORT` (the core, 5174), so several previews can run side by side, each against its own copy of a dev library (`PREVIEW_DATA_DIR`, a folder ending in `/dev`): `PREVIEW_UI_PORT=5273 PREVIEW_CORE_PORT=5274 PREVIEW_DATA_DIR=… ./hutch run preview`.
 
 It is never shipped.
 
@@ -105,10 +107,12 @@ This section is for anyone proposing UI or visual design. Everything outside it 
 
 **Screens.**
 
-- **Shell:** a left sidebar with eight views (Home, Library, Tiers, Browse, Stats, Review, Import, Settings). Between Import and Settings, a Hotkeys item (or `?`) opens a small card over the current view with the app's keys and a command bar cheat sheet; it isn't a view. The Cmd+K palette and a quiet status line for rate limiting and offline state work from every view.
+- **Shell:** a left sidebar with ten views (Home, Library, Tiers, Commonplace, Map, Browse, Stats, Review, Import, Settings). Between Import and Settings, a Hotkeys item (or `?`) opens a small card over the current view with the app's keys and a command bar cheat sheet; it isn't a view. The Cmd+K palette and a quiet status line for rate limiting and offline state work from every view.
 - **Home:** a banner for what you're into right now, the Continue shelf, the Lately diary with a link to the full Diary, and the Up Next shelf. An empty library gets a welcome instead (see [Home](#home)).
 - **Library:** status tabs with counts, medium chips, and a kind dropdown. The grid has 150 px cards at 2:3 (albums 1:1, and any custom kind with a square cover), and there is a list/table toggle.
 - **Tiers:** one section per half-star tier with its label. Inside each, one row per medium group, in your own order (drag to rank). A final Unrated section.
+- **Commonplace** **[Not built yet]**: a wall of notes, newest first, your entries' notes and "what it changed" among them; see [Commonplace](#commonplace).
+- **Map** **[Not built yet]**: the library as a graph of works and what connects them; see [Map](#map).
 - **Diary and Roughly when?:** two pages with no sidebar item. The Diary is the whole history, day by day. Roughly when? gives undated finished entries a year or a month.
 - **Cmd+K palette (the command bar):** empty, it is only the field. Typing shows the actions that fit the first word, or, once none does, search results ("In your library", then each source); a search never changes anything. A command shows as chips (action, title, amount) with a line under the field saying exactly what ↩ will do.
 - **Work detail:** a large cover and metadata. The entry panel holds status, progress stepper, rating with label, ♥, provisional, the "why" field, note, owned and dates. A "Start reread" action for completed entries. Below come the related strip and a history timeline. The page exists both for works in your library and for search hits that aren't.
@@ -388,6 +392,40 @@ ALTER TABLE entries ADD COLUMN tier_rank REAL;  -- lowest first within one ratin
 
 See "Order inside a tier" under [Rating system](#rating-system).
 
+Migration `006_commonplace.sql` adds the Commonplace's notes (see [Commonplace](#commonplace)). The app calls each one a **note**; the code and the schema call it a **clip** (`clips`, `ClipView`, `createClip`), because `entries.note` already means the one-line remark on an entry, and that stays as it is.
+
+```sql
+CREATE TABLE clips (
+  id         TEXT PRIMARY KEY,              -- ULID
+  body       TEXT NOT NULL DEFAULT '',      -- plain text; a URL in it stays plain text
+  image_file TEXT,                          -- a file name in clips/, made by the app; NULL when none
+  image_w    INTEGER,                       -- the picture's size in pixels, read from its header
+  image_h    INTEGER,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  CHECK (body <> '' OR image_file IS NOT NULL),
+  CHECK (image_file IS NULL OR (ifnull(image_w, 0) > 0 AND ifnull(image_h, 0) > 0))
+);
+CREATE INDEX clips_created ON clips(created_at);
+
+CREATE TABLE clip_works (
+  clip_id     TEXT NOT NULL REFERENCES clips(id) ON DELETE CASCADE,
+  work_id     TEXT NOT NULL REFERENCES works(id) ON DELETE CASCADE,
+  at_progress TEXT,                         -- JSON progress when attached, as events hold it; NULL without an entry or progress
+  PRIMARY KEY (clip_id, work_id)
+);
+CREATE INDEX clip_works_work ON clip_works(work_id);
+
+-- clips_fts: a standalone trigram table over body with three sync triggers, the same pattern as works_fts.
+```
+
+- **One kind of thing.** A note has no type anywhere, in the data or the screens: words, a picture, or both. A URL in the words stays plain text: no link previews, no network. It's attached to no work, one or several, in the order they were attached (`clip_works` rowid).
+- **Stamps.** Attaching a work writes where its entry is at that moment into `at_progress`, in the shape events use for progress (`{"season":2,"value":4,"unit":"episode","text":null}`), with the unit it's counted in (the entry's own, else the work's, else the kind's), so "Ch. 249" still reads the same years later. NULL when the work has no entry or the entry has no progress. A stamp is never redone: editing a note leaves its links alone, and only a newly attached work is stamped, then.
+- **Pictures.** PNG, JPEG, WebP or GIF, told apart by their first bytes (never a name or a declared type), at most 15 MB. The window sends the bytes as base64 (a `data:` URL is fine); the app names the file `<ULID>.<png|jpg|webp|gif>` in `clips/` and reads width and height from the header (a JPEG turned sideways by its EXIF orientation has its sides swapped), so a note can be laid out before its picture loads. The window loads it as `appdata://clips/<name>`, like covers.
+- **Deleting.** Deleting a work drops its links; the note stays, unattached. Deleting a note deletes its picture; Undo (the last delete only) puts the row, its links, their stamps and the picture back exactly. Removing an entry from your library keeps the work, so the notes attached to it keep their links (and the command bar's Undo of that delete has nothing of theirs to restore).
+- **Entry texts.** Every entry's note and "what it changed" also show on the wall as read-only items, read live from `entries`, never copied into `clips`. Each has the entry's work as its one work, and is dated by the entry's latest `note` or `why` event (else its `updated_at`).
+- **Search.** Clip bodies through `clips_fts`, falling back to LIKE under 3 characters, as for works; the entry texts with LIKE.
+
 **Status meanings.** These map one-to-one to your COMPENDIUM sections.
 
 | Status | Means | Example from your list |
@@ -419,7 +457,7 @@ See "Order inside a tier" under [Rating system](#rating-system).
 - **Deleting:**
   - Deleting an entry deletes its history; the confirm dialog says so.
   - Deleting a work's entry leaves the work to garbage collection.
-- **Garbage collection** runs on startup. It deletes a work only when no entry, series membership or confirmed link points at it, and `COALESCE(fetched_at, created_at)` is more than 30 days old. **[Not built yet]**: nothing deletes unused works today, so they stay in the database.
+- **Garbage collection** runs on startup. It deletes a work only when no entry, series membership, confirmed link or note points at it, and `COALESCE(fetched_at, created_at)` is more than 30 days old. **[Not built yet]**: nothing deletes unused works today, so they stay in the database.
 - **IDs and formats:**
   - IDs are ULIDs.
   - Timestamps are ISO 8601 UTC in exactly one format, `2026-11-06T12:00:00.000Z`, produced by one helper; never SQLite's `datetime('now')`.
@@ -842,7 +880,7 @@ Anything in your library is stored on disk and works offline. Only search and br
 
 ## Screens and interactions
 
-The app has eight views in a left sidebar (Home, Library, Tiers, Browse, Stats, Review, Import, Settings, on ⌘1 to ⌘8), two pages without a sidebar item (Diary, reached from Home, and Roughly when?, reached from Stats and Import), a work detail page, a catalogue page for search and browse hits, and a Cmd+K palette that works from anywhere. The sidebar's Hotkeys item, between Import and Settings, opens the Hotkeys overlay (see [Keyboard](#keyboard)) instead of a view. The command bar records anything from the keyboard; a few keys move around; everything else is a click.
+The app has ten views in a left sidebar (Home, Library, Tiers, Commonplace, Map, Browse, Stats, Review and Import on ⌘1 to ⌘9, and Settings on ⌘,), two pages without a sidebar item (Diary, reached from Home, and Roughly when?, reached from Stats and Import), a work detail page, a catalogue page for search and browse hits, and a Cmd+K palette that works from anywhere. The sidebar's Hotkeys item, between Import and Settings, opens the Hotkeys overlay (see [Keyboard](#keyboard)) instead of a view. The command bar records anything from the keyboard; a few keys move around; everything else is a click.
 
 ### Home
 
@@ -899,6 +937,19 @@ Home is now the first view (see [Home](#home)); the heading keeps its old name s
 - A final "Unrated" section collects completed entries with no rating, so nothing silently falls off.
 - This view is the RATINGS half of your COMPENDIUM, with covers.
 
+### Commonplace
+
+**[Not built yet]**: `/commonplace` (⌘4) is a placeholder page. The data, the core calls and the sidebar item are built (see migration 006 under [Data model](#data-model), and `src/core/clips.ts`).
+
+- **What it's for:** a place to drop anything worth keeping, a quote, a thought, a pasted picture such as a manga panel, a link. It's one kind of thing, a note, with no types to choose.
+- **The wall:** every note, newest first, a page at a time, with your entries' notes and "what it changed" among them (read-only here, edited on the work page), so it isn't empty on the first day. A search field covers the words.
+- **A note** can be attached to no work, one or several; each attached work shows where you were in it then ("Ch. 249", "S2 E4").
+- **Elsewhere:** a work's own notes in reading order (`clipsForWork`), and a note of the day (`clipOfTheDay`), the same all day and a different one tomorrow.
+
+### Map
+
+**[Not built yet]**: `/map` (⌘5) is a placeholder page. It will be a node graph of the library: works as nodes, and what connects them as lines: series, adaptations and sequels, and a note attached to two or more works.
+
 ### Command palette (Cmd+K): search, and commands
 
 The bar has two jobs, kept apart: **plain text searches**, and **everything that changes the library starts with an action word**. Code: `src/ui/components/Palette.tsx` and `src/ui/components/palette/`.
@@ -919,7 +970,7 @@ The bar has two jobs, kept apart: **plain text searches**, and **everything that
 | `finish dune 4.5 mar 2019` | completed, ★★★★½, finished March 2019. Rating and date are optional, in either order; a date is a year, a month, a day, `today` or `yesterday`; none means today |
 | `rate dune 4`, `love dune`, `unlove dune` | the rating (1 to 5 stars in halves: ½ star can't be stored, the tiers start at ★), the ♥ |
 | `start mr robot [date]`, `add …`, `hold …`, `drop …`, `caught …`, `open …` | in progress (a finished work starts a reread), backlog, on hold, dropped, caught up, the work page |
-| `delete dune`, `remove dune` | out of your library, as the work page's Remove from Library: the entry and its history go; the stored work stays |
+| `delete dune`, `remove dune` | out of your library, as the work page's Remove from Library: the entry and its history go; the stored work stays, and so do its notes in the Commonplace |
 
 - **Words:** read, watch(ed), play(ed), listen(ed) and log all log progress, and the verb isn't checked against the medium; finish(ed), done, complete; start, begin; add, backlog; hold, pause; delete, remove. Case doesn't matter, and the chip shows the word as typed. Logging progress on something in the backlog, on hold, dropped or to revisit also moves it to In Progress.
 - **The title** is matched in your library first: titles, alt titles, your abbreviations, initials (`tbate`), one typo. A better match always wins. Among equally good ones (one title as a web novel and as a manga), the work the command can run on comes first, then, for a position, the one counted in that unit and closest below it (`read tbate 250` means the manga at Ch. 249, not the novel at Vol. 9 of 12), then in-progress and recently touched works. The rows under the field are the titles it could mean, best first, with cover, kind and where each stands; ↑ ↓ pick another. Titles contain numbers, so until the title is a chip the longest run of words that names a real title wins and the rest are arguments (`watched 86 3`, `finish blade runner 2049 4.5`, `rate persona 5 5`); a space after an argument settles the title chip and moves the arguments into the amount segment. `add`, `start` and `finish` also list hits from the sources under your library's rows; hold, drop and log search the sources only when nothing in your library matches (same debounce and prefixes). ↩ adds the chosen hit with that status, rating, date or position.
@@ -1002,19 +1053,20 @@ Laid out like macOS System Settings: headed groups of rows, edited in place, eac
 | Esc | Back, or close what's open (a focused field first, then an overlay, then back) |
 | ? | Hotkeys |
 | Cmd+Z | Undo the last command, in the command bar while its confirmation is up |
-| Cmd+1 to Cmd+8 | Home, Library, Tiers, Browse, Stats, Review, Import, Settings |
+| Cmd+1 to Cmd+9 | Home, Library, Tiers, Commonplace, Map, Browse, Stats, Review, Import |
 | Cmd+[ / Cmd+] | Back / forward |
 
-- Keys that are simply how a focused control works aren't counted: typing, Space and Tab to settle a segment, ↑ ↓ ↩ and Backspace in the command bar, ← → `0` ↩ Esc on focused stars, Cmd+Enter to leave a note, arrows in menus, Enter in fields and dialogs, the year field on Roughly when?. Cmd+N (File → Add Manually…) stays in the menu bar, unlisted.
+- Keys that are simply how a focused control works aren't counted: typing, Space and Tab to settle a segment, ↑ ↓ ↩ and Backspace in the command bar, ← → `0` ↩ Esc on focused stars, Cmd+Enter to leave a note, arrows in menus, Enter in fields and dialogs, the year field on Roughly when?. Cmd+N (File → Add Manually…) and Cmd+, (Compendium → Settings…, the standard Mac key) stay in the menu bar, unlisted.
 - Page keys never fire while a text field has focus, or while a menu, dialog or the palette is open.
 
 **Hotkeys overlay.** `?` (anywhere but a text field) or the sidebar's Hotkeys item opens a small frosted card: the keys above, then "In the command bar": the shape `action media quantifier` and six commands to copy. Esc, `?` again or a click outside closes it; while it's open no page key fires behind it, and any menu command closes it. Its list is `src/ui/lib/shortcuts.ts`; a test fails if it grows past ten rows.
 
 **Where shortcuts live.**
 
-- Cmd+K and Cmd+1–8 are items in the app's menu bar, the standard Mac pattern. Electrobun menu shortcuts are a single key with ⌘ implied (`accelerator: "k"`):
+- Cmd+K, Cmd+1–9 and Cmd+, are items in the app's menu bar, the standard Mac pattern. Electrobun menu shortcuts are a single key with ⌘ implied (`accelerator: "k"`):
   - View → Command Palette ⌘K
-  - View → Home ⌘1, Library ⌘2, Tiers ⌘3, Browse ⌘4, Stats ⌘5, Review ⌘6, Import ⌘7, Settings ⌘8
+  - Compendium → Settings… ⌘,
+  - View → Home ⌘1, Library ⌘2, Tiers ⌘3, Commonplace ⌘4, Map ⌘5, Browse ⌘6, Stats ⌘7, Review ⌘8, Import ⌘9
   - View → Back ⌘[, Forward ⌘]
   - File → Add Manually… ⌘N
 - Electrobun forwards menu clicks to the UI. In the spike, Cmd+1 didn't reach the page without a menu item.
@@ -1241,27 +1293,31 @@ The database file stays where it is. What leaves the app is a COMPENDIUM-format 
   - **File:** `compendium-backup-YYYY-MM-DD-HHmm.json` contains:
     - `{format_version, schema_version, app_version, exported_at}`
     - works (without `raw`, but with `cover_url` and `season_episodes`)
-    - `work_ids`, entries (with `tier_rank`), series, series members, links, link suggestions, events and settings (custom kinds and the chosen preset included)
+    - `work_ids`, entries (with `tier_rank`), series, series members, links, link suggestions, events, notes (`clips` and `clip_works`, stamps included) and settings (custom kinds and the chosen preset included)
     - never secrets: any setting whose name looks like a token, secret, password or API key is left out
   - **When:** on the first launch of each day, after each import commit, on quit, and from "Back Up Now".
   - **Where:** a backup folder you choose, such as iCloud Drive; until then, `backups/` in the data folder.
   - **Retention:** the newest backup of each of the last 30 days is kept.
   - **Manual covers:** covers of manual works are copied next to the backups in `covers-manual/`, since they can't be downloaded again.
+  - **Pictures in notes:** copied next to the backups in `clips/`, for the same reason.
+  - **Format:** `format_version` is still 1. Migration 006 only added tables: an older app refuses a backup from a newer schema anyway, and a backup from before notes existed restores with none.
   - **On quit:** a `before-quit` handler holds the quit, writes the backup, then lets the app close. In the spike this worked for Cmd+Q and for SIGTERM.
 - **Export Everything.** Settings → Data → Export Everything… writes one ZIP for moving the library:
   - `compendium-backup.json`: the full JSON backup, the same as a daily one.
   - `covers/full/<work id>.<ext>` and `covers/thumb/<work id>.jpg`: every cover the library uses, so a restore works offline straight away.
+  - `clips/<name>`: every picture in a note.
   - Never secrets, the API cache or the search image cache.
   - **Where it goes:** Electrobun 2.0 has no save dialog, so it asks for a folder (opening in the backup folder) and names the file `compendium-export-YYYY-MM-DD.zip` itself (`…-2`, `…-3` when the name is taken). A native save dialog **[Not built yet]**.
-  - It's written under a temporary name and renamed when complete, and covers are streamed one at a time, so memory stays flat. No ZIP64, so an export tops out at 4 GB and 65,535 files. Covers missing on disk are left out and counted in the message.
+  - It's written under a temporary name and renamed when complete, and covers are streamed one at a time, so memory stays flat. No ZIP64, so an export tops out at 4 GB and 65,535 files. Covers and pictures missing on disk are left out and counted in the message.
 - **Snapshots.** Before any migration runs, `VACUUM INTO` writes a dated copy of `compendium.db` to `snapshots/`. The last 5 are kept.
 - **Never sync the live database.** Don't put `compendium.db` itself in iCloud or Dropbox. Syncing an open SQLite file can corrupt it, which is why backups are JSON.
 - **Restore.** It takes a JSON backup or an Export Everything ZIP, from three places: Import → "Restore from a File…", Import's list of backups (each with "Restore…"), and "Restore from a File…" in Home's welcome on an empty library. Settings → Restore **[Not built yet]**. Only one export or restore runs at a time.
-  1. **Check the whole file first,** before anything changes: the backup's shape, every name in a ZIP (anything that could point outside it refuses the whole file), each cover's size and checksum, custom kinds, work ids and cover file names, and entry dates. A backup from a newer app or schema is refused; one from an older schema restores, filling the columns it has.
+  1. **Check the whole file first,** before anything changes: the backup's shape, every name in a ZIP (anything that could point outside it refuses the whole file), each cover's size and checksum, custom kinds, work ids and cover file names, notes' ids and picture names (and that each has words or a picture), and entry dates. A backup from a newer app or schema is refused; one from an older schema restores, filling the columns it has.
   2. **Keep the library as it is now, twice:** a `compendium-before-restore-….json` backup in the backup folder (listed under Restore, so a mistake is one click to undo) and a `VACUUM INTO` copy beside the live database as `compendium.db.bak-<timestamp>`, never pruned. The open database itself stays in use; it isn't moved aside.
   3. **Replace every row in one transaction,** so either all of it lands or none of it does. This Mac's backup folder choice is kept, never taken from the file. Imports waiting for review go with the library being replaced (the copy keeps them). A kind the works use but the backup's settings don't define comes back as a plain custom kind.
   4. **Covers:**
-     - From a ZIP, the covers the backup's works use are unpacked into `tmp/` and moved into place: offline, straight away.
+     - From a ZIP, the covers the backup's works use and the pictures its notes use (checked to be PNG, JPEG, WebP or GIF) are unpacked into `tmp/` and moved into place: offline, straight away.
+     - From a JSON backup, the pictures its notes use are copied back from `clips/` beside it.
      - From a JSON backup, manual covers are copied back from `covers-manual/` beside it, and every other missing cover re-downloads in the background from `cover_url` (three at a time, through the allowlist, image cache and rate limiters). The message says how many are on their way. The same pass runs at every launch, so a download that failed offline is tried again.
   5. **Thumbnails** are made for any full-size cover that came without one.
 
@@ -1522,7 +1578,7 @@ compendium/
 │  ├─ core/                        # runs in Bun
 │  │  ├─ app.ts                    # createCore: implements CoreApi, registered as RPC handlers
 │  │  ├─ db/                       # open, transaction helper, migration runner (foreign-keys-off rebuilds), time, ULIDs
-│  │  │  └─ migrations/            # 001_init 002_defaults 003_work_details 004_open_kinds 005_tier_rank
+│  │  │  └─ migrations/            # 001_init 002_defaults 003_work_details 004_open_kinds 005_tier_rank 006_commonplace
 │  │  ├─ works.ts entries.ts       # works and overrides; entries, events, automatic dates, tier ranks
 │  │  ├─ library.ts                # library cards, medium groups with "Other", tiers, moveInTier
 │  │  ├─ home.ts                   # Home shelves, Lately and the paged Diary
@@ -1540,6 +1596,7 @@ compendium/
 │  │  ├─ import/                   # compendium.ts letterboxd.ts backloggd.ts match.ts csv.ts service.ts seed.ts
 │  │  ├─ export/compendium.ts      # COMPENDIUM.md and entries.csv
 │  │  ├─ backup.ts                 # JSON backups, Export Everything, restore
+│  │  ├─ clips.ts imageHeader.ts   # the Commonplace's notes (clips) and the wall; a picture's type and size from its bytes
 │  │  ├─ zip.ts                    # streaming ZIP writer and reader (no ZIP64)
 │  │  └─ secrets.ts                # Keychain via /usr/bin/security
 │  ├─ ui/                          # runs in the window
@@ -1547,11 +1604,12 @@ compendium/
 │  │  ├─ theme.css                 # design tokens (@theme)
 │  │  ├─ rpc.ts                    # typed RPC client
 │  │  ├─ router.tsx                # routes; nav.ts, state.tsx, queryClient.ts beside it
-│  │  ├─ routes/                   # Home Library Tiers Browse Stats Review Import Settings Diary RoughlyWhen Work Catalogue
+│  │  ├─ routes/                   # Home Library Tiers Commonplace Map Browse Stats Review Import Settings Diary RoughlyWhen Work Catalogue
 │  │  │  ├─ settings/              # one file per Settings section: Appearance Sources TierLabels Kinds Groups Prefixes Aliases StartAgain Data
 │  │  │  └─ work/                  # the work page's parts: Layout Hero EntryRow ProgressStepper Journal Sections Related SeriesDialog History AddRow
 │  │  ├─ components/               # Cover CoverCard Palette QuickLook RatingPicker StatusBar Welcome KeyHint FindOnSources WorkForm Dialog …
-│  │  ├─ lib/                      # keys, selection, motion, formatting, kinds, restore, mutations
+│  │  ├─ lib/                      # keys, selection, motion, formatting, kinds, restore, mutations, clips (query keys)
+│  │  ├─ preview.ts                # where the browser preview's core listens (PREVIEW_CORE_PORT)
 │  │  └─ main.tsx
 │  └─ preview/                     # dev-only browser preview: real core, fixtures, RPC over a local WebSocket
 ├─ fixtures/                       # trimmed API responses per source; a synthetic COMPENDIUM sample
@@ -1619,12 +1677,18 @@ listReview() · decideReviewItem({ itemId, choice }) · rematchReview({ itemIds?
 
 // Export, backup and restore
 exportCompendium() · backupNow() · listBackups()
-pickExportFolder() · exportEverything({ folder }): { path; covers; missing }
+pickExportFolder() · exportEverything({ folder }): { path; covers; images; missing }
 pickRestoreFile() · restoreBackup({ path }): { coversDownloading? }   // a .json backup or an export .zip
 
 // Stats, diary, rough dates
 getStats({ year, includeProvisional }) · getDiary({ before, group }): { days; next }
 listRoughlyWhen() · setRoughDate({ entryId, finishedOn })   // "2019", "2019-03", "2019-03-04" or null
+
+// The Commonplace's notes (src/core/clips.ts); ClipView in src/shared/rpc.ts
+listClips({ before?, limit?, workId?, query? }): { items; next }   // the wall, newest first, entries' notes and whys included
+clipsForWork({ workId }) · clipOfTheDay({ localDate? })
+createClip({ body, image?, workIds }) · updateClip({ id, body?, workIds?, image?, removeImage? })   // image: { data }, base64 or a data: URL
+deleteClip({ id }): { undo } · undoDeleteClip({ token })    // the last delete only
 
 // Commands in the ⌘K palette (src/core/command.ts)
 planCommand({ text, kinds, pick?, titleEnd? }): { candidates; search; target; preview; effect; titleEnd; next; problem; ghost }   // a dry run: writes nothing

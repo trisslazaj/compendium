@@ -3,8 +3,11 @@ import type { EntryPatch, EntryView } from "../../shared/rpc";
 import { api } from "../rpc";
 import { useUiActions } from "../state";
 
-/** Query keys of every view that shows entries. "palette" covers the ⌘K library results. */
-export const ENTRY_QUERY_KEYS = ["library", "tiers", "work", "home", "stats", "palette"] as const;
+/**
+ * Query keys of every view that shows entries. "palette" covers the ⌘K library results; "clips" the
+ * Commonplace, which shows each entry's note and "what it changed" (lib/clips.ts).
+ */
+export const ENTRY_QUERY_KEYS = ["library", "tiers", "work", "home", "stats", "palette", "clips"] as const;
 
 /** Everything that shows entries: refresh it after any change. */
 export function useRefreshLibrary() {

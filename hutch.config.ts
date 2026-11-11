@@ -18,10 +18,11 @@ export default {
 		seed: "hutch scripts/seed-dev.ts",
 		typecheck: "hutch electrobun prepare && hutch pm exec -- tsc --noEmit -p .",
 		// Dev-only: the UI in a normal browser, backed by the real core with a seeded in-memory DB.
+		// Ports: PREVIEW_UI_PORT (5173) and PREVIEW_CORE_PORT (5174), read by vite.config.ts and the server.
 		preview: [
 			"hutch", "pm", "exec", "--", "concurrently", "--names", "core,ui",
 			"hutch src/preview/server.ts",
-			"hutch pm exec -- vite --port 5173 --mode preview",
+			"hutch pm exec -- vite --mode preview",
 		],
 	},
 	electrobun: {

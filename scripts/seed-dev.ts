@@ -5,7 +5,7 @@
 //
 // Reads fixtures/private/compendium.txt (git-ignored) if it exists, otherwise the synthetic
 // fixtures/sample-compendium.txt. Quit the dev app first, then relaunch it to see the result.
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { openDatabase } from "../src/core/db/database";
@@ -27,7 +27,9 @@ if (existing > 0 && !reset) {
 	process.exit(0);
 }
 if (reset) {
-	db.exec("DELETE FROM works"); // cascades to entries and events
+	db.exec("DELETE FROM works"); // cascades to entries, events and the works' links to notes
+	db.exec("DELETE FROM clips"); // the notes themselves (Commonplace), and their pictures
+	rmSync(join(DEV_DIR, "clips"), { recursive: true, force: true });
 	console.log(`Cleared ${existing} entries from the dev library.`);
 }
 

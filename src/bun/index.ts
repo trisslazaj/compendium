@@ -153,13 +153,16 @@ const rpc = BrowserView.defineRPC<AppRPC>({
 sendQueue = (s) => rpc.send.queue(s);
 sendInvalidate = (keys) => rpc.send.invalidate({ keys });
 
-// 4. Menu bar: ⌘K and ⌘1–6 live here, the standard Mac way ------------------------
+// 4. Menu bar: ⌘K, ⌘1–⌘9 and ⌘, live here, the standard Mac way --------------------
+// The view items follow the sidebar (src/ui/nav.ts): ⌘1–⌘9 for the first nine, Settings on ⌘,.
 const view = (label: string, action: MenuAction, key: string) => ({ label, action, accelerator: key });
 ApplicationMenu.setApplicationMenu([
 	{
 		label: APP_NAME,
 		submenu: [
 			{ role: "about" },
+			{ type: "separator" },
+			view("Settings…", "settings", ","),
 			{ type: "separator" },
 			{ role: "hide" },
 			{ role: "hideOthers" },
@@ -192,11 +195,12 @@ ApplicationMenu.setApplicationMenu([
 			view("Home", "home", "1"),
 			view("Library", "library", "2"),
 			view("Tiers", "tiers", "3"),
-			view("Browse", "browse", "4"),
-			view("Stats", "stats", "5"),
-			view("Review", "review", "6"),
-			view("Import", "import", "7"),
-			view("Settings", "settings", "8"),
+			view("Commonplace", "commonplace", "4"),
+			view("Map", "map", "5"),
+			view("Browse", "browse", "6"),
+			view("Stats", "stats", "7"),
+			view("Review", "review", "8"),
+			view("Import", "import", "9"),
 			{ type: "separator" },
 			view("Back", "back", "["),
 			view("Forward", "forward", "]"),

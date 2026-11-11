@@ -69,7 +69,7 @@ These map one to one onto the `@theme` block in `src/ui/theme.css`. Dark is the 
 ## Shell
 
 - **Sidebar:** full height, traffic lights over it, and the mark (the doorway, see [assets/icon/](../../assets/icon/README.md)) plus "Compendium".
-  - Items: Home, Library, Tiers, Browse, Stats; Review, Import, Hotkeys and Settings pinned to the bottom. Hotkeys (a keyboard icon) isn't a view: it opens the Hotkeys overlay over the current one and is never the highlighted item.
+  - Items: Home, Library, Tiers, Commonplace, Map, Browse, Stats; Review, Import, Hotkeys and Settings pinned to the bottom. Commonplace and Map are in the app (SPEC revision 8), not in the mock. Hotkeys (a keyboard icon) isn't a view: it opens the Hotkeys overlay over the current one and is never the highlighted item.
   - Selection is a rounded fill with an accent icon.
 - **Toolbar:**
   - Back and forward (⌘[ ⌘]), then the view title with an optional subtitle.

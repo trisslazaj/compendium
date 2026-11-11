@@ -25,6 +25,7 @@ import * as relations from "./relations";
 import type { ImportOrigin } from "../shared/rpc";
 import { listRoughlyWhen, setRoughDate } from "./roughlyWhen";
 import { createCommands } from "./command";
+import { createClipService } from "./clips";
 
 /** OS actions the core asks the shell for, so the core stays independent of Electrobun. */
 export interface Shell {
@@ -114,6 +115,8 @@ export function createCore(deps: CoreDeps): CoreApi {
 		onChange: () => deps.onInvalidate?.(["library", "tiers", "work", "palette", "roughlyWhen"]),
 	});
 	if (deps.refillCoversAtStart) coverRefill.start();
+	// The Commonplace (src/core/clips.ts): notes and their pictures, which live in clips/ in the data folder.
+	const clips = createClipService({ db, dataDir: deps.app.dataDir, clock: deps.clock });
 	// The pickers start in the backup folder when it exists (a chosen folder on an unplugged drive may not).
 	const backupStart = () => {
 		const dir = backupFolder(db, deps.app.dataDir);
@@ -465,5 +468,16 @@ export function createCore(deps: CoreDeps): CoreApi {
 			shell.globalBar?.open(z.object({ to: AppPath }).parse(p).to);
 			return { ok: true };
 		},
+
+		// --- clips (commonplace) (src/core/clips.ts) ---------------------------------------------
+		// A note is a clip in the code. Each call answers { ok } or a sentence; Undo reaches the last delete.
+
+		listClips: (p) => clips.listClips(p),
+		clipsForWork: (p) => clips.clipsForWork(p),
+		clipOfTheDay: (p) => clips.clipOfTheDay(p),
+		createClip: (p) => clips.createClip(p),
+		updateClip: (p) => clips.updateClip(p),
+		deleteClip: (p) => clips.deleteClip(p),
+		undoDeleteClip: (p) => clips.undoDeleteClip(p),
 	};
 }

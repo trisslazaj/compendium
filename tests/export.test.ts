@@ -238,7 +238,7 @@ describe("Export everything", () => {
 		const ids = await seed(src);
 		const folder = tmp("exports");
 		const r = await src.core.exportEverything({ folder });
-		expect(r).toEqual({ ok: true, path: join(folder, "compendium-export-2026-11-10.zip"), covers: 3, missing: 0 });
+		expect(r).toEqual({ ok: true, path: join(folder, "compendium-export-2026-11-10.zip"), covers: 3, images: 0, missing: 0 });
 		const path = (r as { path: string }).path;
 		expect(readdirSync(folder)).toEqual(["compendium-export-2026-11-10.zip"]); // the temporary file was renamed
 		expect(Bun.spawnSync(["/usr/bin/unzip", "-tq", path]).exitCode).toBe(0); // macOS's own unzip reads it
@@ -275,7 +275,7 @@ describe("Export everything", () => {
 
 		// A second export the same day gets its own name; a cover file that's gone is counted, not fatal.
 		rmSync(join(src.dataDir, "covers", "full", `${ids.dune}.jpg`));
-		expect(await src.core.exportEverything({ folder })).toEqual({ ok: true, path: join(folder, "compendium-export-2026-11-10-2.zip"), covers: 2, missing: 1 });
+		expect(await src.core.exportEverything({ folder })).toEqual({ ok: true, path: join(folder, "compendium-export-2026-11-10-2.zip"), covers: 2, images: 0, missing: 1 });
 		expect(await src.core.exportEverything({ folder: join(folder, "nope") })).toEqual({ ok: false, error: "Choose a folder to export to." });
 	});
 

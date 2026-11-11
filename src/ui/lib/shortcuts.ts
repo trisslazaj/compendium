@@ -7,7 +7,7 @@
 // letter keys used to, so a new action gets a command word, not a key. Keys that are simply how a
 // focused control works (typing, arrows in a menu, ↩ in a field) aren't listed.
 
-import { HOTKEYS, NAV } from "../nav";
+import { HOTKEYS, NUMBERED_VIEWS } from "../nav";
 
 /** What to press, as caps separated by spaces ("← → ↑ ↓ ↩"); a combination is one cap ("⌘Z"). */
 export interface KeyRow {
@@ -32,8 +32,9 @@ export const keyCaps = (keys: string): string[] => keys.split(/\s+/).filter(Bool
  * shortcut as one cap ("⌃⌥K"), passed in only while Settings → Command Bar has it switched on.
  */
 export function hotkeyRows({ globalShortcut }: { globalShortcut?: string | null } = {}): KeyRow[] {
-	const first = NAV[0];
-	const last = NAV[NAV.length - 1];
+	// ⌘1 to ⌘9. Settings is on ⌘, (Compendium → Settings…), the standard Mac key, so it isn't listed.
+	const first = NUMBERED_VIEWS[0]!;
+	const last = NUMBERED_VIEWS[NUMBERED_VIEWS.length - 1]!;
 	return [
 		// Menu bar items (src/bun/index.ts); the browser preview listens for the same keys in Shell.tsx.
 		{ keys: "⌘K", label: "Command bar" },
