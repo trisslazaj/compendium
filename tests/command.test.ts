@@ -293,6 +293,76 @@ describe("resolving the awkward cases", () => {
 	});
 });
 
+describe("one title, two works", () => {
+	/** The owner's case: the manga caught up at Ch. 249, and the web novel in progress at Vol. 9 of 12, touched since. */
+	function twoTbates() {
+		const s = setup();
+		const manga = s.add("The Beginning After the End", "manga", "caught_up", { progress: { value: 249 } });
+		s.clock.advance(86_400_000);
+		const novel = s.add("The Beginning After the End", "web_novel", "in_progress", { progress: { value: 9, unit: "volume" } }, { unit: "volume", totalUnits: 12 });
+		return { ...s, manga, novel };
+	}
+
+	test("read tbate 250: the one 250 is the next chapter of, named with its kind", () => {
+		const { plan, manga, novel } = twoTbates();
+		const p = plan("read tbate 250");
+		expect(p.target).toMatchObject({ entryId: manga });
+		expect(p.preview).toBe("The Beginning After the End (Manga) · Ch. 249 → Ch. 250");
+		// The other stays in the rows for ↑ ↓.
+		expect(p.candidates.map((c) => c.entryId)).toEqual([manga, novel]);
+	});
+
+	test("read tbate vol 10: the one counted in volumes", () => {
+		const { plan, novel } = twoTbates();
+		const p = plan("read tbate vol 10");
+		expect(p.target).toMatchObject({ entryId: novel });
+		expect(p.preview).toBe("The Beginning After the End (Web Novel) · Vol. 9 → Vol. 10");
+	});
+
+	test("read tbate, finish tbate: both can run, so the usual order (both active; the novel was touched last)", () => {
+		const { plan, novel, manga } = twoTbates();
+		expect(plan("read tbate").target).toMatchObject({ entryId: novel });
+		expect(plan("read tbate").preview).toBe("The Beginning After the End (Web Novel) · Vol. 9 → Vol. 10");
+		expect(plan("finish tbate").target).toMatchObject({ entryId: novel });
+		expect(plan("finish tbate").preview).toBe("The Beginning After the End (Web Novel) · In Progress → Completed · finished today");
+		// Only one of them can be marked Caught Up: that one.
+		expect(plan("caught tbate").target).toMatchObject({ entryId: novel });
+		expect(plan("hold tbate").candidates.map((c) => c.entryId)).toEqual([novel, manga]);
+	});
+
+	test("when neither can run, the usual order stays and the line says why", () => {
+		const { plan, novel } = twoTbates();
+		const p = plan("unlove tbate");
+		expect(p.target).toMatchObject({ entryId: novel });
+		expect(p.problem).toBe("The Beginning After the End (Web Novel) has no ♥ to take away.");
+		expect(p.preview).toBeNull();
+	});
+
+	test("a row picked with ↑ ↓ wins over everything", () => {
+		const { plan, novel } = twoTbates();
+		const p = plan("read tbate 250", { entryId: novel });
+		expect(p.target).toMatchObject({ entryId: novel });
+		expect(p.problem).toBe("The Beginning After the End (Web Novel) has 12 volumes.");
+	});
+
+	test("it never overtakes a better title match", () => {
+		const s = setup();
+		const one = s.add("One", "book", "in_progress");
+		s.add("One Piece", "manga", "in_progress", { progress: { value: 4 } });
+		// "One" is the whole title; One Piece only starts with it, though 5 would be its next chapter.
+		const p = s.plan("read one 5");
+		expect(p.target).toMatchObject({ entryId: one });
+		expect(p.problem).toMatch(/^One doesn't count progress/);
+	});
+
+	test("the run's message and undo name the kind too", async () => {
+		const { run, row, manga } = twoTbates();
+		const r = await run("read tbate 250");
+		expect(r.ok && r.message).toBe("The Beginning After the End (Manga) · Ch. 249 → Ch. 250");
+		expect(row(manga).progress_value).toBe(250);
+	});
+});
+
 describe("previews", () => {
 	test("progress: +N, the next unit, seasons, units and half steps", () => {
 		const { plan } = library();

@@ -84,6 +84,12 @@ interface Item {
 	names: string[];
 }
 
+/** A library match and how well its names match what was typed (titleScore's tiers). */
+interface Scored {
+	item: Item;
+	score: number;
+}
+
 function toItem(row: LibRow): Item {
 	let alt: string[] = [];
 	try {
@@ -226,8 +232,11 @@ export function createCommands(deps: CommandDeps): Commands {
 	const nameScore = (names: string[], typed: string, alias: string | null) =>
 		Math.max(0, ...names.map((n) => Math.max(titleScore(typed, n), alias ? Math.min(95, titleScore(alias, n)) : 0)));
 
-	/** Library matches for a title, best first: how well it matches, then in-progress and recently touched works. */
-	function matches(items: Item[], typed: string): Item[] {
+	/**
+	 * Library matches for a title, best first: how well it matches (a better match always wins), then
+	 * in-progress and recently touched works. planFull may reorder works that match equally well.
+	 */
+	function matches(items: Item[], typed: string): Scored[] {
 		const alias = aliasFor(typed);
 		const now = clock().getTime();
 		const boost = (r: LibRow) => {
@@ -237,9 +246,7 @@ export function createCommands(deps: CommandDeps): Commands {
 		return items
 			.map((item) => ({ item, score: nameScore(item.names, typed, alias) }))
 			.filter((m) => m.score > 0)
-			.map((m) => ({ ...m, rank: m.score + boost(m.item.row) }))
-			.sort((a, b) => b.rank - a.rank || b.item.row.updated_at.localeCompare(a.item.row.updated_at))
-			.map((m) => m.item);
+			.sort((a, b) => b.score - a.score || boost(b.item.row) - boost(a.item.row) || b.item.row.updated_at.localeCompare(a.item.row.updated_at));
 	}
 
 	// --- effects on an entry already in the library -------------------------------------------
@@ -265,8 +272,7 @@ export function createCommands(deps: CommandDeps): Commands {
 
 	const count = (n: number, unit: Unit) => `${n.toLocaleString("en-US")} ${n === 1 ? unit : UNIT_PLURAL[unit]}`;
 
-	function logSteps(args: CommandArgs, row: LibRow, kinds: KindRegistry): Step[] | string {
-		const title = row.title;
+	function logSteps(args: CommandArgs, row: LibRow, kinds: KindRegistry, title: string): Step[] | string {
 		const unit = unitOf(row, kinds);
 		const work = { kind: row.kind, totalUnits: row.total_units, seasonEpisodes: seasonsOf(row) };
 		const resume: EntryPatch = RESUMES.has(row.status) ? { status: "in_progress" } : {};
@@ -321,13 +327,12 @@ export function createCommands(deps: CommandDeps): Commands {
 		return [{ type: "patch", patch: { ...resume, progress: { season, value, text: null, ...(typedUnit ? { unit: typedUnit } : {}) } } }];
 	}
 
-	/** The steps for a command on an entry you have, or why it can't run. */
-	function entrySteps(action: CommandAction, args: CommandArgs, row: LibRow, kinds: KindRegistry): Step[] | string {
-		const title = row.title;
+	/** The steps for a command on an entry you have, or why it can't run. `title` is how lines name it. */
+	function entrySteps(action: CommandAction, args: CommandArgs, row: LibRow, kinds: KindRegistry, title = row.title): Step[] | string {
 		const patch = (p: EntryPatch): Step[] => [{ type: "patch", patch: p }];
 		switch (action) {
 			case "log":
-				return logSteps(args, row, kinds);
+				return logSteps(args, row, kinds, title);
 			case "finish": {
 				const p: EntryPatch = {};
 				if (row.status !== "completed") p.status = "completed";
@@ -457,6 +462,45 @@ export function createCommands(deps: CommandDeps): Commands {
 		return db.query(`${LIB_SELECT} WHERE e.work_id = ?`).get(workId) as LibRow | null;
 	}
 
+	/** How many rows the tie-break weighs: each costs a dry run, and only the first few are seen. */
+	const WEIGH = 12;
+
+	/**
+	 * Among works that match the title equally well (one title as a web novel and as a manga, say),
+	 * the one the command can run on comes first. For a position ("250", "vol 10"), then the one that
+	 * counts in that unit and sits closest below it (Ch. 249 for 250 beats Vol. 9 or nothing yet).
+	 * What's still tied keeps the usual order (in progress, recently touched). A better title match is
+	 * never overtaken: this only reorders works within one match tier.
+	 */
+	function preferRunnable(ranked: Scored[], action: CommandAction, args: CommandArgs, kinds: KindRegistry): Item[] {
+		// Arguments that can't be used are wrong for every work alike, and open always runs.
+		if (args.problem || action === "open") return ranked.map((m) => m.item);
+		const pos = args.position?.type === "at" ? args.position : null;
+		const fit = (row: LibRow) => {
+			const steps = entrySteps(action, args, row, kinds);
+			const runs = typeof steps !== "string" && "line" in preview({ type: "entry", entryId: row.id, title: row.title, kind: row.kind, steps });
+			const unit = unitOf(row, kinds);
+			// How far below the typed position it is now, counted in the same unit and season; far off otherwise.
+			let gap = Infinity;
+			if (pos && (pos.unit ?? unit) === unit && (pos.season === null || row.progress_season === null || pos.season === row.progress_season)) {
+				const d = pos.value - (row.progress_value ?? 0);
+				gap = d >= 0 ? d : 1e9 - d;
+			}
+			return { runs, unitMatch: !pos?.unit || pos.unit === unit, gap };
+		};
+		const head = ranked.slice(0, WEIGH);
+		const weighed = head.map((m, i) => ({ m, i, f: head.some((o, j) => j !== i && o.score === m.score) ? fit(m.item.row) : null }));
+		weighed.sort((a, b) => {
+			if (a.m.score !== b.m.score) return b.m.score - a.m.score;
+			if (!a.f || !b.f) return a.i - b.i;
+			if (a.f.runs !== b.f.runs) return a.f.runs ? -1 : 1;
+			if (a.f.runs && pos && a.f.unitMatch !== b.f.unitMatch) return a.f.unitMatch ? -1 : 1;
+			if (a.f.runs && pos && a.f.gap !== b.f.gap) return a.f.gap < b.f.gap ? -1 : 1;
+			return a.i - b.i;
+		});
+		return [...weighed.map((w) => w.m.item), ...ranked.slice(WEIGH).map((m) => m.item)];
+	}
+
 	/** Tab's completion: the title while it's being typed, then the suggested next unit. */
 	function ghostFor(text: string, cmd: CommandWords, titleWordCount: number, title: string | null, next: string | null): CommandPlan["ghost"] {
 		const words = cmd.words;
@@ -499,6 +543,14 @@ export function createCommands(deps: CommandDeps): Commands {
 		const pickedEntry = pick && "entryId" in pick ? (lib.find((i) => i.row.id === pick.entryId) ?? null) : null;
 		const plan: CommandPlan = { ...empty, action: cmd.action };
 		const words = cmd.words.map((w) => w.text);
+		// Two entries with one title (a web novel and its manga): the line names the kind as well.
+		const sharing = new Map<string, number>();
+		for (const i of lib) {
+			const key = titleWords(i.row.title).join(" ");
+			sharing.set(key, (sharing.get(key) ?? 0) + 1);
+		}
+		const nameOf = (row: LibRow) =>
+			(sharing.get(titleWords(row.title).join(" ")) ?? 0) > 1 ? `${row.title} (${registry.info(row.kind).label})` : row.title;
 
 		// Nothing typed after the action word yet: offer what you're in the middle of (the backlog, to
 		// start something), say what to type, and let Tab fill in the top one.
@@ -520,7 +572,7 @@ export function createCommands(deps: CommandDeps): Commands {
 		}
 		// The library's reading: the longest title that names something you have.
 		let reading: Reading | null = null;
-		let found: Item[] = [];
+		let found: Scored[] = [];
 		for (const r of readings) {
 			found = matches(lib, titleOf(r));
 			if (found.length) {
@@ -544,11 +596,14 @@ export function createCommands(deps: CommandDeps): Commands {
 		}
 		// The sources' reading: the shortest title whose arguments all make sense ("blade runner 2049" + 4.5).
 		const sourceReading = [...readings].reverse().find((r) => !r.args.problem) ?? readings[0]!;
-		plan.candidates = reading ? cards(found) : [];
+		// Equally good matches: the one this command can run on first (the rows keep the rest for ↑ ↓).
+		const best = reading ? preferRunnable(found, cmd.action, reading.args, registry) : [];
+		plan.candidates = cards(best);
 
 		let effect: Effect | null = null;
 		let used: Reading | null = reading;
-		let targetTitle: string | null = null;
+		let targetTitle: string | null = null; // as Tab writes it
+		let lineTitle: string | null = null; // as the line says it, with the kind when it's shared
 		let next: string | null = null;
 		let problem: string | null = null;
 
@@ -558,7 +613,7 @@ export function createCommands(deps: CommandDeps): Commands {
 		// A hit that's already in your library is that entry.
 		const hitWork = hitPick ? findWorkBySource(db, hitPick.source, hitPick.sourceId) : null;
 		const hitRow = hitWork ? libRowForWork(hitWork) : null;
-		const item = pickedEntry ?? (hitRow ? toItem(hitRow) : null) ?? (reading && !hitPick ? (found[0] ?? null) : null);
+		const item = pickedEntry ?? (hitRow ? toItem(hitRow) : null) ?? (reading && !hitPick ? (best[0] ?? null) : null);
 
 		if (!reading && !ADDING_ACTIONS.has(cmd.action) && !item) {
 			plan.problem = `Nothing in your library matches “${titleOf(sourceReading)}”.`;
@@ -571,15 +626,16 @@ export function createCommands(deps: CommandDeps): Commands {
 			if (pickedEntry || hitRow) used = readings.find((r) => nameScore(item.names, titleOf(r), aliasFor(titleOf(r))) > 0) ?? reading ?? sourceReading;
 			const row = item.row;
 			targetTitle = row.title;
+			lineTitle = nameOf(row);
 			plan.target = { entryId: row.id, workId: row.work_id };
 			if (cmd.action === "log") next = nextWords(row, registry);
-			const steps = used!.args.problem ? used!.args.problem : unfinished && used === reading ? unfinished : entrySteps(cmd.action, used!.args, row, registry);
+			const steps = used!.args.problem ? used!.args.problem : unfinished && used === reading ? unfinished : entrySteps(cmd.action, used!.args, row, registry, lineTitle);
 			if (typeof steps === "string") problem = steps;
 			else if (cmd.action === "open") effect = { type: "open", workId: row.work_id };
-			else effect = { type: "entry", entryId: row.id, title: row.title, kind: row.kind, steps };
+			else effect = { type: "entry", entryId: row.id, title: lineTitle, kind: row.kind, steps };
 		} else if (hitPick) {
 			used = readings.find((r) => nameScore([hitPick.title, ...(hitPick.altTitles ?? [])], titleOf(r), null) > 0) ?? sourceReading;
-			targetTitle = hitPick.title;
+			targetTitle = lineTitle = hitPick.title;
 			plan.target = { hit: { source: hitPick.source, sourceId: hitPick.sourceId, kind: hitPick.kind } };
 			const add = used.args.problem ?? addFor(cmd.action, used.args, hitPick, registry);
 			if (typeof add === "string") problem = add;
@@ -588,7 +644,7 @@ export function createCommands(deps: CommandDeps): Commands {
 			problem = `Nothing in your library matches “${titleOf(sourceReading)}”.`;
 		}
 
-		if (effect && effect.type === "open") plan.preview = `Open ${targetTitle}`;
+		if (effect && effect.type === "open") plan.preview = `Open ${lineTitle}`;
 		else if (effect) {
 			const p = preview(effect);
 			if ("line" in p) plan.preview = p.line;

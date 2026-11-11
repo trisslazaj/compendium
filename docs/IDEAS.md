@@ -2,15 +2,19 @@
 
 Short notes, not specs. Nothing here is built unless it says so.
 
+## Built (first pass)
+
+- **Command bar** — ⌘K reads `action media quantifier`, with autofill, a preview line and Undo.
+- **Hotkeys** — sidebar item and `?` open an overlay listing every shortcut.
+- **Floating bar** — open the command bar from any app (Settings → Command Bar, off by default).
+
 ## Next up
 
-- **Command bar** — pops up like Spotlight. Type `action | media | quantifier` (`watched | severance | 3`), each part autofills. Adding works the same way. Grows out of ⌘K.
-- **Hotkeys** — sidebar item between Import and Settings. Opens an overlay listing every shortcut.
 - **Commonplace tab** — quotes, notes, images, links. Attached to a work or standing alone.
 - **Stats page redo** — looks better, same plain voice.
 - **Wrapped** — a Spotify Wrapped-style year in review?
 - **Better motion**
-- **Screen pass** — go through every screen and note what I'd change.
+- **Screen pass** — go through every screen and note what I'd change. Home is done.
 
 ## Later
 
