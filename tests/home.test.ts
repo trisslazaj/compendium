@@ -4,7 +4,7 @@ import { migrate } from "../src/core/db/migrate";
 import * as entries from "../src/core/entries";
 import { dayLabel, getDiary, getHome } from "../src/core/home";
 import { insertManualWork } from "../src/core/works";
-import { layoutRows, neighbour } from "../src/ui/lib/keys";
+import { hoverPick, layoutRows, neighbour, type PointerMove } from "../src/ui/lib/keys";
 import type { DiaryDay, DiaryPage, Kind, Status } from "../src/shared/rpc";
 
 // A clock we can move, starting Thu Nov 5 2026, 9:00 local.
@@ -421,5 +421,60 @@ describe("grid selection", () => {
 	test("a horizontal shelf is one row", () => {
 		const shelf = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => card(`s${i}`, i, 0));
 		expect(layoutRows(shelf)).toHaveLength(1);
+	});
+});
+
+// Pointing at a card selects it, but only when the mouse really moved.
+describe("hover selection", () => {
+	// The arrows selected "a"; the pointer rests over "b".
+	const move = (m: Partial<PointerMove> = {}): PointerMove => ({
+		from: { x: 300, y: 200 },
+		to: { x: 304, y: 201 },
+		pointerType: "mouse",
+		buttons: 0,
+		over: "b",
+		selected: "a",
+		busy: () => false,
+		...m,
+	});
+
+	test("a real move onto another card selects it", () => {
+		expect(hoverPick(move())).toBe("b");
+	});
+
+	test("a still pointer never takes the selection back after a key press (the page scrolled under it)", () => {
+		expect(hoverPick(move({ to: { x: 300, y: 200 } }))).toBeNull();
+		// Nothing seen before this event: it can't be told from a scroll, so it waits for the next.
+		expect(hoverPick(move({ from: null }))).toBeNull();
+	});
+
+	test("the selected card, or no card at all, changes nothing", () => {
+		expect(hoverPick(move({ over: "a" }))).toBeNull();
+		expect(hoverPick(move({ over: null }))).toBeNull();
+	});
+
+	test("not while a button is held (a drag in Tiers, a text selection)", () => {
+		expect(hoverPick(move({ buttons: 1 }))).toBeNull();
+		expect(hoverPick(move({ buttons: 2 }))).toBeNull();
+	});
+
+	test("not while an overlay, a menu or a text field has the interaction", () => {
+		expect(hoverPick(move({ busy: () => true }))).toBeNull();
+	});
+
+	test("touch and pen don't select by hovering", () => {
+		expect(hoverPick(move({ pointerType: "touch" }))).toBeNull();
+		expect(hoverPick(move({ pointerType: "pen" }))).toBeNull();
+	});
+
+	test("the DOM check runs only when the move would select", () => {
+		let asked = 0;
+		const busy = () => (asked++, false);
+		hoverPick(move({ busy, over: "a" }));
+		hoverPick(move({ busy, to: { x: 300, y: 200 } }));
+		hoverPick(move({ busy, buttons: 1 }));
+		expect(asked).toBe(0);
+		expect(hoverPick(move({ busy }))).toBe("b");
+		expect(asked).toBe(1);
 	});
 });

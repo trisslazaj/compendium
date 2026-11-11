@@ -133,7 +133,7 @@ This section is for anyone proposing UI or visual design. Everything outside it 
   - a reread badge while rereading, and "×2" for things completed more than once
   - an in-library tick on search hits
   - a progress chip ("Ch. 249", "S4 E1", "Vol. 8.5")
-- Focus: a visible focus ring on cards and fields, and a visibly different results mode in the palette.
+- Focus: a visible focus ring on cards and fields, and a visibly different results mode in the palette. On cards the ring is the selection, and the arrow keys and the mouse move it together: pointing at a card selects it.
 
 **Fixed constraints.**
 

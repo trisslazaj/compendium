@@ -81,7 +81,7 @@ These map one to one onto the `@theme` block in `src/ui/theme.css`. Dark is the 
 
 - **Cover** (`coverBox`):
   - Soft drop shadow and a 0.5 px inner edge.
-  - Hover lifts it 3 px. Selection lifts it 4 px and adds a 2.5 px accent ring with a window-coloured gap, plus a glow tinted with the work's `cover_color`.
+  - Selection lifts it 4 px and adds a 2.5 px accent ring with a window-coloured gap, plus a glow tinted with the work's `cover_color`. In grids and shelves the mouse moves the same selection as the keys: moving the pointer onto a card selects it (without scrolling), so the ring is the hover look there. Covers outside a selection (the work page's strips) lift 3 px on hover.
   - Provisional ratings get a dashed outline 3 px outside the cover.
   - Frosted pills: the progress chip ("Ch. 42", "S2 E4", "Vol. 8.5", with ✓ at the total) bottom-left; Reread, ×2 and Why? top-left; "✓ In Library" top-right on Browse hits.
   - In-progress and caught-up cards show a round + on hover (+1 progress).

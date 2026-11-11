@@ -761,7 +761,10 @@ textarea,
 		box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
 		transition: none;
 	}
-	.card:hover .cover {
+	/* Cards in a selection grid ([data-sel-key]) are selected by pointing at them (lib/selection.ts),
+	   so the ring is their hover look; a lift of their own would leave a second raised card behind
+	   when the keys move on. Cards outside one (the work page's strips, Import's candidates) lift. */
+	.card:not([data-sel-key]):hover .cover {
 		transform: translateY(-3px);
 		box-shadow: 0 2px 4px rgb(0 0 0 / 0.3), 0 14px 26px -10px var(--color-shadow);
 	}

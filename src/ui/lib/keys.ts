@@ -67,3 +67,34 @@ export function neighbour<P extends { key: string; r: { left: number; width: num
 	return row.reduce((best, p) => (Math.abs(centerX(p.r) - x) < Math.abs(centerX(best.r) - x) ? p : best));
 }
 
+// --- the mouse selects too (also used by lib/selection.ts) ---
+
+export interface PointerMove {
+	/** Where the pointer was at the previous move event (null: none seen yet), and where it is now. */
+	from: { x: number; y: number } | null;
+	to: { x: number; y: number };
+	/** PointerEvent.pointerType and .buttons. */
+	pointerType: string;
+	buttons: number;
+	/** The selection key of the card under the pointer, and of the selected card. */
+	over: string | null;
+	selected: string | null;
+	/** Does something else have the interaction (Quick Look, the palette, a menu or dialog, a text field)? Asked last: it reads the DOM. */
+	busy: () => boolean;
+}
+
+/**
+ * The card a pointer move selects, or null. Moving the mouse onto a card selects it, as the arrows
+ * would. Only a mouse that really moved counts: when the arrows scroll the page, or the wheel
+ * does, the content slides under a still pointer and WebKit may send move events for whatever is
+ * now beneath it, at the same spot. Those must not take the selection back.
+ */
+export function hoverPick(m: PointerMove): string | null {
+	// Touch and pen select by tapping, as before. A held button is a drag (Tiers) or a text selection.
+	if (m.pointerType !== "mouse" || m.buttons !== 0) return null;
+	if (!m.from || (m.from.x === m.to.x && m.from.y === m.to.y)) return null;
+	// Off every card (a gap, a heading) the selection stays where it was, so keys still have a target.
+	if (!m.over || m.over === m.selected) return null;
+	return m.busy() ? null : m.over;
+}
+

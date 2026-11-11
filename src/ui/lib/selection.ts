@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { api } from "../rpc";
 import { autoQuickLook, quickLook, type QuickLookItem } from "../components/QuickLook";
-import { centerX, dialogOpen, isTyping, layoutRows, neighbour, type Dir } from "./keys";
+import { centerX, dialogOpen, hoverPick, isTyping, layoutRows, neighbour, type Dir } from "./keys";
 
 export { layoutRows, neighbour };
 import { reveal, setMorphTarget, viewTransition } from "./motion";
@@ -12,7 +12,8 @@ import { reveal, setMorphTarget, viewTransition } from "./motion";
 // The selection model for every grid (Photos and Finder style): single click selects, double-click
 // or ↩ opens. Arrows and h j k l move through the grid as it is laid out on screen: rows are read
 // from the cards' positions, so ↑ ↓ keep the column (even across section headings and into shelves
-// of a different length) and ← → walk the reading order. Space opens Quick Look.
+// of a different length) and ← → walk the reading order. Space opens Quick Look. The mouse moves the
+// same selection: pointing at a card selects it, so keys act on the card under the pointer.
 
 const DIRS: Record<string, Dir> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down", h: "left", l: "right", k: "up", j: "down" };
 
@@ -39,6 +40,33 @@ export interface GridSelection {
 }
 
 const remembered = new Map<string, string>();
+
+// One window listener remembers where the pointer last was, for every page (it stays on once
+// added), so a grid can tell real movement from a move event at the same spot. Grids subscribe.
+type Point = { x: number; y: number };
+type PointerWatcher = (e: PointerEvent, from: Point | null) => void;
+const watchers = new Set<PointerWatcher>();
+let pointerAt: Point | null = null;
+let watching = false;
+
+function watchPointer(fn: PointerWatcher): () => void {
+	if (!watching) {
+		watching = true;
+		window.addEventListener(
+			"pointermove",
+			(e) => {
+				const from = pointerAt;
+				pointerAt = { x: e.clientX, y: e.clientY };
+				for (const w of watchers) w(e, from);
+			},
+			{ passive: true },
+		);
+	}
+	watchers.add(fn);
+	return () => {
+		watchers.delete(fn);
+	};
+}
 
 interface Placed {
 	el: HTMLElement;
@@ -229,6 +257,32 @@ export function useGridSelection<T extends { key: string }>(items: T[], opts: Gr
 			return { "data-sel-key": key, "aria-selected": key === selectedKey, ...h };
 		},
 		[selectedKey, select, open],
+	);
+
+	// Pointing at a card selects it, as the arrows would, but never scrolls: a half-visible card at
+	// the edge of a shelf mustn't jump under the cursor. hoverPick (lib/keys.ts) decides; a move that
+	// stays on the selected card costs one closest(). List rows keep their plain hover: a table row
+	// is picked by clicking, as in Finder.
+	useEffect(
+		() =>
+			watchPointer((e, from) => {
+				const { opts, selectedKey, items } = live.current;
+				if (opts.layout === "list") return;
+				const over = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-sel-key]") : null;
+				const key = hoverPick({
+					from,
+					to: { x: e.clientX, y: e.clientY },
+					pointerType: e.pointerType,
+					buttons: e.buttons,
+					over: over?.dataset.selKey ?? null,
+					selected: selectedKey,
+					busy: () => live.current.qlOpen || dialogOpen() || isTyping(document.activeElement),
+				});
+				if (!key || !items.some((x) => x.key === key)) return;
+				goalX.current = null;
+				select(key);
+			}),
+		[select],
 	);
 
 	return { selectedKey, select, bind, quickLookOpen: qlOpen };
