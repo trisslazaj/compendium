@@ -1,13 +1,12 @@
 // Review: every import line Compendium wasn't sure about, from every import, in one place.
 // One click decides a line and adds it to the library straight away; Re-match searches again
-// (useful after adding a key in Settings). Keys: 1–5 pick, s search, m add by hand, x skip, r re-match.
+// (useful after adding a key in Settings).
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ImportChoice, ImportOrigin, ReviewItemView } from "../../shared/rpc";
 import { api } from "../rpc";
 import { SourcePicker } from "../components/FindOnSources";
-import { useKeys } from "../lib/keys";
 import { plural } from "../lib/format";
 import { useRefreshLibrary } from "../lib/mutations";
 import { useUiActions } from "../state";
@@ -65,40 +64,6 @@ export function ReviewPage() {
 		decide.mutate({ item, choice, label: hit?.title ?? item.title });
 	};
 
-	useKeys((e) => {
-		if (!items.length) return;
-		const cards = Array.from(document.querySelectorAll<HTMLElement>("[data-review-id]"));
-		const current = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("[data-review-id]") ?? null;
-		const i = current ? cards.indexOf(current) : -1;
-		if (e.key === "ArrowDown" || e.key === "j" || e.key === "ArrowUp" || e.key === "k") {
-			const down = e.key === "ArrowDown" || e.key === "j";
-			const next = cards[i < 0 ? 0 : Math.max(0, Math.min(cards.length - 1, i + (down ? 1 : -1)))];
-			next?.focus();
-			next?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-			e.preventDefault();
-			return;
-		}
-		const card = current ?? cards[0];
-		const item = items.find((r) => r.id === card?.dataset.reviewId);
-		if (!card || !item || item.searching) return;
-		const leave = () => (cards[cards.indexOf(card) + 1] ?? cards[cards.indexOf(card) - 1])?.focus();
-		if (/^[1-5]$/.test(e.key)) {
-			const c = item.candidates[Number(e.key) - 1];
-			if (!c) return;
-			leave();
-			choose(item, { hit: { source: c.source, sourceId: c.sourceId, kind: c.kind } });
-		} else if (e.key === "m") {
-			leave();
-			choose(item, { manual: true });
-		} else if (e.key === "x") {
-			leave();
-			choose(item, { skip: true });
-		} else if (e.key === "s" || e.key === "/") setSearchFor(item);
-		else if (e.key === "r") rematch.mutate([item.id]);
-		else return;
-		e.preventDefault();
-	});
-
 	// One heading per import, in case there's more than one.
 	const sessions: { id: string; origin: ImportOrigin; items: ReviewItemView[] }[] = [];
 	for (const item of items) {
@@ -140,9 +105,7 @@ export function ReviewPage() {
 				</div>
 			) : (
 				<>
-					<p className="mt-5 text-[12px] text-text-3">
-						{plural(items.length, "line")} · 1–5 pick · s search · m add by hand · x skip · r re-match · ↑↓ move
-					</p>
+					<p className="mt-5 text-[12px] text-text-3">{plural(items.length, "line")}</p>
 					{sessions.map((s) => (
 						<section key={s.id} className="mt-5">
 							{sessions.length > 1 && (
@@ -192,11 +155,7 @@ export function ReviewPage() {
 function ReviewRow(p: { item: ReviewItemView; onChoose: (c: ImportChoice) => void; onSearch: () => void; onRematch: () => void }) {
 	const { item } = p;
 	return (
-		<div
-			data-review-id={item.id}
-			tabIndex={0}
-			className={`rounded-lg border border-line px-4 py-3 outline-none transition-colors duration-150 focus:border-accent/60 focus:bg-fill ${rise}`}
-		>
+		<div className={`rounded-lg border border-line px-4 py-3 ${rise}`}>
 			<ParsedLine item={item} />
 			{item.searching ? (
 				<p className="mt-3 animate-pulse text-[12.5px] text-text-3">Searching the sources…</p>
@@ -204,7 +163,6 @@ function ReviewRow(p: { item: ReviewItemView; onChoose: (c: ImportChoice) => voi
 				<Candidates
 					item={item}
 					onChoose={p.onChoose}
-					numbered
 					extra={
 						<>
 							<button type="button" className="btn" onClick={p.onSearch}>

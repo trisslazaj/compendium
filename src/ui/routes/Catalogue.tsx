@@ -4,12 +4,12 @@ import { useNavigate, useParams } from "@tanstack/react-router";
 import { isBuiltinKind } from "../../shared/kinds";
 import type { BuiltinKind, HitRef, SourceId, Status } from "../../shared/rpc";
 import { api } from "../rpc";
-import { requestWorkFocus, useUiActions } from "../state";
+import { requestRatingFocus, useUiActions } from "../state";
 import { useKeys } from "../lib/keys";
 import { useRefreshLibrary } from "../lib/mutations";
 import { STATUS_LABEL } from "../lib/format";
 import { kindLabel } from "../lib/kinds";
-import { ADD_KEYS, AddRow } from "./work/AddRow";
+import { AddRow } from "./work/AddRow";
 import { Hero, useSourceName } from "./work/Hero";
 import { DetailLayout, useBack } from "./work/Layout";
 import { CatalogueMoreFrom } from "./work/Related";
@@ -52,7 +52,7 @@ export function CataloguePage() {
 			if (!r.ok) return toast(r.error, "error");
 			refresh();
 			toast(`Added ${data?.work.title ?? "it"} to ${STATUS_LABEL[status]}.`);
-			if (status === "completed") requestWorkFocus("rating");
+			if (status === "completed") requestRatingFocus();
 			navigate({ to: "/work/$workId", params: { workId: r.workId }, replace: true, viewTransition: true });
 		} catch (e) {
 			toast(e instanceof Error ? e.message : String(e), "error");
@@ -62,15 +62,11 @@ export function CataloguePage() {
 	};
 	const open = (workId: string) => navigate({ to: "/work/$workId", params: { workId }, viewTransition: true });
 
+	// Esc goes back; on a hit you already have, ↩ opens yours (the Open button below).
 	useKeys((e) => {
 		if (e.key === "Escape") {
 			e.preventDefault();
 			return goBack();
-		}
-		const status = ADD_KEYS[e.key];
-		if (status && validKind && !inLibrary && !preview.isLoading) {
-			e.preventDefault();
-			void add(status);
 		}
 		if (e.key === "Enter" && inLibrary) open(inLibrary.workId);
 	});

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { isBuiltinKind } from "../../shared/kinds";
-import type { BrowseOptions, BrowseQuery, BrowseSort, CatalogHit, MediumGroup, Status } from "../../shared/rpc";
+import type { BrowseOptions, BrowseQuery, BrowseSort, CatalogHit, MediumGroup } from "../../shared/rpc";
 import { api } from "../rpc";
 import { useUiActions } from "../state";
 import { PageChrome, PopButton, type PopOption } from "../components/Shell";
@@ -14,7 +14,8 @@ import { useRefreshLibrary } from "../lib/mutations";
 import { STATUS_LABEL } from "../lib/format";
 
 // Browse (docs/design/README.md, "Browse"): titles you haven't touched yet, 30 at a time, from the
-// source that covers each medium group. b / s / c add the selected hit; ↩ or double-click opens it.
+// source that covers each medium group. The round + on a cover adds it to the Backlog; ↩ or
+// double-click opens its page, which can add it with any status.
 
 const SORT_LABEL: Record<BrowseSort, string> = { trending: "Trending", popular: "Popular", top_rated: "Top Rated", new: "New" };
 
@@ -25,8 +26,6 @@ const DECADES: { id: string; label: string; from: number | null; to: number | nu
 	{ id: "1990", label: "1990s", from: 1990, to: 1999 },
 	{ id: "old", label: "Before 1990", from: null, to: 1989 },
 ];
-
-const ADD_KEYS: Record<string, Status> = { b: "backlog", s: "in_progress", c: "completed" };
 
 interface Filters {
 	sort: BrowseSort;
@@ -152,24 +151,16 @@ export function BrowsePage() {
 		[navigate, openWork, qc],
 	);
 
-	const add = useCallback(
-		async (hit: CatalogHit, status: Status) => {
+	// The round + on a cover: Backlog, staying on Browse so you can add several.
+	const addToBacklog = useCallback(
+		async (hit: CatalogHit) => {
 			const key = hitKey(hit);
-			if (busy.current.has(key)) return;
+			if (busy.current.has(key) || hit.inLibrary) return;
 			busy.current.add(key);
 			try {
-				const have = hit.inLibrary;
-				let mark: { workId: string; entryId: string };
-				if (have?.entryId) {
-					// Already in the library: move the entry rather than adding it twice.
-					const r = await api.updateEntry({ entryId: have.entryId, patch: { status } });
-					if (!r.ok) return notify(r.error, { tone: "error" });
-					mark = { workId: have.workId, entryId: have.entryId };
-				} else {
-					const r = await api.addFromHit({ source: hit.source, sourceId: hit.sourceId, kind: hit.kind, status });
-					if (!r.ok) return notify(r.error, { tone: "error" });
-					mark = { workId: r.workId, entryId: r.entryId };
-				}
+				const r = await api.addFromHit({ source: hit.source, sourceId: hit.sourceId, kind: hit.kind, status: "backlog" });
+				if (!r.ok) return notify(r.error, { tone: "error" });
+				const mark = { workId: r.workId, entryId: r.entryId };
 				// Show ✓ In Library at once, then let every browse page refetch when next shown.
 				qc.setQueriesData<InfiniteData<Page>>({ queryKey: ["browse"] }, (data) =>
 					data && {
@@ -179,7 +170,7 @@ export function BrowsePage() {
 				);
 				void qc.invalidateQueries({ queryKey: ["browse"], refetchType: "none" });
 				refresh();
-				notify(`${have ? "Moved" : "Added"} ${hit.title} to ${STATUS_LABEL[status]}.`, {
+				notify(`Added ${hit.title} to ${STATUS_LABEL.backlog}.`, {
 					action: { label: "Open", run: () => void openWork(mark.workId) },
 				});
 			} catch (e) {
@@ -190,17 +181,8 @@ export function BrowsePage() {
 		},
 		[notify, openWork, qc, refresh],
 	);
-	const addToBacklog = useCallback((hit: CatalogHit) => void add(hit, "backlog"), [add]);
 
-	const sel = useGridSelection(shown, {
-		onOpen: (item) => void openHit(item.hit),
-		onKey: (e, item) => {
-			const status = ADD_KEYS[e.key];
-			if (!status) return false;
-			void add(item.hit, status);
-			return true;
-		},
-	});
+	const sel = useGridSelection(shown, { onOpen: (item) => void openHit(item.hit) });
 
 	// --- chrome ---
 	const sourceName = opts?.sources.map((s) => s.name).join(", ");

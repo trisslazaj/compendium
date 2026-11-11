@@ -10,16 +10,17 @@ export { layoutRows, neighbour };
 import { reveal, setMorphTarget, viewTransition } from "./motion";
 
 // The selection model for every grid (Photos and Finder style): single click selects, double-click
-// or ↩ opens. Arrows and h j k l move through the grid as it is laid out on screen: rows are read
-// from the cards' positions, so ↑ ↓ keep the column (even across section headings and into shelves
-// of a different length) and ← → walk the reading order. Space opens Quick Look. The mouse moves the
-// same selection: pointing at a card selects it, so keys act on the card under the pointer.
+// or ↩ opens. The arrows move through the grid as it is laid out on screen: rows are read from the
+// cards' positions, so ↑ ↓ keep the column (even across section headings and into shelves of a
+// different length) and ← → walk the reading order. Space opens Quick Look. The mouse moves the
+// same selection: pointing at a card selects it, so + acts on the card under the pointer. No letter
+// keys: with the selection following the mouse, a stray letter would change whatever it rests on.
 
-const DIRS: Record<string, Dir> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down", h: "left", l: "right", k: "up", j: "down" };
+const DIRS: Record<string, Dir> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
 
 export interface GridSelectionOptions<T> {
 	onOpen: (item: T) => void;
-	/** Extra keys on the selected item (= + . b s c …). Return true when handled. */
+	/** Other keys on the selected item (+ on library cards). Return true when handled. */
 	onKey?: (e: KeyboardEvent, item: T) => boolean;
 	/** "list" rows ignore ← →. */
 	layout?: "grid" | "list";

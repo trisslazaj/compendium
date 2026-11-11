@@ -15,8 +15,9 @@ interface Props {
 const fillOf = (rating: number | null, i: number) => Math.max(0, Math.min(2, (rating ?? 0) - i * 2));
 
 /**
- * Five stars; click the left or right half of a star. Keyboard (when focused): ←/→ move half a star,
- * 0 clears, ↩ saves, Esc leaves. The left half of the first star gives ★: there's no half-star rating.
+ * Five stars; click the left or right half of a star. Keyboard, once focused (a click, Tab, or the
+ * page asking after a finish): ←/→ move half a star, 0 clears, ↩ saves, Esc leaves. The left half
+ * of the first star gives ★: there's no half-star rating.
  * When the rating grows, the stars that gained fill pop one after another, 45 ms apart.
  */
 export const RatingPicker = forwardRef<HTMLDivElement, Props>(function RatingPicker({ value, provisional, label, tiers, onChange }, ref) {
@@ -72,7 +73,7 @@ export const RatingPicker = forwardRef<HTMLDivElement, Props>(function RatingPic
 				aria-valuemax={10}
 				aria-valuenow={shown ?? 0}
 				aria-valuetext={shown ? `${shown / 2} stars` : "unrated"}
-				title="r to rate · ← → half-stars · 0 clears"
+				title="Click a star · ← → half-stars · 0 clears"
 				onKeyDown={onKey}
 				onBlur={() => draft !== undefined && commit(draft)}
 				onMouseLeave={() => setHover(null)}

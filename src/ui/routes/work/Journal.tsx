@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type Ref } from "react";
+import { useEffect, useRef, useState } from "react";
 import { formatDate, localDate, parseDateInput } from "../../../shared/dates";
 
 // The journal fields under the entry row ("What did it change?", Notes) and the small date inputs
@@ -7,7 +7,6 @@ import { formatDate, localDate, parseDateInput } from "../../../shared/dates";
 /** Borderless text that saves when you leave it. "What did it change?" sits behind a 2 px accent rule. */
 export function JournalField({
 	id,
-	ref,
 	label,
 	value,
 	placeholder,
@@ -15,7 +14,6 @@ export function JournalField({
 	onSave,
 }: {
 	id: string;
-	ref?: Ref<HTMLTextAreaElement>;
 	label: string;
 	value: string | null;
 	placeholder: string;
@@ -36,7 +34,6 @@ export function JournalField({
 			</label>
 			<textarea
 				id={id}
-				ref={ref}
 				value={draft}
 				placeholder={placeholder}
 				rows={Math.min(14, lines)}

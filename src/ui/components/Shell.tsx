@@ -114,7 +114,7 @@ export function Shell() {
 		};
 		const off = onMenu(handle);
 
-		// In the app, ⌘K, ⌘N, ⌘[ ⌘] and ⌘1–7 come from the menu bar. The browser preview has no menu
+		// In the app, ⌘K, ⌘N, ⌘[ ⌘] and ⌘1–8 come from the menu bar. The browser preview has no menu
 		// bar, so it listens for the same keys directly.
 		if (inApp) return off;
 		const onKey = (e: KeyboardEvent) => {
@@ -256,7 +256,7 @@ function BuildTag() {
 
 // --- popup menus for the scope bar -------------------------------------------------------
 
-export type PopOption<V extends string> = { value: V; label: string; on?: boolean; hint?: string; indent?: boolean } | "-";
+export type PopOption<V extends string> = { value: V; label: string; on?: boolean; indent?: boolean } | "-";
 
 const chevron = (
 	<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
@@ -348,7 +348,6 @@ function PopMenu<V extends string>({ anchor, options, onPick, onClose }: { ancho
 						}}
 					>
 						{o.label}
-						{o.hint && <span>{o.hint}</span>}
 					</button>
 				),
 			)}

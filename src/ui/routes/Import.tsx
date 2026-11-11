@@ -6,7 +6,6 @@ import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../rpc";
 import { HitCover } from "../components/Cover";
-import { useKeys } from "../lib/keys";
 import { kindYear, plural, relDay, STATUS_LABEL, stars } from "../lib/format";
 import { kindLabel } from "../lib/kinds";
 import type { CatalogHit, HitRef, ImportItemView, ImportOrigin, ImportSessionView } from "../../shared/rpc";
@@ -196,8 +195,6 @@ function SessionPanel({ id, onClose }: { id: string; onClose: () => void }) {
 	const ready = [...matched, ...library].filter((i) => !i.committed).length;
 	const choose = (item: ImportItemView, choice: Choice) => resolve.mutate({ itemId: item.id, choice });
 
-	useReviewKeys(review, choose);
-
 	if (q.isLoading) return <p className="mt-8 text-text-3">Loading…</p>;
 	if (!data) {
 		return (
@@ -245,7 +242,7 @@ function SessionPanel({ id, onClose }: { id: string; onClose: () => void }) {
 			{error && <p className="mt-2 text-[12.5px] text-danger">{error}</p>}
 
 			{review.length > 0 && (
-				<Section title="Needs review" count={review.length} hint="1–5 pick · m add by hand · x skip · ↑↓ move">
+				<Section title="Needs review" count={review.length}>
 					{session.committedAt === null && ready === 0 && (
 						<p className="-mt-1 mb-3 text-[12.5px] text-text-2">
 							These also wait on <Link to="/review" className="text-accent">Review</Link>, where a pick goes straight into your library.
@@ -342,39 +339,6 @@ function CommitBar(p: {
 
 // --- review cards ----------------------------------------------------------------------------
 
-/** 1–5 pick a candidate, m adds by hand, x skips, ↑/↓ move: on the focused card, else the first. */
-function useReviewKeys(review: ImportItemView[], choose: (item: ImportItemView, c: Choice) => void) {
-	useKeys((e) => {
-		if (!review.length) return;
-		const cards = Array.from(document.querySelectorAll<HTMLElement>("[data-review-id]"));
-		const current = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("[data-review-id]") ?? null;
-		const i = current ? cards.indexOf(current) : -1;
-		if (e.key === "ArrowDown" || e.key === "j" || e.key === "ArrowUp" || e.key === "k") {
-			const down = e.key === "ArrowDown" || e.key === "j";
-			const next = cards[i < 0 ? 0 : Math.max(0, Math.min(cards.length - 1, i + (down ? 1 : -1)))];
-			next?.focus();
-			next?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-			e.preventDefault();
-			return;
-		}
-		const card = current ?? cards[0];
-		const item = review.find((r) => r.id === card?.dataset.reviewId);
-		if (!card || !item) return;
-		let choice: Choice | null = null;
-		if (/^[1-5]$/.test(e.key)) {
-			const c = item.candidates[Number(e.key) - 1];
-			if (c) choice = { hit: { source: c.source, sourceId: c.sourceId, kind: c.kind } };
-		} else if (e.key === "m") choice = { manual: true };
-		else if (e.key === "x") choice = { skip: true };
-		if (!choice) return;
-		e.preventDefault();
-		// The card leaves this list, so focus moves to the one after it.
-		const after = cards[cards.indexOf(card) + 1] ?? cards[cards.indexOf(card) - 1];
-		after?.focus();
-		choose(item, choice);
-	});
-}
-
 export function ParsedLine({ item }: { item: ImportItemView }) {
 	const bits = [kindLabel(item.kind), STATUS_LABEL[item.status], item.progressLabel, item.rating ? stars(item.rating) : null, item.note ? `“${item.note}”` : null];
 	return (
@@ -398,24 +362,20 @@ export function ParsedLine({ item }: { item: ImportItemView }) {
 
 function ReviewCard({ item, onChoose }: { item: ImportItemView; onChoose: (c: Choice) => void }) {
 	return (
-		<div
-			data-review-id={item.id}
-			tabIndex={0}
-			className={`rounded-lg border border-line px-4 py-3 outline-none transition-colors duration-150 focus:border-accent/60 focus:bg-fill ${rise}`}
-		>
+		<div className={`rounded-lg border border-line px-4 py-3 ${rise}`}>
 			<ParsedLine item={item} />
-			<Candidates item={item} onChoose={onChoose} numbered />
+			<Candidates item={item} onChoose={onChoose} />
 		</div>
 	);
 }
 
 const sameHit = (c: CatalogHit, choice: Choice | null) => Boolean(choice && "hit" in choice && choice.hit.source === c.source && choice.hit.sourceId === c.sourceId);
 
-export function Candidates({ item, onChoose, numbered, extra }: { item: ImportItemView; onChoose: (c: Choice) => void; numbered?: boolean; extra?: ReactNode }) {
+export function Candidates({ item, onChoose, extra }: { item: ImportItemView; onChoose: (c: Choice) => void; extra?: ReactNode }) {
 	return (
 		<div className="mt-3 flex flex-wrap items-end gap-4">
 			{item.candidates.length === 0 && <p className="self-center text-[12.5px] text-text-3">No matches from the sources.</p>}
-			{item.candidates.slice(0, 5).map((c, i) => (
+			{item.candidates.slice(0, 5).map((c) => (
 				<button
 					key={`${c.source}:${c.sourceId}`}
 					type="button"
@@ -424,9 +384,7 @@ export function Candidates({ item, onChoose, numbered, extra }: { item: ImportIt
 					onClick={() => onChoose({ hit: { source: c.source, sourceId: c.sourceId, kind: c.kind } })}
 					title={[c.title, ...c.altTitles.slice(0, 2)].join(" / ")}
 				>
-					<HitCover title={c.title} kind={c.kind} url={c.thumbUrl ?? c.coverUrl} width={84}>
-						{numbered && <span className="pill absolute left-1.5 top-1.5 z-[3]">{i + 1}</span>}
-					</HitCover>
+					<HitCover title={c.title} kind={c.kind} url={c.thumbUrl ?? c.coverUrl} width={84} />
 					<div className="mt-2 line-clamp-2 text-[11.5px] font-medium leading-tight text-text">{c.title}</div>
 					<div className="mt-0.5 truncate text-[11px] text-text-3">{c.subtitle || kindYear(c.kind, c.year)}</div>
 				</button>

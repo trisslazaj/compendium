@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import type { EntryView, Status, Tier, Unit, WorkView } from "../../../shared/rpc";
 import { api } from "../../rpc";
-import { takeWorkFocus, useUiActions } from "../../state";
+import { takeRatingFocus, useUiActions } from "../../state";
 import { ConfirmDialog, Menu, type MenuItem } from "../../components/Dialog";
 import { RatingPicker } from "../../components/RatingPicker";
 import { Stars } from "../../components/Stars";
@@ -17,7 +17,7 @@ import { stepBack } from "./progress";
 import { ProgressStepper } from "./ProgressStepper";
 
 // The entry row (design doc, "Entry row"): status popup, progress stepper, rating and ♥ between two
-// hairlines; dates and tags under it; then the journal fields. Owns the page's single-letter keys.
+// hairlines; dates and tags under it; then the journal fields. Owns the page's + key.
 
 export function EntryPanel({
 	work,
@@ -41,7 +41,6 @@ export function EntryPanel({
 	const refresh = useRefreshLibrary();
 	const { toast } = useUiActions();
 	const rating = useRef<HTMLDivElement>(null);
-	const noteRef = useRef<HTMLTextAreaElement>(null);
 	const heart = useRef<HTMLSpanElement>(null);
 	const plus = useRef<HTMLButtonElement>(null);
 	const [prompt, setPrompt] = useState<"rating" | "end" | null>(null);
@@ -54,16 +53,15 @@ export function EntryPanel({
 	const unit: Unit = entry.progress.unit ?? work.unit;
 	const tracksProgress = unit !== "none" || Boolean(entry.progress.text);
 
-	// Opened with "c" from the palette, or r / e on a card: focus that field once the page has moved in.
+	// Added as Completed, or a notice's Change Rating: focus the stars once the page has moved in.
 	// Kept in a ref so StrictMode's second effect run still knows what was asked for.
-	const wanted = useRef<"rating" | "note" | null | undefined>(undefined);
+	const wanted = useRef<boolean | undefined>(undefined);
 	useEffect(() => {
-		if (wanted.current === undefined) wanted.current = takeWorkFocus();
-		const field = wanted.current;
-		if (!field) return;
+		if (wanted.current === undefined) wanted.current = takeRatingFocus();
+		if (!wanted.current) return;
 		const t = setTimeout(() => {
-			wanted.current = null;
-			(field === "rating" ? rating.current : noteRef.current)?.focus();
+			wanted.current = false;
+			rating.current?.focus();
 		}, 380);
 		return () => clearTimeout(t);
 	}, []);
@@ -72,11 +70,10 @@ export function EntryPanel({
 		pop(heart.current);
 		set({ loved: !entry.loved });
 	};
-	const bump = (d: 1 | 0.5) => {
+	const bump = () => {
 		if (!tracksProgress || entry.progress.text) return toast(entry.progress.text ? "Progress is a note right now. Click it to set a number." : `${kindInfo(work.kind).pluralLabel} don't track progress.`);
-		if (d === 0.5 && unit !== "chapter" && unit !== "volume") return toast("Half steps are for chapters and volumes.");
 		bumpAnim(plus.current);
-		actions.bump(entry.id, d);
+		actions.bump(entry.id);
 	};
 	const back = () => {
 		const patch = stepBack(entry.progress, work.kind === "show", work.seasonEpisodes);
@@ -85,33 +82,18 @@ export function EntryPanel({
 	};
 	const setStatus = (s: Status) => s !== entry.status && set({ status: s });
 
+	// + is the next chapter or episode, as on a cover (= is the same key).
 	useKeys((e) => {
-		const map: Record<string, () => void> = {
-			r: () => rating.current?.focus(),
-			l: toggleLove,
-			p: () => (entry.rating === null ? toast("Rate it first: provisional only applies to a rating.") : set({ provisional: !entry.provisional })),
-			b: () => setStatus("backlog"),
-			s: () => setStatus("in_progress"),
-			c: () => setStatus("completed"),
-			e: () => noteRef.current?.focus(),
-			"=": () => bump(1),
-			"+": () => bump(1),
-			".": () => bump(0.5),
-			"-": back,
-			"−": back,
-		};
-		const fn = map[e.key];
-		if (fn) {
-			e.preventDefault();
-			fn();
-		}
+		if (e.key !== "+" && e.key !== "=") return;
+		e.preventDefault();
+		bump();
 	});
 
 	// Everything you don't need every day lives in the ⋯ menu.
 	const moreItems: MenuItem[] = [
 		...(entry.status === "completed" ? [{ label: `Start ${kindInfo(work.kind).again}`, value: "reread" }] : []),
 		...(!entry.startedOn || !entry.finishedOn ? [{ label: "Set Dates…", value: "dates" }] : []),
-		...(entry.rating !== null ? [{ label: "Rating Might Change", value: "provisional", on: entry.provisional, hint: "p" }] : []),
+		...(entry.rating !== null ? [{ label: "Rating Might Change", value: "provisional", on: entry.provisional }] : []),
 		{ label: "I Own a Copy", value: "owned", on: entry.owned },
 		"-",
 		{ label: inSeries ? "Series…" : "Add to Series…", value: "series" },
@@ -186,12 +168,12 @@ export function EntryPanel({
 					{STATUS_LABEL[entry.status]}
 					<Chevron />
 				</button>
-				{showProgress && <ProgressStepper work={work} entry={entry} plusRef={plus} onBump={() => bump(1)} onBack={back} onSet={(p) => set({ progress: p })} />}
+				{showProgress && <ProgressStepper work={work} entry={entry} plusRef={plus} onBump={bump} onBack={back} onSet={(p) => set({ progress: p })} />}
 				<RatingPicker ref={rating} value={entry.rating} provisional={entry.provisional} label={label} tiers={tiers} onChange={(r) => set({ rating: r })} />
 				<span className="ml-auto flex items-center gap-1">
 					<button
 						type="button"
-						title="Love (l)"
+						title="Love"
 						aria-pressed={entry.loved}
 						onClick={toggleLove}
 						className={`grid h-7 w-8 place-items-center rounded-[7px] bg-fill-2 text-[16px] shadow-[inset_0_0_0_0.5px_var(--color-line)] transition-colors duration-150 ${entry.loved ? "text-accent" : "text-text-2 hover:text-text"}`}
@@ -236,12 +218,12 @@ export function EntryPanel({
 					onSave={(v) => set({ why: v })}
 				/>
 			)}
-			<JournalField id="note" ref={noteRef} label="Notes" value={entry.note} placeholder="Anything you want to remember (e)" onSave={(v) => set({ note: v })} />
+			<JournalField id="note" label="Notes" value={entry.note} placeholder="Anything you want to remember" onSave={(v) => set({ note: v })} />
 
 			{menu?.which === "status" && (
 				<Menu
 					anchor={menu.anchor}
-					items={STATUS_ORDER.map((s) => ({ label: STATUS_LABEL[s], value: s, on: s === entry.status, hint: STATUS_KEY[s] }))}
+					items={STATUS_ORDER.map((s) => ({ label: STATUS_LABEL[s], value: s, on: s === entry.status }))}
 					onPick={(v) => setStatus(v as Status)}
 					onClose={() => setMenu(null)}
 				/>
@@ -277,8 +259,6 @@ export function EntryPanel({
 		</section>
 	);
 }
-
-const STATUS_KEY: Partial<Record<Status, string>> = { backlog: "b", in_progress: "s", completed: "c" };
 
 const popButton =
 	"flex h-6 items-center gap-1.5 rounded-md bg-fill-2 pl-2.5 pr-2 text-[12.5px] shadow-[inset_0_0_0_0.5px_var(--color-line),0_1px_1px_rgba(0,0,0,0.15)] hover:bg-fill";

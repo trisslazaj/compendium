@@ -18,7 +18,7 @@ interface Props {
 	onOpen: () => void;
 	/** +1, as the round + on a card does. */
 	onLog: () => void;
-	/** In Progress → Completed, as the c key does. */
+	/** In Progress → Completed, with the usual rating follow-up. */
 	onFinish: () => void;
 }
 

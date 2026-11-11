@@ -96,10 +96,10 @@ These map one to one onto the `@theme` block in `src/ui/theme.css`. Dark is the 
 - **Command palette (⌘K):** Spotlight-style, near the top of the window.
   - An empty query shows Continue. Typing shows "In Your Library" instantly, then "Add" after 250 ms with "Searching sources…" in the meantime.
   - ✓ marks works already owned. The last row is always "Add manually".
-  - ↓ enters results mode: the selected row turns solid accent and b, s, c and ↩ act on it. Any other key goes back to typing.
-  - Tab cycles the scope; prefixes like `m:` and `mg:` narrow it to one kind. The palette stays open after b or s, so you can add several things in a row.
+  - ↑ ↓ pick a row with the caret still in the field (the mock's results mode and its b, s, c keys aren't in the app: letters always type). ↩ opens the row; ⌘↩ adds a hit to the Backlog and opens it.
+  - Tab cycles the scope; prefixes like `m:` and `mg:` narrow it to one kind. To add several things in a row, use commands (`add blood meridian`): the bar stays open after each.
   - Text that starts with an action word is a command (`read tbate 250`, `finish dune 4.5 2019`, `add blood meridian`; the grammar is in SPEC "Command palette"). What's left to type shows in grey right after the caret and Tab takes it; a quiet line under the field says exactly what ↩ will record, or why it can't; the rows are the titles it could mean, and ↑ ↓ pick one without leaving the field. After ↩ the field clears for the next command and the pill offers Undo (⌘Z too). An empty palette shows one quiet line of example commands above Continue.
-- **Hotkeys overlay (`?`, or Hotkeys in the sidebar):** every shortcut on one frosted sheet, in the palette's material, radius and scale-in, centred and scrolling when the window is short. Short headed groups flow down three columns (two in a narrow window); each row is the palette's key cap on the left and a few plain words on the right, typed commands span the row, and mouse moves are written out. Esc, `?` again or a click outside closes it, and no page key fires behind it. It sits above Quick Look and the notices, level with the palette (opening one closes the other). The list lives in `src/ui/lib/shortcuts.ts`.
+- **Hotkeys overlay (`?`, or Hotkeys in the sidebar):** a small card you glance at, about 380 px wide, centred, in the palette's material, radius and scale-in, with no scrolling at the default window size. The app's keys (ten at most; see SPEC "Keyboard"), each a key cap on the left and a few plain words on the right; then, under a hairline, "In the command bar": the shape `action media quantifier` and six commands to copy, in mono. Esc, `?` again or a click outside closes it, and no page key fires behind it. It sits above Quick Look and the notices, level with the palette (opening one closes the other). The list lives in `src/ui/lib/shortcuts.ts`.
 
 ## Screens
 
@@ -110,7 +110,7 @@ These map one to one onto the `@theme` block in `src/ui/theme.css`. Dark is the 
 | Library | `#/library` | Status tabs with counts. Grid in status sections, or list view. Sort and media popups |
 | Work | `#/work/:id` | Big cover on the left (sticky) and the work's colour tinting the top of the page. Right side: title, creator, alt title, genres, synopsis, source link, entry row, journal fields, then the series strip, "More from", adaptations and history. In the app, also: tags as one quiet line under the genres, "Prequels & Sequels", the source's suggestions (26 px rows with Dismiss and Confirm, a few then "Show More"), and an "Add to Series…" dialog from the ⋯ menu. *Those additions are built, not in the mock; not yet reviewed in a real window.* |
 | Catalogue work | `#/c/:slug` | Same page for a Browse or palette hit, with Add to Backlog / Start Now / Mark Completed in place of the entry row |
-| Tiers | `#/tiers` | One section per tier, headed "★★★★★ *changed something in me*", one row per medium group, a "♥ Only" toggle, and Unrated at the end. In the app, covers can be dragged within their row (or moved with ⌥← →) |
+| Tiers | `#/tiers` | One section per tier, headed "★★★★★ *changed something in me*", one row per medium group, a "♥ Only" toggle, and Unrated at the end. In the app, covers can be dragged within their row |
 | Browse | `#/browse` | Medium group tabs, Sort / Genre / Year popups, 30 results, then "Show 30 More" |
 | Stats | `#/stats` | Year tabs and a big serif year, a written lede ("You finished 5 things in 2026: 3 books and 2 games…"), then covers finished each month, newest first, with a one-line all-time summary. In the app, a "Sometime in <year>" row after the months, an undated line linking to Roughly when?, and short notes |
 | Diary | `#/diary` (app only) | The whole diary as rows (day, tiny cover, title, what happened), newest day first, whole days per page with "Show Earlier", and an All Media popup. *Built, not in the mock; not yet reviewed in a real window.* |
@@ -131,6 +131,8 @@ All page changes go through same-document View Transitions (`document.startViewT
 ## Keys implemented in the mock
 
 ⌘1–⌘7 for the sidebar views · ⌘K palette · `/` filter · ⌘[ ⌘] back and forward · Esc (leave a field, then close an overlay, then go back) · arrows or h j k l to move · ↩ open (double-click too; single click selects) · Space Quick Look · = or + progress +1 · `.` +0.5 · − progress −1 · Shift+L ♥ in grids, `l` in the detail page · `p` provisional · b / s / c set status, or add from Browse and the palette · `r` rate (← → half-stars, 0 clears) · `e` note · ⌘⇧L toggle appearance (mock only).
+
+The app doesn't port the letter keys, h j k l, `.`, − or `/` above: it has ten keys at most (SPEC "Keyboard"), and the ⌘K command bar does what the letters did. Status, rating and ♥ are commands or clicks on the work page; provisional and the note are clicks there.
 
 ## Changes the mock proposes to the spec
 

@@ -76,7 +76,7 @@ export function RoughlyWhenPage() {
 	const [dated, setDated] = useState<ReadonlyMap<string, string | null>>(new Map());
 	const [activeId, setActiveId] = useState<string | null>(null);
 	const [last, setLast] = useState<string | null>(null);
-	// The active row's field, so a key pressed outside it can put the cursor back there.
+	// The active row's field, so ↩ pressed outside it can put the cursor back there.
 	const field = useRef<HTMLInputElement>(null);
 
 	const items = useMemo(() => sorted(rows ?? [], sort), [rows, sort]);
@@ -109,20 +109,15 @@ export function RoughlyWhenPage() {
 		}
 	};
 
-	// With the cursor outside the field (after Esc or a click elsewhere): ↑ ↓ still move, ↩ goes back
-	// to the field, and a digit goes back to it and starts a year. Focus moves while the key is still
-	// down, so the digit lands in the field.
+	// With the cursor outside the field (after Esc or a click elsewhere): ↑ ↓ still move, and ↩ goes
+	// back to the field.
 	useKeys((e) => {
 		if (!items.length) return;
-		if (e.key === "ArrowDown" || e.key === "j") goTo(index < 0 ? items.length - 1 : index + 1);
-		else if (e.key === "ArrowUp" || e.key === "k") goTo(index < 0 ? items.length - 1 : index - 1);
+		if (e.key === "ArrowDown") goTo(index < 0 ? items.length - 1 : index + 1);
+		else if (e.key === "ArrowUp") goTo(index < 0 ? items.length - 1 : index - 1);
 		else if (e.key === "Enter" && field.current) {
 			field.current.focus();
 			field.current.select();
-		} else if (/^\d$/.test(e.key) && field.current) {
-			field.current.focus();
-			field.current.select();
-			return; // the digit itself goes into the field
 		} else return;
 		e.preventDefault();
 	});

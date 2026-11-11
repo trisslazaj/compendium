@@ -53,7 +53,7 @@ export const HitCard = memo(function HitCard({ hit, width = 150, enterDelay = nu
 				{!inLibrary && onAdd && (
 					<button
 						type="button"
-						title="Add to Backlog (b)"
+						title="Add to Backlog"
 						aria-label={`Add ${hit.title} to Backlog`}
 						onClick={(e) => {
 							e.stopPropagation();

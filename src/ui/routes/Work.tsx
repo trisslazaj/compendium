@@ -10,7 +10,7 @@ import { useKeys } from "../lib/keys";
 import { useRefreshLibrary } from "../lib/mutations";
 import { STATUS_LABEL } from "../lib/format";
 import { kindInfo, kindLabel } from "../lib/kinds";
-import { ADD_KEYS, AddRow } from "./work/AddRow";
+import { AddRow } from "./work/AddRow";
 import { EntryPanel } from "./work/EntryRow";
 import { Hero } from "./work/Hero";
 import { HistoryDiary } from "./work/History";
@@ -54,16 +54,9 @@ export function WorkPage() {
 	};
 
 	useKeys((e) => {
-		if (e.key === "Escape") {
-			e.preventDefault();
-			return goBack();
-		}
-		// With an entry, the entry row owns the single-letter keys.
-		const status = ADD_KEYS[e.key];
-		if (status && data.data && !data.data.entry) {
-			e.preventDefault();
-			void add(status);
-		}
+		if (e.key !== "Escape") return;
+		e.preventDefault();
+		goBack();
 	});
 
 	if (data.isLoading) return <p className="px-7 py-6 text-text-3">Loading…</p>;

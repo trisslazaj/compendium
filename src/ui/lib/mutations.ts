@@ -19,7 +19,7 @@ export interface EntryCallbacks {
 	onReachedEnd?: (entry: EntryView) => void;
 }
 
-/** Update, +1/+0.5 and reread, with errors shown as toasts and every view refreshed afterwards. */
+/** Update, +1 and reread, with errors shown as toasts and every view refreshed afterwards. */
 export function useEntryActions(cb: EntryCallbacks = {}) {
 	const refresh = useRefreshLibrary();
 	const { toast } = useUiActions();
@@ -35,7 +35,7 @@ export function useEntryActions(cb: EntryCallbacks = {}) {
 	});
 
 	const bump = useMutation({
-		mutationFn: (v: { entryId: string; delta: 1 | 0.5 }) => api.bumpProgress(v),
+		mutationFn: (entryId: string) => api.bumpProgress({ entryId, delta: 1 }),
 		onSuccess: (r) => {
 			if (!r.ok) return toast(r.error, "error");
 			if (r.reachedEnd) cb.onReachedEnd?.(r.entry);
@@ -56,7 +56,7 @@ export function useEntryActions(cb: EntryCallbacks = {}) {
 
 	return {
 		update: (entryId: string, patch: EntryPatch) => update.mutate({ entryId, patch }),
-		bump: (entryId: string, delta: 1 | 0.5) => bump.mutate({ entryId, delta }),
+		bump: (entryId: string) => bump.mutate(entryId),
 		reread: (entryId: string) => reread.mutate(entryId),
 		pending: update.isPending || bump.isPending || reread.isPending,
 	};

@@ -7,7 +7,6 @@ import { useUiActions } from "../state";
 import { CoverCard } from "../components/CoverCard";
 import { PageChrome, PopButton, type PopOption } from "../components/Shell";
 import { useEntryKeys } from "../lib/cardKeys";
-import { dialogOpen, isTyping } from "../lib/keys";
 import { contentEl, EASE, reducedMotion, useReflow } from "../lib/motion";
 import { useGridSelection, useOpenWork, type GridSelection } from "../lib/selection";
 import { Stars } from "../components/Stars";
@@ -36,7 +35,7 @@ export function TiersPage() {
 	const openWork = useOpenWork();
 	const entryKeys = useEntryKeys();
 	const qc = useQueryClient();
-	const { toast, notify } = useUiActions();
+	const { toast } = useUiActions();
 	const [lovedOnly, setLovedOnly] = useState(remembered.lovedOnly);
 	const [group, setGroup] = useState(remembered.group);
 	useEffect(() => {
@@ -75,15 +74,12 @@ export function TiersPage() {
 	const sel = useGridSelection(shown, { onOpen: (c) => void openWork(c.workId), onKey: entryKeys.onKey });
 	const rated = sections.filter((s) => s.rating !== null).reduce((n, s) => n + s.count, 0);
 
+	// A drop: rendered right now, so the drag code can tidy up in the same frame.
 	const move = useCallback(
-		(m: Move, dropped = false) => {
-			const add = () => setMoves((ms) => [...ms, m]);
-			if (dropped) {
-				// Rendered right now, so the drag code can tidy up in the same frame.
-				dropping.current = true;
-				flushSync(add);
-				dropping.current = false;
-			} else add();
+		(m: Move) => {
+			dropping.current = true;
+			flushSync(() => setMoves((ms) => [...ms, m]));
+			dropping.current = false;
 			saving.current++;
 			void api
 				.moveInTier(m)
@@ -101,30 +97,6 @@ export function TiersPage() {
 		},
 		[qc, toast],
 	);
-
-	// ⌥← and ⌥→ move the selected cover one place within its row. They read the latest order (with
-	// moves still sliding into place), so quick repeats each move one more place.
-	const live = useRef({ sections, selectedKey: sel.selectedKey });
-	live.current = { sections, selectedKey: sel.selectedKey };
-	useEffect(() => {
-		const onKey = (e: KeyboardEvent) => {
-			if (!e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
-			if (e.defaultPrevented || isTyping(e.target) || dialogOpen()) return;
-			const { sections, selectedKey } = live.current;
-			const section = sections.find((s) => s.groups.some((g) => g.cards.some((c) => c.key === selectedKey)));
-			const row = section?.groups.find((g) => g.cards.some((c) => c.key === selectedKey));
-			if (!section || !row) return;
-			e.preventDefault();
-			if (section.rating === null) return notify("Unrated covers stay in title order. Rate one to place it.");
-			const i = row.cards.findIndex((c) => c.key === selectedKey);
-			const left = e.key === "ArrowLeft";
-			if (left ? i === 0 : i === row.cards.length - 1) return;
-			// Left: just before its left neighbour. Right: just before the cover after its right neighbour.
-			move({ entryId: row.cards[i]!.entryId, beforeId: left ? row.cards[i - 1]!.entryId : (row.cards[i + 2]?.entryId ?? null) });
-		};
-		window.addEventListener("keydown", onKey);
-		return () => window.removeEventListener("keydown", onKey);
-	}, [move, notify]);
 
 	const groups = meta.data?.groups ?? [];
 	const mediaOptions: PopOption<string>[] = [
@@ -177,7 +149,7 @@ export function TiersPage() {
 									bind={sel.bind}
 									onPick={sel.select}
 									// The rating decides the tier, so only rated rows can be reordered, and only within themselves.
-									onMove={s.rating !== null && g.cards.length > 1 ? (card, beforeId) => move({ entryId: card.entryId, beforeId }, true) : undefined}
+									onMove={s.rating !== null && g.cards.length > 1 ? (card, beforeId) => move({ entryId: card.entryId, beforeId }) : undefined}
 								/>
 							</div>
 						))}

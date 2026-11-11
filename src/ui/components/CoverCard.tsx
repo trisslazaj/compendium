@@ -84,7 +84,7 @@ export const CoverCard = memo(function CoverCard({ card, width = 150, bind, vari
 						<button
 							type="button"
 							className="plus"
-							title="+1 (=)"
+							title="+1 (+)"
 							onClick={(e) => {
 								e.stopPropagation();
 								bumpAnim(e.currentTarget);

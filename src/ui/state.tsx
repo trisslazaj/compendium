@@ -102,14 +102,15 @@ export function useUiValues(): UiValues {
 /** Short confirmations: notify("Moved to Backlog"), or with a follow-up button. */
 export const useNotify = () => useUiActions().notify;
 
-// The work page reads this once when it opens, to focus the rating or the note (keys r and e on a card).
-let pendingFocus: "rating" | "note" | null = null;
-export const requestWorkFocus = (field: "rating" | "note" | null) => {
-	pendingFocus = field;
+// The work page reads this once when it opens, to focus the rating: after adding something as
+// Completed, or a notice's Change Rating.
+let ratingWanted = false;
+export const requestRatingFocus = () => {
+	ratingWanted = true;
 };
-/** Returns and clears the field a card asked the work page to focus. */
-export const takeWorkFocus = (): "rating" | "note" | null => {
-	const f = pendingFocus;
-	pendingFocus = null;
-	return f;
+/** Returns and clears whether the next work page should focus its rating. */
+export const takeRatingFocus = (): boolean => {
+	const wanted = ratingWanted;
+	ratingWanted = false;
+	return wanted;
 };

@@ -101,16 +101,16 @@ The only traffic that leaves your Mac is source lookups over HTTP, each through 
 
 This section is for anyone proposing UI or visual design. Everything outside it is behaviour, and the design must support that behaviour. How it looks is set by the reference in [docs/design/README.md](design/README.md), which also lists the changes the mock proposes to this spec (a Home view, Quick Look, Stats as a year in covers, and a few smaller ones). They are not adopted until this spec says so. Revision 7 adopts the Home view and Stats as a year in covers, because both are built; see [Home](#home) and [Stats](#stats).
 
-**Character.** A personal library that reads as a wall of covers. It is keyboard-first: every action has a key, and the mouse is optional. It's for one person, so there is no onboarding funnel, no social chrome and no engagement patterns. Browse is a search tool, not a feed: it has no infinite scroll.
+**Character.** A personal library that reads as a wall of covers. It is quick from the keyboard without a key for every action: the ⌘K command bar records anything in one line ("read tbate 250"), a handful of keys move around (at most ten; see [Keyboard](#keyboard)), and everything else is a click away. It's for one person, so there is no onboarding funnel, no social chrome and no engagement patterns. Browse is a search tool, not a feed: it has no infinite scroll.
 
 **Screens.**
 
-- **Shell:** a left sidebar with eight views (Home, Library, Tiers, Browse, Stats, Review, Import, Settings). Between Import and Settings, a Hotkeys item (or `?`) opens a sheet of every shortcut over the current view; it isn't a view. The Cmd+K palette and a quiet status line for rate limiting and offline state work from every view.
+- **Shell:** a left sidebar with eight views (Home, Library, Tiers, Browse, Stats, Review, Import, Settings). Between Import and Settings, a Hotkeys item (or `?`) opens a small card over the current view with the app's keys and a command bar cheat sheet; it isn't a view. The Cmd+K palette and a quiet status line for rate limiting and offline state work from every view.
 - **Home:** a banner for what you're into right now, the Continue shelf, the Lately diary with a link to the full Diary, and the Up Next shelf. An empty library gets a welcome instead (see [Home](#home)).
 - **Library:** status tabs with counts, medium chips, and a kind dropdown. The grid has 150 px cards at 2:3 (albums 1:1, and any custom kind with a square cover), and there is a list/table toggle.
 - **Tiers:** one section per half-star tier with its label. Inside each, one row per medium group, in your own order (drag to rank). A final Unrated section.
 - **Diary and Roughly when?:** two pages with no sidebar item. The Diary is the whole history, day by day. Roughly when? gives undated finished entries a year or a month.
-- **Cmd+K palette:** two result groups, "In your library" and "Add". It shows the current scope, has a results mode for single-letter actions, and always ends with an "Add manually" row.
+- **Cmd+K palette:** two result groups, "In your library" and "Add". It shows the current scope and always ends with an "Add manually" row.
 - **Work detail:** a large cover and metadata. The entry panel holds status, progress stepper, rating with label, ♥, provisional, the "why" field, note, owned and dates. A "Start reread" action for completed entries. Below come the related strip and a history timeline. The page exists both for works in your library and for search hits that aren't.
 - **Browse:** medium group, sort, filters, 30 results, and a "More" button.
 - **Stats:** one scrolling page of eight panels.
@@ -133,7 +133,7 @@ This section is for anyone proposing UI or visual design. Everything outside it 
   - a reread badge while rereading, and "×2" for things completed more than once
   - an in-library tick on search hits
   - a progress chip ("Ch. 249", "S4 E1", "Vol. 8.5")
-- Focus: a visible focus ring on cards and fields, and a visibly different results mode in the palette. On cards the ring is the selection, and the arrow keys and the mouse move it together: pointing at a card selects it.
+- Focus: a visible focus ring on cards and fields, and a visibly picked row in the palette. On cards the ring is the selection, and the arrow keys and the mouse move it together: pointing at a card selects it.
 
 **Fixed constraints.**
 
@@ -521,15 +521,14 @@ A preset is a named starting point for three settings: tier labels, medium group
 **Input.**
 
 - **Mouse:** click the left or right half of a star. The left half of the first star gives ★ (2), because there is no half-star rating.
-- **Keyboard:**
-  - `r` focuses the rating.
+- **Keyboard,** once the stars have focus (a click, Tab, or the work page after a finish):
   - Right/left arrows move half a star. Right from unrated gives ★; left from ★ clears the rating.
   - `0` clears the rating, and Enter saves.
-  - `l` toggles ♥ in the detail view (Shift+L in the grid), and `p` toggles provisional.
+- **Elsewhere:** the ♥ button and the ⋯ menu's Rating Might Change (provisional) on the work page, or the command bar (`rate dune 4`, `love dune`). There are no letter keys for these.
 
 **Order inside a tier.** Each tier row (one rating, one medium group) is in your own order. `entries.tier_rank` (migration 005) holds it: ranked entries come first, lowest rank first, then unranked ones alphabetically.
 
-- **Moving:** drag a cover within its row, or select it and press ⌥← or ⌥→ to move it one place. A cover can't leave its row, and Unrated stays in title order.
+- **Moving:** drag a cover within its row. A cover can't leave its row, and Unrated stays in title order.
 - **One write per move, usually.** Ranks are REAL, so a move writes the midpoint between the new neighbours. Moving into the unranked tail first ranks the unranked covers in front of the new spot, in the order they're shown. When neighbours are too close to split, the ranked part of the row is renumbered 1, 2, 3….
 - **Not history.** A move writes no event and leaves `updated_at` alone, so it doesn't jump to the top of "Recently updated".
 - **Changing the rating clears the rank**, so the entry joins its new tier unranked.
@@ -843,7 +842,7 @@ Anything in your library is stored on disk and works offline. Only search and br
 
 ## Screens and interactions
 
-The app has eight views in a left sidebar (Home, Library, Tiers, Browse, Stats, Review, Import, Settings, on ⌘1 to ⌘8), two pages without a sidebar item (Diary, reached from Home, and Roughly when?, reached from Stats and Import), a work detail page, a catalogue page for search and browse hits, and a Cmd+K palette that works from anywhere. The sidebar's Hotkeys item, between Import and Settings, opens the Hotkeys overlay (see [Keyboard](#keyboard)) instead of a view. Everything is keyboard-first; the mouse is optional.
+The app has eight views in a left sidebar (Home, Library, Tiers, Browse, Stats, Review, Import, Settings, on ⌘1 to ⌘8), two pages without a sidebar item (Diary, reached from Home, and Roughly when?, reached from Stats and Import), a work detail page, a catalogue page for search and browse hits, and a Cmd+K palette that works from anywhere. The sidebar's Hotkeys item, between Import and Settings, opens the Hotkeys overlay (see [Keyboard](#keyboard)) instead of a view. The command bar records anything from the keyboard; a few keys move around; everything else is a click.
 
 ### Home
 
@@ -881,20 +880,20 @@ Home is now the first view (see [Home](#home)); the heading keeps its old name s
 - **"All" tab** is grouped into status sections in COMPENDIUM order, each with its count. Other tabs are a single grid.
 - **Clicking or Enter** opens the full detail page.
 - **Progress:**
-  - +1 progress on hover for In progress and Caught up cards, or `=`/`+` on a focused card.
-  - `.` adds 0.5, for chapter and volume units only (Vol. 8.5).
+  - +1 progress on hover for In progress and Caught up cards, or `+` on the selected card.
+  - Half steps, for chapter and volume units only (Vol. 8.5): set them on the work page's progress, or with a command (`read berserk 300.5`).
   - +1 from no progress sets 1 and clears `progress_text`.
   - Shows roll over seasons using `season_episodes`. Past the last known season, the season increments and the episode resets to 1.
   - When progress reaches `total_units`, the card offers "Mark completed?".
 - **Sort:** recently updated (default), title, rating, year, date added.
 - **List view toggle:** a table with thumbnail, title, kind, status, progress, rating, ♥ and last updated.
-- **`/` filter:** filters the current view through `works_fts`.
+- **Filter field** in the toolbar: filters the current view through `works_fts`.
 
 ### Tiers
 
 - One section per tier from ★★★★★ down, headed by its label: "★★★★★: changed something in me".
 - Inside each tier, one wrapped row of covers per medium group, in your own order. Empty groups are hidden.
-- **Ranking:** drag a cover within its row, or ⌥← / ⌥→ on the selected cover (see "Order inside a tier" under [Rating system](#rating-system)).
+- **Ranking:** drag a cover within its row (see "Order inside a tier" under [Rating system](#rating-system)).
 - One card per rated work, at any status.
 - A "♥ only" toggle and an All Media popup. Provisional ratings are drawn with dashed borders.
 - A final "Unrated" section collects completed entries with no rating, so nothing silently falls off.
@@ -909,15 +908,10 @@ Home is now the first view (see [Home](#home)); the heading keeps its old name s
   - The longest matching prefix wins.
 - **No scope:** the query fans out to every enabled primary source in parallel, 4 results per source, each through its limiter.
 - **Rows:** thumbnail, title, year, kind badge (marked when guessed), main creator, and a tick if it's already in your library.
-- **Results mode:**
-  - Typing goes to the input. ↓ moves the focus into the results, where single-letter keys act.
-  - Any other printable key sends focus back to the input and types.
-- **Keys on a result:**
-  - Enter opens the detail page.
-  - `b` adds to backlog, `s` adds as in progress.
-  - `c` adds as completed, then opens the detail page with the rating focused.
-  - Cmd+Enter adds to backlog and opens.
-  - On a ticked result, these keys change the existing entry's status instead of adding a duplicate.
+- **Keys:** letters always type. ↑ ↓ pick a row with the caret still in the field.
+  - Enter opens the row: your work, or a hit's catalogue page, whose Add to Backlog / Start Now / Mark Completed buttons add it.
+  - Cmd+Enter on a hit you don't have adds it to the backlog and opens it; on a ticked result it just opens yours.
+  - To add with another status without leaving the bar, type a command (`start …`, `finish …`).
 - **Adding:** fetches details first (cached 30 days). If details can't be fetched, the work is added from the search hit's fields and refreshed later.
 - **Last row:** always "Add manually", prefilled with your query.
 
@@ -941,7 +935,7 @@ Home is now the first view (see [Home](#home)); the heading keeps its old name s
 ### Work detail
 
 - **Layout:** large cover on the left, tinted by its `cover_color`. On the right: title, alt titles, kind (editable), full release date and release status, then "who made it" (creators grouped by role: author, artist, director, studio, developer, publisher, musician). Then media-specific sections, each shown only when there's data: cast (movies, shows, anime), seasons and episode counts (shows), episodes (anime), chapters and volumes (manga, novels), runtime (movies), network (shows), platforms (games), pages (books), tracklist (albums). Then genre chips with the tags as one quiet line under them (a dozen, then "+N more"), a synopsis collapsed to 4 lines, and a credit and link to the source page. The page's parts live in `src/ui/routes/work/`.
-- **Routes:** stored works use `/work/:workId`. Search and browse hits use the catalogue page, `/c/:source/:kind/:sourceId`, which previews the hit without storing it; adding it stores it. A stored work that isn't in your library (a linked work you opened) shows Add to Backlog / Start Now / Mark Completed (b s c) in place of the entry panel.
+- **Routes:** stored works use `/work/:workId`. Search and browse hits use the catalogue page, `/c/:source/:kind/:sourceId`, which previews the hit without storing it; adding it stores it. A stored work that isn't in your library (a linked work you opened) shows Add to Backlog / Start Now / Mark Completed in place of the entry panel.
 - **Entry panel:**
   - status
   - progress stepper (season + value + unit, or free text)
@@ -968,7 +962,7 @@ Home is now the first view (see [Home](#home)); the heading keeps its old name s
 
 - **Controls:** a medium group, a sort (Trending, Popular, Top rated, New) and filters: genres or tags, year range, format. Sorts the source can't do are disabled.
 - **Paging:** 30 results per page, assembled across source pages, with a "More" button. No infinite scroll.
-- **Cards:** an "in library" badge (matched through `work_ids`, falling back to normalised title + year + kind), and the same b / s / c keys as the palette.
+- **Cards:** an "in library" badge (matched through `work_ids`, falling back to normalised title + year + kind), and a round + that adds to the backlog. Opening a card (its catalogue page) offers the other statuses.
 - **Music:** a tag field with suggestions (hip-hop, k-pop, jazz, and so on), backed by Last.fm.
 - **Light & Web Novels:** light novels browse through the anime/manga source (decision 2); web novels have no browse source.
 - **Memory:** the last filters used are remembered per medium group.
@@ -998,33 +992,25 @@ Laid out like macOS System Settings: headed groups of rows, edited in place, eac
 
 ### Keyboard
 
-**Global rules:**
-
-- Single-letter shortcuts never fire while a text field has focus.
-- Esc first leaves a focused field, then closes an overlay, then goes back.
+**At most ten.** The app has ten keys at most, and that's the cap. It used to give every action its own letter (about seventy keys); the ⌘K command bar now records all of that in a line (`read tbate 250`, `rate dune 4`, `add blood meridian`), and since pointing at a cover selects it, a stray letter would have changed whatever the mouse rested on. A new action gets a command word, not a key.
 
 | Key | Action |
 |---|---|
-| Cmd+K | Command palette |
+| Cmd+K | Command bar |
+| The system-wide shortcut (⌃⌥K by default) | Command bar from any app; listed only while it's switched on |
+| Arrows, Enter | Move and open: cards, shelves, list rows, Quick Look, Roughly when?'s rows |
+| Space | Quick Look |
+| + | Next chapter or episode, on the selected card or the work page (`=` is the same key and works too) |
+| Esc | Back, or close what's open (a focused field first, then an overlay, then back) |
+| ? | Hotkeys |
+| Cmd+Z | Undo the last command, in the command bar while its confirmation is up |
 | Cmd+1 to Cmd+8 | Home, Library, Tiers, Browse, Stats, Review, Import, Settings |
 | Cmd+[ / Cmd+] | Back / forward |
-| Cmd+N | Add manually |
-| / | Filter the current view |
-| Arrows or h j k l | Move between cards |
-| Enter | Open detail |
-| = or + / . | Progress +1 / +0.5 |
-| r | Focus rating |
-| l (in detail) / Shift+L (in grid) | Toggle ♥ |
-| p | Toggle provisional |
-| b / s / c | Set status: backlog / in progress / completed |
-| e | Edit note |
-| ⌥← / ⌥→ (in Tiers) | Move the selected cover one place within its row |
-| Esc | Back |
-| ? | Hotkeys: every shortcut on one sheet |
 
-`+` and Shift+`=` are the same key on a Mac keyboard, so +0.5 can't be Shift++; it's `.` instead.
+- Keys that are simply how a focused control works aren't counted: typing, Tab completion and ↑ ↓ ↩ in the command bar (and Tab's scope), ← → `0` ↩ Esc on focused stars, Cmd+Enter to leave a note, arrows in menus, Enter in fields and dialogs, the year field on Roughly when?. Cmd+N (File → Add Manually…) stays in the menu bar, unlisted.
+- Page keys never fire while a text field has focus, or while a menu, dialog or the palette is open.
 
-**Hotkeys overlay.** `?` (anywhere but a text field) or the sidebar's Hotkeys item opens a frosted sheet listing every shortcut the app handles, grouped (Everywhere, Covers and grids, Quick Look, Tiers, Work page, Rating, Command bar, Search and add, your kind prefixes, Roughly When?, Import and Review, Mouse). Esc, `?` again or a click outside closes it; while it's open no page shortcut fires behind it, and any menu command closes it. Its list is `src/ui/lib/shortcuts.ts`, which is updated with every key added or changed.
+**Hotkeys overlay.** `?` (anywhere but a text field) or the sidebar's Hotkeys item opens a small frosted card: the keys above, then "In the command bar": the shape `action media quantifier` and six commands to copy. Esc, `?` again or a click outside closes it; while it's open no page key fires behind it, and any menu command closes it. Its list is `src/ui/lib/shortcuts.ts`; a test fails if it grows past ten rows.
 
 **Where shortcuts live.**
 
@@ -1035,7 +1021,7 @@ Laid out like macOS System Settings: headed groups of rows, edited in place, eac
   - File → Add Manually… ⌘N
 - Electrobun forwards menu clicks to the UI. In the spike, Cmd+1 didn't reach the page without a menu item.
 - The menu also carries Quit and the standard Edit items (undo, cut, copy, paste, select all), which text fields need.
-- Single-letter keys are handled in the page.
+- The arrows, Enter, Space, `+`, Esc and `?` are handled in the page.
 
 ## Import
 
@@ -1180,8 +1166,7 @@ In the current note (captured 2026-11-06 in `fixtures/private/`), ♥ appears on
   - its year is within 1 of the line's year, when the line has one
 - **Fetching:** all details are fetched before commit, so the commit itself is DB-only.
 - **Review screen:** one item at a time. The raw line sits on top with its parsed fields below, then 5 candidate cards, and a progress bar shows "34 of 112".
-  - `1` to `5` pick a candidate, `m` goes to manual, `x` skips, ← goes back.
-  - Fields are read-only until you press Enter or `e` on one, so these keys work.
+  - A candidate cover, Add by Hand and Skip are buttons; there are no letter keys.
 - **Commit:**
   - Writes every auto-matched and resolved item as works + entries in one transaction.
   - Items still in `needs_review` stay in the session ("12 still need review") and can be committed later.

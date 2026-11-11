@@ -114,7 +114,7 @@ export function ConfirmDialog({
 
 // --- popup menu ------------------------------------------------------------------------
 
-export type MenuItem = { label: string; value: string; on?: boolean; hint?: string; danger?: boolean } | "-";
+export type MenuItem = { label: string; value: string; on?: boolean; danger?: boolean } | "-";
 
 /**
  * A native-style popup menu under `anchor`: a check on the current item, accent highlight,
@@ -202,7 +202,6 @@ export function Menu({
 						className={[it.on && "on", hot === i && "hot", it.danger && (hot === i ? "!bg-[#d9433a]" : "text-danger")].filter(Boolean).join(" ")}
 					>
 						{it.label}
-						{it.hint && <span>{it.hint}</span>}
 					</button>
 				),
 			)}

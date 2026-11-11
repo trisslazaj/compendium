@@ -1,80 +1,61 @@
 import { describe, expect, test } from "bun:test";
 import { NAV } from "../src/ui/nav";
-import { keyAlternatives, shortcutGroups, type ShortcutGroup } from "../src/ui/lib/shortcuts";
+import { COMMAND_EXAMPLES, hotkeyRows, keyCaps, MAX_KEYS } from "../src/ui/lib/shortcuts";
+import { readCommand } from "../src/shared/command";
 
 // The Hotkeys sheet's list (src/ui/lib/shortcuts.ts): its shape, not the handlers behind it.
 
-const PREFIXES = [
-	{ prefix: "m", label: "Movie" },
-	{ prefix: "mg", label: "Manga" },
-	{ prefix: "b", label: "Book" },
-];
-const caps = (keys: string) => keyAlternatives(keys).flat();
-
-function everyGroup(): ShortcutGroup[] {
-	return shortcutGroups({ prefixes: PREFIXES, globalShortcut: "⌥Space" });
-}
-
 describe("shortcut registry", () => {
-	test("every group has a unique title and rows, and every row a label", () => {
-		const groups = everyGroup();
-		expect(new Set(groups.map((g) => g.title)).size).toBe(groups.length);
-		for (const g of groups) {
-			expect(g.title.trim()).not.toBe("");
-			expect(g.rows.length).toBeGreaterThan(0);
-			for (const row of g.rows) {
-				expect(row.label.trim()).not.toBe("");
-				const what = "keys" in row ? row.keys : "example" in row ? row.example : row.mouse;
-				expect(what.trim()).not.toBe("");
-			}
-		}
+	test("never more than ten keys, with the system-wide shortcut listed", () => {
+		expect(MAX_KEYS).toBe(10);
+		expect(hotkeyRows({ globalShortcut: "⌃⌥K" }).length).toBeLessThanOrEqual(MAX_KEYS);
+		expect(hotkeyRows().length).toBeLessThanOrEqual(MAX_KEYS);
 	});
 
-	test("no key appears twice in a group", () => {
+	test("every row has keys and a label, and no key is listed twice", () => {
+		const seen = new Map<string, string>();
 		const clashes: string[] = [];
-		for (const g of everyGroup()) {
-			const seen = new Map<string, string>();
-			for (const row of g.rows) {
-				if (!("keys" in row)) continue;
-				for (const cap of caps(row.keys)) {
-					const before = seen.get(cap);
-					if (before) clashes.push(`${g.title}: ${cap} is both "${before}" and "${row.label}"`);
-					seen.set(cap, row.label);
-				}
+		for (const row of hotkeyRows({ globalShortcut: "⌃⌥K" })) {
+			expect(row.label.trim()).not.toBe("");
+			expect(keyCaps(row.keys).length).toBeGreaterThan(0);
+			for (const cap of keyCaps(row.keys)) {
+				const before = seen.get(cap);
+				if (before) clashes.push(`${cap} is both "${before}" and "${row.label}"`);
+				seen.set(cap, row.label);
 			}
 		}
 		expect(clashes).toEqual([]);
 	});
 
-	test("the view shortcuts follow the sidebar, ⌘1 to ⌘8", () => {
-		const everywhere = everyGroup().find((g) => g.title === "Everywhere")!;
-		for (const n of NAV) expect(everywhere.rows).toContainEqual({ keys: `⌘${n.key}`, label: n.label });
+	test("no single letter is a shortcut: the command bar does what they did", () => {
+		const caps = hotkeyRows({ globalShortcut: "⌃⌥K" }).flatMap((r) => keyCaps(r.keys));
+		expect(caps.filter((cap) => /^[a-z]$/i.test(cap))).toEqual([]);
 	});
 
-	test("the system-wide shortcut and the prefixes show only when there are some", () => {
-		const bare = shortcutGroups();
-		expect(bare.find((g) => g.title === "Kind prefixes")).toBeUndefined();
-		expect(bare.flatMap((g) => g.rows).some((r) => r.label.includes("any app"))).toBe(false);
+	test("the system-wide shortcut shows only while it's switched on", () => {
+		const anyApp = (rows: ReturnType<typeof hotkeyRows>) => rows.find((r) => r.label === "Command bar from any app");
+		expect(anyApp(hotkeyRows())).toBeUndefined();
+		expect(anyApp(hotkeyRows({ globalShortcut: null }))).toBeUndefined();
+		expect(anyApp(hotkeyRows({ globalShortcut: "⌃⌥K" }))?.keys).toBe("⌃⌥K");
+	});
 
-		const full = everyGroup();
-		expect(full.find((g) => g.title === "Everywhere")!.rows).toContainEqual({ keys: "⌥Space", label: "Open the command bar from any app" });
-		expect(full.find((g) => g.title === "Kind prefixes")!.rows).toEqual([
-			{ keys: "m:", label: "Movie" },
-			{ keys: "mg:", label: "Manga" },
-			{ keys: "b:", label: "Book" },
-		]);
+	test("the view row follows the sidebar", () => {
+		const views = hotkeyRows().find((r) => r.label === "Switch view")!;
+		expect(views.keys).toBe(`⌘${NAV[0].key}–⌘${NAV[NAV.length - 1].key}`);
+		expect(views.keys).toBe("⌘1–⌘8");
+	});
+
+	test("every command bar example reads as a command", () => {
+		expect(COMMAND_EXAMPLES.length).toBeGreaterThan(0);
+		for (const ex of COMMAND_EXAMPLES) expect(readCommand(ex.example)).not.toBeNull();
 	});
 });
 
 describe("key caps", () => {
-	test("spaces separate caps, and 'or' separates alternatives", () => {
-		expect(keyAlternatives("= or +")).toEqual([["="], ["+"]]);
-		expect(keyAlternatives("← → ↑ ↓")).toEqual([["←", "→", "↑", "↓"]]);
-		expect(keyAlternatives("↑ ↓ or j k")).toEqual([
-			["↑", "↓"],
-			["j", "k"],
-		]);
-		expect(keyAlternatives("⌥← ⌥→")).toEqual([["⌥←", "⌥→"]]);
-		expect(keyAlternatives("Space")).toEqual([["Space"]]);
+	test("spaces separate caps; a combination is one cap", () => {
+		expect(keyCaps("← → ↑ ↓ ↩")).toEqual(["←", "→", "↑", "↓", "↩"]);
+		expect(keyCaps("⌘[ ⌘]")).toEqual(["⌘[", "⌘]"]);
+		expect(keyCaps("⌘1–⌘8")).toEqual(["⌘1–⌘8"]);
+		expect(keyCaps("Space")).toEqual(["Space"]);
 	});
 });

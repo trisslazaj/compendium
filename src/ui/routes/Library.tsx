@@ -7,7 +7,6 @@ import { CoverCard } from "../components/CoverCard";
 import { Cover } from "../components/Cover";
 import { PageChrome, PopButton, type PopOption } from "../components/Shell";
 import { useEntryKeys } from "../lib/cardKeys";
-import { useKeys } from "../lib/keys";
 import { contentEl, useReflow } from "../lib/motion";
 import { useGridSelection, useOpenWork, type GridSelection } from "../lib/selection";
 import { LIBRARY_TABS, plural, relDay, STATUS_LABEL, STATUS_ORDER, tabForStatus, type LibraryTab } from "../lib/format";
@@ -62,7 +61,6 @@ export function LibraryPage() {
 	const [listSort, setListSort] = useState(remembered.list);
 	const [q, setQ] = useState("");
 	const [debouncedQ, setDebouncedQ] = useState("");
-	const filter = useRef<HTMLInputElement>(null);
 
 	useEffect(() => {
 		Object.assign(remembered, { status: tab, group, kind, sort, view, list: listSort });
@@ -104,14 +102,6 @@ export function LibraryPage() {
 		onOpen: (c) => void openWork(c.workId),
 		onKey: entryKeys.onKey,
 		layout: view === "list" ? "list" : "grid",
-	});
-
-	useKeys((e) => {
-		if (e.key === "/") {
-			e.preventDefault();
-			filter.current?.focus();
-			filter.current?.select();
-		}
 	});
 
 	const toTop = () => {
@@ -159,7 +149,6 @@ export function LibraryPage() {
 								<path d="m10.6 10.6 3.4 3.4" strokeLinecap="round" />
 							</svg>
 							<input
-								ref={filter}
 								value={q}
 								onChange={(e) => setQ(e.target.value)}
 								onKeyDown={(e) => {
@@ -177,7 +166,6 @@ export function LibraryPage() {
 								autoComplete="off"
 								spellCheck={false}
 							/>
-							<span className="key">/</span>
 						</label>
 					</>
 				}

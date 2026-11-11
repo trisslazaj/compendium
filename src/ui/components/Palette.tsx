@@ -2,23 +2,23 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { completeAction } from "../../shared/command";
-import type { CatalogHit, Kind, MediumGroup, Status } from "../../shared/rpc";
+import type { Kind, MediumGroup } from "../../shared/rpc";
 import { api } from "../rpc";
 import { useRefreshLibrary } from "../lib/mutations";
-import { STATUS_LABEL } from "../lib/format";
 import { kindLabel, libraryMetaQuery } from "../lib/kinds";
-import { requestWorkFocus } from "../state";
 import { scaleIn } from "./Dialog";
 import { useSourceSearch } from "./FindOnSources";
 import { KeyHint } from "./KeyHint";
 import { WorkForm } from "./WorkForm";
-import { Hint, hitKey, Key, PaletteRow, type Owned, type Row } from "./palette/rows";
+import { Hint, hitKey, Key, PaletteRow, type Row } from "./palette/rows";
 import { useCommand } from "./palette/useCommand";
 
 // The ⌘K palette: search and add (SPEC "Command palette"), and commands. Your library answers
-// instantly; the sources answer after 250 ms of quiet. ↓ moves into the results, where b / s / c act
-// on a row. Text that starts with an action word is a command instead ("read tbate 250"): the line
-// under the field says what ↩ will record, Tab completes, ↑ ↓ pick another title (palette/useCommand).
+// instantly; the sources answer after 250 ms of quiet. ↑ ↓ pick a row with the caret still in the
+// field; ↩ opens it, and ⌘↩ adds a hit to the Backlog and opens it. Text that starts with an action
+// word is a command instead ("read tbate 250"): the line under the field says what ↩ will record,
+// Tab completes, ↑ ↓ pick another title (palette/useCommand). No letter key acts on a row: letters
+// are always typing.
 
 /**
  * Kind prefixes: "mg: berserk" searches manga only. These are the defaults (002_defaults.sql); the
@@ -73,18 +73,14 @@ export function nextScope(groups: MediumGroup[], current: string | null, back = 
 	return ids[(i + (back ? ids.length - 1 : 1)) % ids.length] ?? null;
 }
 
-const STATUS_FOR: Record<string, Status> = { b: "backlog", s: "in_progress", c: "completed" };
-
 export function Palette({ onClose }: { onClose: () => void }) {
 	const navigate = useNavigate();
 	const refresh = useRefreshLibrary();
 	const [q, setQ] = useState("");
 	const [scope, setScope] = useState<string | null>(null);
 	const [sel, setSel] = useState(0);
-	const [mode, setMode] = useState<"input" | "results">("input");
 	const [msg, setMsg] = useState<ReactNode>(null);
 	const [manual, setManual] = useState(false);
-	const [owned, setOwned] = useState<Record<string, Owned>>({});
 	// The grey completion only shows with the caret at the end of text that fits the field.
 	const [caretAtEnd, setCaretAtEnd] = useState(true);
 	const [fits, setFits] = useState(true);
@@ -106,10 +102,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
 		close();
 		navigate({ to: "/work/$workId", params: { workId }, viewTransition: true });
 	};
-	const focusInput = () => {
-		setMode("input");
-		input.current?.focus();
-	};
+	const focusInput = () => input.current?.focus();
 
 	const cmd = useCommand({ q, scope: scopeGroup?.kinds ?? null, prefixes, setQ, setMsg, openWork, focusInput });
 	const command = cmd.active;
@@ -130,7 +123,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
 
 	// Tab's completion: the command's own, or an action word still being typed ("fi" → finish). Only
 	// while typing with the caret at the end, so Tab never takes text you can't see.
-	const ghost = mode === "input" && caretAtEnd ? (command ? cmd.ghost : completeAction(q, prefixes)) : null;
+	const ghost = caretAtEnd ? (command ? cmd.ghost : completeAction(q, prefixes)) : null;
 
 	// --- rows ------------------------------------------------------------------------------
 	let rows: Row[] = [];
@@ -145,63 +138,27 @@ export function Palette({ onClose }: { onClose: () => void }) {
 	const selIdx = command ? cmd.selIdx : Math.min(sel, rows.length - 1);
 	const failed = sources.groups.filter((g) => g.error);
 
-	const ownedOf = (hit: CatalogHit): Owned | null =>
-		owned[hitKey(hit)] ?? (hit.inLibrary ? { workId: hit.inLibrary.workId, entryId: hit.inLibrary.entryId, status: null } : null);
-
-	const act = async (row: Row | undefined, status: Status | null, andOpen = false) => {
+	/**
+	 * ↩ opens a row: your work, or a hit's page (its buttons add it with any status). ⌘↩ on a hit you
+	 * don't have adds it to the Backlog first, then opens it; on anything else it just opens.
+	 */
+	const act = async (row: Row | undefined, add = false) => {
 		if (!row) return;
 		if (row.type === "manual") return setManual(true);
+		if (row.type === "card") return openWork(row.card.workId);
+		const hit = row.hit;
+		// A stored work with no entry (one you linked) opens on its own page too, but ⌘↩ still adds it.
+		if (hit.inLibrary && (hit.inLibrary.entryId || !add)) return openWork(hit.inLibrary.workId);
+		if (!add) {
+			close();
+			return navigate({ to: "/c/$source/$kind/$sourceId", params: { source: hit.source, kind: hit.kind, sourceId: hit.sourceId }, viewTransition: true });
+		}
 		try {
-			if (row.type === "card") {
-				const c = row.card;
-				if (!status) return openWork(c.workId);
-				const r = await api.updateEntry({ entryId: c.entryId, patch: { status } });
-				if (!r.ok) return setMsg(<span className="text-danger">{r.error}</span>);
-				refresh();
-				if (status === "completed") {
-					requestWorkFocus("rating");
-					return openWork(c.workId);
-				}
-				return setMsg(
-					<>
-						Moved <b className="font-medium">{c.title}</b> to {STATUS_LABEL[status]}
-					</>,
-				);
-			}
-			const hit = row.hit;
-			const have = ownedOf(hit);
-			if (!status && !andOpen) {
-				if (have) return openWork(have.workId);
-				close();
-				return navigate({ to: "/c/$source/$kind/$sourceId", params: { source: hit.source, kind: hit.kind, sourceId: hit.sourceId }, viewTransition: true });
-			}
-			const st = status ?? "backlog";
-			let workId: string;
-			let entryId: string | null;
-			if (have?.entryId) {
-				// Already in the library: change the entry instead of adding a duplicate.
-				const r = await api.updateEntry({ entryId: have.entryId, patch: { status: st } });
-				if (!r.ok) return setMsg(<span className="text-danger">{r.error}</span>);
-				workId = have.workId;
-				entryId = have.entryId;
-			} else {
-				setMsg(<span className="text-text-2">Adding {hit.title}…</span>);
-				const r = await api.addFromHit({ source: hit.source, sourceId: hit.sourceId, kind: hit.kind, status: st });
-				if (!r.ok) return setMsg(<span className="text-danger">{r.error}</span>);
-				workId = r.workId;
-				entryId = r.entryId;
-			}
-			setOwned((o) => ({ ...o, [hitKey(hit)]: { workId, entryId, status: st } }));
+			setMsg(<span className="text-text-2">Adding {hit.title}…</span>);
+			const r = await api.addFromHit({ source: hit.source, sourceId: hit.sourceId, kind: hit.kind, status: "backlog" });
+			if (!r.ok) return setMsg(<span className="text-danger">{r.error}</span>);
 			refresh();
-			if (st === "completed" || andOpen) {
-				if (st === "completed") requestWorkFocus("rating");
-				return openWork(workId);
-			}
-			setMsg(
-				<>
-					{have ? "Moved" : "Added"} <b className="font-medium">{hit.title}</b> to {STATUS_LABEL[st]}
-				</>,
-			);
+			openWork(r.workId);
 		} catch (e) {
 			setMsg(<span className="text-danger">{e instanceof Error ? e.message : String(e)}</span>);
 		}
@@ -219,8 +176,8 @@ export function Palette({ onClose }: { onClose: () => void }) {
 	// --- keyboard --------------------------------------------------------------------------
 	// One capture-phase listener owns the keyboard while the palette is open, so nothing on the
 	// page underneath reacts. The latest state is read through a ref.
-	const live = useRef({ q, rows, selIdx, mode, groups, scope, manual, act, command, ghost, cmd, accept });
-	live.current = { q, rows, selIdx, mode, groups, scope, manual, act, command, ghost, cmd, accept };
+	const live = useRef({ q, rows, selIdx, groups, scope, manual, act, command, ghost, cmd, accept });
+	live.current = { q, rows, selIdx, groups, scope, manual, act, command, ghost, cmd, accept };
 
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
@@ -236,10 +193,6 @@ export function Palette({ onClose }: { onClose: () => void }) {
 			if ((e.metaKey || e.ctrlKey) && e.key !== "Enter") return; // ⌘K closes through the Shell
 			e.stopPropagation();
 			const k = e.key;
-			const typeBack = () => {
-				setMode("input");
-				input.current?.focus();
-			};
 			if (k === "Escape") {
 				e.preventDefault();
 				return close();
@@ -254,50 +207,24 @@ export function Palette({ onClose }: { onClose: () => void }) {
 				setMsg(null);
 				return;
 			}
-			if (s.command && (k === "ArrowDown" || k === "ArrowUp")) {
-				// The caret stays in the text: ↑ ↓ choose which title the command means.
+			// ↑ ↓ pick a row and the caret stays in the text. In a command they choose which title it means.
+			if (k === "ArrowDown" || k === "ArrowUp") {
 				e.preventDefault();
 				setMsg(null);
-				return s.cmd.move(k === "ArrowDown" ? 1 : -1);
-			}
-			if (k === "ArrowDown") {
-				e.preventDefault();
-				setMsg(null);
-				if (s.mode === "input") {
-					setMode("results");
-					input.current?.blur();
-				} else setSel(Math.min(s.rows.length - 1, s.selIdx + 1));
-				return;
-			}
-			if (k === "ArrowUp") {
-				e.preventDefault();
-				setMsg(null);
-				if (s.mode === "results") {
-					if (s.selIdx === 0) typeBack();
-					else setSel(s.selIdx - 1);
-				}
+				const step = k === "ArrowDown" ? 1 : -1;
+				if (s.command) return s.cmd.move(step);
+				setSel(Math.max(0, Math.min(s.rows.length - 1, s.selIdx + step)));
 				return;
 			}
 			if (k === "Enter") {
 				e.preventDefault();
 				if (s.command) return void s.cmd.run();
-				void s.act(s.rows[s.selIdx], null, e.metaKey || e.ctrlKey);
+				void s.act(s.rows[s.selIdx], e.metaKey || e.ctrlKey);
 				return;
 			}
-			if (s.mode !== "results") return;
-			if (STATUS_FOR[k] && !e.altKey && !e.shiftKey) {
-				e.preventDefault();
-				void s.act(s.rows[s.selIdx], STATUS_FOR[k]!);
-				return;
-			}
-			// Any other key goes back to typing, and types.
-			if ((k.length === 1 && !e.altKey) || k === "Backspace") {
-				e.preventDefault();
-				setQ(k === "Backspace" ? s.q.slice(0, -1) : s.q + k);
-				setSel(0);
-				setMsg(null);
-				typeBack();
-			}
+			// Typing always goes to the field, even after a click in the panel took the focus away:
+			// focus moves while the key is still down, so the character lands there.
+			if (document.activeElement !== input.current && ((k.length === 1 && !e.altKey) || k === "Backspace")) input.current?.focus();
 		};
 		window.addEventListener("keydown", onKey, true);
 		return () => window.removeEventListener("keydown", onKey, true);
@@ -309,7 +236,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
 	}, []);
 	useEffect(() => {
 		list.current?.querySelector("[data-on]")?.scrollIntoView({ block: "nearest" });
-	}, [selIdx, mode]);
+	}, [selIdx]);
 	useLayoutEffect(() => {
 		const el = input.current;
 		setFits(!el || el.scrollWidth <= el.clientWidth);
@@ -318,7 +245,6 @@ export function Palette({ onClose }: { onClose: () => void }) {
 	if (manual) return <WorkForm initialTitle={text} onClose={close} />;
 
 	// --- render ----------------------------------------------------------------------------
-	const results = mode === "results";
 	const ghostHint = ghost && fits ? ghost.hint : "";
 	let lastGroup = "";
 	const body: ReactNode[] = [];
@@ -356,11 +282,9 @@ export function Palette({ onClose }: { onClose: () => void }) {
 				row={row}
 				text={text}
 				on={i === selIdx}
-				results={results}
 				command={command}
-				owned={row.type === "hit" ? ownedOf(row.hit) : null}
 				onHover={() => !command && i !== selIdx && setSel(i)}
-				onClick={() => (command ? cmd.choose(i) : void act(row, null))}
+				onClick={() => (command ? cmd.choose(i) : void act(row))}
 			/>,
 		);
 	});
@@ -402,17 +326,15 @@ export function Palette({ onClose }: { onClose: () => void }) {
 								setQ(e.target.value);
 								setSel(0);
 								setMsg(null);
-								setMode("input");
 							}}
 							onSelect={(e) => {
 								const el = e.currentTarget;
 								setCaretAtEnd(el.selectionStart === el.value.length && el.selectionEnd === el.value.length);
 							}}
-							onFocus={() => setMode("input")}
 							placeholder="Search, add, or type a command"
 							autoComplete="off"
 							spellCheck={false}
-							className={`relative w-full border-0 bg-transparent text-[19px] outline-none placeholder:text-text-3 ${results ? "text-text-3" : "text-text"}`}
+							className="relative w-full border-0 bg-transparent text-[19px] text-text outline-none placeholder:text-text-3"
 						/>
 					</div>
 					<span className="flex h-[22px] shrink-0 items-center rounded-full bg-fill-2 px-2.5 text-[11.5px] text-text-2">{parsed.label}</span>
@@ -454,14 +376,6 @@ export function Palette({ onClose }: { onClose: () => void }) {
 							<Hint k="↩">Run</Hint>
 							<Hint k="esc">Close</Hint>
 						</>
-					) : results ? (
-						<>
-							<Hint k="b">Backlog</Hint>
-							<Hint k="s">Start</Hint>
-							<Hint k="c">Completed</Hint>
-							<Hint k="⌘↩">Add &amp; open</Hint>
-							<span>Type to search again</span>
-						</>
 					) : (
 						<>
 							<Hint k="Tab">{ghost ? "Complete" : "Scope"}</Hint>
@@ -479,7 +393,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
 								})}
 								Prefixes
 							</span>
-							<Hint k="↓">Act on results</Hint>
+							<Hint k="⌘↩">Add &amp; open</Hint>
 						</>
 					)}
 				</div>

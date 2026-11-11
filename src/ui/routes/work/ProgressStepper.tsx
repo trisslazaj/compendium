@@ -27,7 +27,7 @@ export function ProgressStepper({
 	return (
 		<span className="relative flex items-center gap-3">
 			<span className="inline-flex h-6 items-center rounded-md bg-fill-2 shadow-[inset_0_0_0_0.5px_var(--color-line)]">
-				<button type="button" title="−1 (−)" aria-label="Progress −1" onClick={onBack} className="h-6 w-[26px] text-[15px] text-text-2 hover:text-text active:bg-fill">
+				<button type="button" title="−1" aria-label="Progress −1" onClick={onBack} className="h-6 w-[26px] text-[15px] text-text-2 hover:text-text active:bg-fill">
 					−
 				</button>
 				<button
@@ -38,7 +38,7 @@ export function ProgressStepper({
 				>
 					<Odometer text={progressText(entry, work)} />
 				</button>
-				<button ref={plusRef} type="button" title="+1 (= or +)" aria-label="Progress +1" onClick={onBump} className="h-6 w-[26px] text-[15px] text-text-2 hover:text-text active:bg-fill">
+				<button ref={plusRef} type="button" title="+1 (+)" aria-label="Progress +1" onClick={onBump} className="h-6 w-[26px] text-[15px] text-text-2 hover:text-text active:bg-fill">
 					+
 				</button>
 			</span>

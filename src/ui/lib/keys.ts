@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 
-/** Single-letter shortcuts never fire while you're typing in a field. */
+/** Page keys (+, ?, the arrows on covers) never fire while you're typing in a field. */
 export function isTyping(target: EventTarget | null): boolean {
 	const el = target as HTMLElement | null;
 	if (!el) return false;
@@ -8,7 +8,7 @@ export function isTyping(target: EventTarget | null): boolean {
 	return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable;
 }
 
-/** Is a modal dialog, menu or the palette open? Page shortcuts stand down while one is. */
+/** Is a modal dialog, menu or the palette open? Page keys stand down while one is. */
 export const dialogOpen = () => document.querySelector('[data-dialog], [role="dialog"]') !== null;
 
 /** Registers a keydown handler for the lifetime of the component, skipping typing and open dialogs. */
