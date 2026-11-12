@@ -658,6 +658,23 @@ textarea,
 	.wall-tile {
 		position: absolute;
 	}
+	/* A status heading inside the wall (In Progress, Caught Up, Hiatus…): quieter than a page heading. */
+	.wall-head {
+		position: absolute;
+		left: 0;
+		right: 0;
+		display: flex;
+		align-items: baseline;
+		gap: 8px;
+		margin: 0;
+		font: 600 16px/20px var(--font-serif);
+		letter-spacing: 0.003em;
+		white-space: nowrap;
+	}
+	.wall-head > span {
+		font: 400 12px var(--font-sans);
+		color: var(--color-text-3);
+	}
 	.wall-tile:has(> .card[aria-selected="true"]) {
 		z-index: 2;
 	}

@@ -45,7 +45,7 @@ export interface WallLayout {
  * Lays out covers of the given shapes (width ÷ height) in rows `width` px wide. `edgeRoom` is how far
  * a caption may reach past a cover on each side before it must be pinned (half its extra width).
  */
-export function wallLayout(aspects: number[], width: number, size: WallSize, edgeRoom = 0): WallLayout {
+export function wallLayout(aspects: number[], width: number, size: WallSize, edgeRoom = 0, seed?: { h: number; step: number }): WallLayout {
 	const tiles: WallTile[] = [];
 	const rows: WallRow[] = [];
 	const { rowHeight: H, gap } = size;
@@ -53,8 +53,10 @@ export function wallLayout(aspects: number[], width: number, size: WallSize, edg
 
 	let y = 0;
 	let i = 0;
-	let prevH: number | null = null;
-	let prevStep = gap;
+	// `seed` stands in for "the row above" when there is none (a section's first row), so a short row
+	// still sits on the wall's columns.
+	let prevH: number | null = seed?.h ?? null;
+	let prevStep = seed?.step ?? gap;
 	while (i < aspects.length) {
 		const from = i;
 		let sum = 0;
@@ -99,6 +101,50 @@ export function wallLayout(aspects: number[], width: number, size: WallSize, edg
 		prevStep = step;
 	}
 	return { tiles, rows, height: Math.max(0, y - size.rowGap) };
+}
+
+export interface SectionedLayout extends WallLayout {
+	/** The top of each section's heading (empty when the wall has no headings). */
+	heads: number[];
+}
+
+/**
+ * The wall in sections (one per status), each under a heading `head.height` px tall with `head.gap`
+ * px above every heading but the first. `counts` says how many of `aspects` each section takes, in
+ * order. Tiles and rows come back as one list, so the wall draws and scrolls as a single thing. Every
+ * section sits on the same columns: a short row takes the height and spacing of a full row of posters.
+ */
+export function sectionedLayout(
+	aspects: number[],
+	counts: number[],
+	width: number,
+	size: WallSize,
+	edgeRoom = 0,
+	head: { height: number; gap: number } | null = null,
+): SectionedLayout {
+	const out: SectionedLayout = { tiles: [], rows: [], height: 0, heads: [] };
+	if (width <= 0 || aspects.length === 0) return out;
+	const poster = 2 / 3;
+	const full = wallLayout(Array(Math.ceil(width / (size.rowHeight * poster)) + 2).fill(poster), width, size);
+	const seed = full.rows.length > 1 && full.tiles.length > 1 ? { h: full.tiles[0]!.h, step: full.tiles[1]!.x - full.tiles[0]!.w } : undefined;
+
+	let from = 0;
+	let y = 0;
+	for (const count of counts) {
+		if (count <= 0) continue;
+		if (head) {
+			if (from > 0) y += head.gap;
+			out.heads.push(y);
+			y += head.height;
+		} else if (from > 0) y += size.rowGap;
+		const part = wallLayout(aspects.slice(from, from + count), width, size, edgeRoom, seed);
+		for (const t of part.tiles) out.tiles.push({ ...t, y: t.y + y });
+		for (const r of part.rows) out.rows.push({ y: r.y + y, h: r.h, from: r.from + from, to: r.to + from });
+		y += part.height;
+		from += count;
+	}
+	out.height = y;
+	return out;
 }
 
 /** The rows that overlap [top, bottom], as a [first, last) index range. */

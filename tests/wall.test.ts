@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { rowsBetween, wallLayout } from "../src/ui/lib/wall";
+import { rowsBetween, sectionedLayout, wallLayout } from "../src/ui/lib/wall";
 
 // The Library's wall (src/ui/lib/wall.ts): justified rows of covers.
 
@@ -56,5 +56,39 @@ describe("library wall", () => {
 		expect(rows[b - 1]!.y).toBeLessThanOrEqual(600);
 		expect(b === rows.length || rows[b]!.y > 600).toBe(true);
 		expect(wallLayout([], 1100, SIZE)).toEqual({ tiles: [], rows: [], height: 0 });
+	});
+});
+
+describe("library wall in sections", () => {
+	test("sections stack under headings and share the wall's columns", () => {
+		const aspects = Array(40).fill(POSTER);
+		const head = { height: 32, gap: 28 };
+		const whole = wallLayout(aspects, 1100, SIZE);
+		const { tiles, rows, heads, height } = sectionedLayout(aspects, [3, 30, 7], 1100, SIZE, 0, head);
+		expect(tiles.length).toBe(40);
+		expect(heads.length).toBe(3);
+		expect(heads[0]).toBe(0);
+		// Each section's first cover starts a row at the left, just under its heading.
+		for (const [i, from] of [0, 3, 33].entries()) {
+			expect(tiles[from]!.x).toBe(0);
+			expect(tiles[from]!.y).toBe(heads[i]! + head.height);
+		}
+		// A three-cover section is as tall and as spaced as a full row.
+		expect(tiles[0]!.h).toBe(whole.tiles[0]!.h);
+		expect(tiles.slice(0, 3).map((t) => Math.round(t.x))).toEqual(whole.tiles.slice(0, 3).map((t) => Math.round(t.x)));
+		// Rows run top to bottom over the whole list, so the wall can find the ones on screen.
+		expect(rows.every((r, i) => i === 0 || r.y > rows[i - 1]!.y)).toBe(true);
+		expect(rows[0]!.from).toBe(0);
+		expect(rows[rows.length - 1]!.to).toBe(40);
+		expect(height).toBe(tiles[39]!.y + tiles[39]!.h);
+	});
+
+	test("one section without a heading is the plain wall", () => {
+		const aspects = Array(25).fill(POSTER);
+		const plain = wallLayout(aspects, 1100, SIZE);
+		const one = sectionedLayout(aspects, [25], 1100, SIZE);
+		expect(one.heads).toEqual([]);
+		expect(one.height).toBe(plain.height);
+		expect(one.tiles.map((t) => [Math.round(t.x), t.y])).toEqual(plain.tiles.map((t) => [Math.round(t.x), t.y]));
 	});
 });

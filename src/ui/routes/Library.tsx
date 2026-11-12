@@ -12,12 +12,14 @@ import { contentEl, useReflow } from "../lib/motion";
 import { useGridSelection, useOpenWork, type GridSelection } from "../lib/selection";
 import { kindYear, LIBRARY_TABS, plural, relDay, STATUS_LABEL, STATUS_ORDER, tabForStatus, type LibraryTab } from "../lib/format";
 import { isSquare, kindInfo, kindLabel } from "../lib/kinds";
-import { rowsBetween, wallLayout, type WallLayout, type WallSize } from "../lib/wall";
+import { rowsBetween, sectionedLayout, type WallLayout, type WallSize } from "../lib/wall";
 import { Stars } from "../components/Stars";
 
 // The Library: a wall of covers (or a list) for one status tab, in one order. The core sorts
 // (src/core/library.ts); the wall and the list share that one order, so "sorted by" means the same
 // in both. Each sort has a natural direction; choosing the sort that's already on flips it.
+// A tab that holds several statuses (All; In Progress with Caught Up and Hiatus) shows the wall in
+// one section per status, each in the chosen order; the list has a Status column instead.
 
 const SORTS: { id: Sort; label: string; asc: boolean }[] = [
 	{ id: "updated", label: "Updated", asc: false },
@@ -40,6 +42,12 @@ const SIZES: Record<Size, WallSize & { label: string }> = {
 };
 /** The selected cover's plate is at most this wide (theme.css, .wall-cap). */
 const CAPTION_MAX = 220;
+/**
+ * A status heading in the wall (theme.css, .wall-head): its height, and the space above all but the
+ * first. Without captions that space also has to hold the selected cover's plate from the row above.
+ */
+const HEAD = { height: 32, gap: 56 };
+const HEAD_CAPTIONED = { height: 32, gap: 10 };
 
 const LIST_COLS: { label: string; sort?: Sort; right?: boolean }[] = [
 	{ label: "Title", sort: "title" },
@@ -53,6 +61,9 @@ const LIST_COLS: { label: string; sort?: Sort; right?: boolean }[] = [
 ];
 
 type Item = EntryCard & { key: string };
+/** One status's run of covers in the wall, in order. */
+type Section = { status: Status; count: number };
+const NO_SECTIONS: Section[] = [];
 
 // Filters survive leaving and coming back to the Library.
 const remembered: {
@@ -109,33 +120,47 @@ export function LibraryPage() {
 		id === "all" ? (counts?.all ?? 0) : (LIBRARY_TABS.find((x) => x.id === id)?.statuses ?? []).reduce((n, s) => n + (counts?.[s] ?? 0), 0);
 	const shownTab: LibraryTab = tab !== "all" && counts && !tabCount(tab) ? "all" : tab;
 	const tabStatuses = shownTab === "all" ? STATUS_ORDER : LIBRARY_TABS.find((x) => x.id === shownTab)!.statuses;
-	// One continuous wall per tab, in the chosen order: no status sections.
 	const live = useMemo(() => all.filter((c) => tabStatuses.includes(c.status)), [all, tabStatuses]);
+	// The wall groups a tab's statuses under headings (the chosen order runs inside each); one status
+	// alone needs no heading, and the list stays one run.
+	const sectioned = useMemo(() => {
+		const groups = view === "list" ? [] : tabStatuses.map((s) => live.filter((c) => c.status === s)).filter((g) => g.length > 0);
+		if (groups.length < 2) return { cards: live, sections: NO_SECTIONS };
+		return { cards: groups.flat(), sections: groups.map((g): Section => ({ status: g[0]!.status, count: g.length })) };
+	}, [live, tabStatuses, view]);
 
 	// Quick Look edits the selected entry in place. While it's open the wall holds still: cards update
-	// where they are (even one that no longer belongs on this tab), and move once it closes.
+	// where they are (even one that no longer belongs in its section or on this tab), and move once it closes.
 	const qlOn = useSyncExternalStore(quickLook.subscribe, qlShowing, qlShowing);
-	const held = useRef<string[] | null>(null);
+	const held = useRef<{ keys: string[]; sections: Section[] } | null>(null);
 	if (!qlOn) held.current = null;
-	else if (!held.current) held.current = live.map((c) => c.key);
-	const heldKeys = held.current;
+	else if (!held.current) held.current = { keys: sectioned.cards.map((c) => c.key), sections: sectioned.sections };
+	const hold = held.current;
 	const ordered = useMemo(() => {
-		if (!heldKeys) return live;
+		if (!hold) return sectioned.cards;
 		const byKey = new Map(all.map((c) => [c.key, c]));
-		return heldKeys.map((k) => byKey.get(k)).filter((c): c is Item => c !== undefined);
-	}, [live, all, heldKeys]);
+		return hold.keys.map((k) => byKey.get(k)).filter((c): c is Item => c !== undefined);
+	}, [sectioned, all, hold]);
+	const sections = hold ? hold.sections : sectioned.sections;
 
-	// Typing in the filter swaps results at once; tabs, sort, size, media and status changes slide.
-	const dataQ = useRef(debouncedQ);
-	const thisQ = lib.isPlaceholderData ? dataQ.current : debouncedQ;
-	const animate = thisQ === dataQ.current;
+	// Choosing something else to look at (a tab, a sort, a size, a medium, the filter) swaps the wall at
+	// once. Covers slide only when the same view changes under you: an entry edited, bumped or removed.
+	const wantData = `${debouncedQ}|${group}|${kind}|${sort}|${reverse}`;
+	const dataCtx = useRef(wantData);
+	const thisData = lib.isPlaceholderData ? dataCtx.current : wantData;
+	const context = `${thisData}|${view}|${size}|${shownTab}`;
+	const shownContext = useRef(context);
+	const animate = context === shownContext.current;
 	useEffect(() => {
-		dataQ.current = thisQ;
+		dataCtx.current = thisData;
+		shownContext.current = context;
 	});
-	const signature = useMemo(() => `${size}|${shownTab}|${ordered.map((c) => c.key).join(",")}`, [size, shownTab, ordered]);
-	// The size changes inside the same transition as the cards, so covers grow or shrink into place.
-	const next = useMemo(() => [{ cards: ordered, size }], [ordered, size]);
-	const [{ cards: shown, size: shownSize }] = useReflow(next, signature, animate);
+	const signature = useMemo(
+		() => `${context}|${sections.map((s) => `${s.status}${s.count}`).join(",")}|${ordered.map((c) => c.key).join(",")}`,
+		[context, sections, ordered],
+	);
+	const next = useMemo(() => [{ cards: ordered, size, sections }], [ordered, size, sections]);
+	const [{ cards: shown, size: shownSize, sections: shownSections }] = useReflow(next, signature, animate);
 
 	const sel = useGridSelection(shown, {
 		onOpen: (c) => void openWork(c.workId),
@@ -318,7 +343,7 @@ export function LibraryPage() {
 					(view === "list" ? (
 						<ListView cards={shown} bind={sel.bind} sort={sort} asc={ascending(sort, reverse)} onSort={pickSort} />
 					) : (
-						<Wall cards={shown} size={shownSize} bind={sel.bind} selectedKey={sel.selectedKey} facts={facts} onPlus={entryKeys.bump} />
+						<Wall cards={shown} sections={shownSections} size={shownSize} bind={sel.bind} selectedKey={sel.selectedKey} facts={facts} onPlus={entryKeys.bump} />
 					))}
 			</div>
 		</>
@@ -340,6 +365,7 @@ type BindFn = GridSelection["bind"];
  */
 function Wall({
 	cards,
+	sections,
 	size,
 	bind,
 	selectedKey,
@@ -347,6 +373,7 @@ function Wall({
 	onPlus,
 }: {
 	cards: Item[];
+	sections: Section[];
 	size: Size;
 	bind: BindFn;
 	selectedKey: string | null;
@@ -357,9 +384,19 @@ function Wall({
 	const s = SIZES[size];
 	const [width, setWidth] = useState(() => remembered.wallWidth || Math.max(300, (contentEl()?.clientWidth ?? window.innerWidth - 224) - 56));
 	const [view, setView] = useState(() => ({ top: remembered.scroll, height: contentEl()?.clientHeight ?? window.innerHeight }));
+	// Headings only when the sections account for every cover (they always should).
+	const heads = sections.length > 1 && sections.reduce((n, x) => n + x.count, 0) === cards.length ? sections : NO_SECTIONS;
 	const layout = useMemo(
-		() => wallLayout(cards.map((c) => (isSquare(c.kind) ? 1 : 2 / 3)), width, s, s.caption ? 0 : (CAPTION_MAX - (s.rowHeight * 2) / 3) / 2),
-		[cards, width, s],
+		() =>
+			sectionedLayout(
+				cards.map((c) => (isSquare(c.kind) ? 1 : 2 / 3)),
+				heads.length ? heads.map((x) => x.count) : [cards.length],
+				width,
+				s,
+				s.caption ? 0 : (CAPTION_MAX - (s.rowHeight * 2) / 3) / 2,
+				heads.length ? (s.caption ? HEAD_CAPTIONED : HEAD) : null,
+			),
+		[cards, heads, width, s],
 	);
 
 	// Width from the page; the drawn rows follow the scroll (re-drawn every 80 px or so).
@@ -425,6 +462,12 @@ function Wall({
 
 	return (
 		<div ref={box} className={`wall wall-${size}`} style={{ height: layout.height }}>
+			{heads.map((x, i) => (
+				<h2 key={x.status} className="wall-head" style={{ top: layout.heads[i] }}>
+					{STATUS_LABEL[x.status]}
+					<span>{x.count}</span>
+				</h2>
+			))}
 			{drawn.map((i) => {
 				const c = cards[i]!;
 				const t = layout.tiles[i];
