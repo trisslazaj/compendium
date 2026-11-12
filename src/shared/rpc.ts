@@ -1081,7 +1081,7 @@ export interface UiMessages {
 /**
  * Why two things are tied. story: the same story (a confirmed link, a series, the same title in
  * another medium). creator: the same people. note: a note attached to both (one you drew by hand).
- * similar: rare tags and genres in common, weighted by how rare they are in your library.
+ * similar: shared themes, rare tags in common (never genres: they place works, they don't tie them).
  */
 export type GraphEdgeType = "story" | "creator" | "note" | "similar";
 
@@ -1154,7 +1154,7 @@ export interface GraphInsightPart {
 /** A connection worth noticing, written as a plain sentence, with the nodes it refers to. */
 export interface GraphInsight {
 	id: string;
-	kind: "story" | "creator" | "bridge" | "unlikely" | "alone" | "note" | "across";
+	kind: "note" | "story" | "versions" | "creator" | "oddone" | "across" | "unlikely";
 	text: string;
 	parts: GraphInsightPart[];
 	nodeIds: string[];

@@ -18,8 +18,8 @@ export interface MapCanvasHandle {
 	zoomBy(factor: number): void;
 	/** Flies to show these nodes, zooming in no further than maxK. */
 	flyTo(nodes: number[], opts?: { maxK?: number; minK?: number }): void;
-	/** Makes sure a node is on screen, panning only if it isn't comfortably. */
-	reveal(node: number): void;
+	/** Makes sure a node is on screen (and clear of `avoid`, a card's box in canvas pixels), panning only if it isn't. */
+	reveal(node: number, avoid?: { left: number; top: number; right: number; bottom: number } | null): void;
 	/** Where nodes are now (they move in focus and when dragged). */
 	positions(): { x: Float32Array; y: Float32Array };
 }
@@ -34,6 +34,8 @@ interface Props {
 	focus: FocusLayout | null;
 	/** Remembers the camera across visits while this stays the same. */
 	cameraKey: string;
+	/** Screen pixels on the right taken by an open card: fits leave them free. */
+	rightInset: number;
 	onSelect: (node: number) => void;
 	onSelectEdge: (edge: number) => void;
 	onOpen: (node: number) => void;
@@ -239,7 +241,7 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(p
 		s.hoverLit = null;
 		if (!s.atlas) s.atlas = new CoverAtlas(schedule);
 		if (firstTime) sizeToBox();
-		const fitted = fitBounds(m.bounds, s.w || 800, s.h || 600, 48, 1.6, FIT_BOTTOM);
+		const fitted = fitBounds(m.bounds, s.w || 800, s.h || 600, 48, 1.6, FIT_BOTTOM, props.rightInset);
 		s.fitK = fitted.k;
 		// Opening the map: where you left it, else the whole map. A refresh while it's open stays put.
 		if (firstTime) s.cam = rememberedCamera?.key === props.cameraKey ? rememberedCamera.cam : fitted;
@@ -285,7 +287,7 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(p
 		if (f && !s.beforeFocus) s.beforeFocus = s.cam;
 		s.hover = -1;
 		s.hoverEdge = -1;
-		const target = f ? fitBounds(boundsOf(s.model.nodes, f.nodes, tx, ty), s.w, s.h, 70, 1.5, FIT_BOTTOM) : (s.beforeFocus ?? s.cam);
+		const target = f ? fitBounds(boundsOf(s.model.nodes, f.nodes, tx, ty), s.w, s.h, 70, 1.5, FIT_BOTTOM, live.current.rightInset) : (s.beforeFocus ?? s.cam);
 		if (!f) s.beforeFocus = null;
 		if (reducedMotion()) {
 			s.x = tx;
@@ -588,7 +590,7 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(p
 			if (!s.model) return;
 			const f = live.current.focus;
 			const b = f ? boundsOf(s.model.nodes, f.nodes, s.x, s.y) : s.model.bounds;
-			const to = fitBounds(b, s.w, s.h, f ? 70 : 48, f ? 1.5 : 1.6, FIT_BOTTOM);
+			const to = fitBounds(b, s.w, s.h, f ? 70 : 48, f ? 1.5 : 1.6, FIT_BOTTOM, live.current.rightInset);
 			if (animate) flyCam(to);
 			else {
 				s.cam = to;
@@ -603,16 +605,36 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(p
 			const s = st.current;
 			if (!s.model || !nodes.length) return;
 			const b = boundsOf(s.model.nodes, nodes, s.x, s.y);
-			const to = fitBounds(b, s.w, s.h, 90, opts.maxK ?? 1.4);
+			const to = fitBounds(b, s.w, s.h, 90, opts.maxK ?? 1.4, 0, live.current.rightInset);
 			if (opts.minK && to.k < opts.minK) to.k = opts.minK;
 			flyCam(to);
 		},
-		reveal(node) {
+		reveal(node, avoid) {
 			const s = st.current;
-			const [sx, sy] = [(s.x[node]! - s.cam.x) * s.cam.k + s.w / 2, (s.y[node]! - s.cam.y) * s.cam.k + s.h / 2];
-			const m = 80;
-			if (sx > m && sx < s.w - m && sy > m && sy < s.h - m) return;
-			flyCam({ ...s.cam, x: s.x[node]!, y: s.y[node]! });
+			if (!s.model) return;
+			// From where the camera is headed, if it's moving.
+			const cam = { ...(s.camAnim ? s.camAnim.to : s.cam) };
+			const n = s.model.nodes[node]!;
+			const hw = (n.w * cam.k) / 2 + 6;
+			const hh = (n.h * cam.k) / 2 + 6;
+			let sx = (s.x[node]! - cam.x) * cam.k + s.w / 2;
+			let sy = (s.y[node]! - cam.y) * cam.k + s.h / 2;
+			const m = 70;
+			const startX = sx;
+			const startY = sy;
+			if (sx < m || sx > s.w - m || sy < m || sy > s.h - m) {
+				sx = Math.min(Math.max(sx, m), s.w - m);
+				sy = Math.min(Math.max(sy, m), s.h - m);
+			}
+			// Not under the card: to its left, or under it when there's no room on the left.
+			const gap = 24;
+			if (avoid && sx + hw > avoid.left - gap && sx - hw < avoid.right + gap && sy + hh > avoid.top - gap && sy - hh < avoid.bottom + gap) {
+				const left = avoid.left - gap - hw;
+				if (left >= m) sx = Math.min(sx, left);
+				else sy = Math.max(sy, avoid.bottom + gap + hh);
+			}
+			if (sx === startX && sy === startY) return;
+			flyCam({ ...cam, x: cam.x - (sx - startX) / cam.k, y: cam.y - (sy - startY) / cam.k });
 		},
 		positions() {
 			return { x: st.current.x, y: st.current.y };

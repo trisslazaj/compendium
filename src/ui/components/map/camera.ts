@@ -24,13 +24,14 @@ export function zoomAt(c: Camera, w: number, h: number, sx: number, sy: number, 
 
 /**
  * The camera that shows a box whole, with `pad` screen pixels around it (and `bottom` more under
- * it, where the legend floats), never closer than maxK.
+ * it, where the legend floats, and `right` more beside it, where an open card floats), never closer
+ * than maxK.
  */
-export function fitBounds(b: Bounds, w: number, h: number, pad: number, maxK = 1.6, bottom = 0): Camera {
+export function fitBounds(b: Bounds, w: number, h: number, pad: number, maxK = 1.6, bottom = 0, right = 0): Camera {
 	const bw = Math.max(1, b.maxX - b.minX);
 	const bh = Math.max(1, b.maxY - b.minY);
-	const k = Math.min(maxK, Math.max(0.02, Math.min((w - 2 * pad) / bw, (h - 2 * pad - bottom) / bh)));
-	return { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 + bottom / (2 * k), k };
+	const k = Math.min(maxK, Math.max(0.02, Math.min((w - 2 * pad - right) / bw, (h - 2 * pad - bottom) / bh)));
+	return { x: (b.minX + b.maxX) / 2 + right / (2 * k), y: (b.minY + b.maxY) / 2 + bottom / (2 * k), k };
 }
 
 /** The most you can zoom out: a little past seeing the whole map. */

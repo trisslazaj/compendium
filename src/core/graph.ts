@@ -11,9 +11,12 @@
 //     as one series ("Dune" and "Dune: Part Two", "Persona 4" and "Persona 5").
 //   - creator: the same people. Strong for the people who make a work (director, author, artist,
 //     developer, studio…), weak for a publisher.
-//   - similar: tags and genres in common, each weighted by how rare it is in your library (an
-//     IDF weight), so "both Stealth" counts and "both Action" barely does. Only each work's few
-//     best matches are kept, and never between works already tied another way.
+//   - similar: specific themes in common. Genres say where a work sits, not what it's tied to, so
+//     only tags count, and only rare ones: two works need two shared tags that each few of your
+//     tagged works carry, or one very rare tag and more besides. "Both Animation and Fantasy" is
+//     never a line.
+// Genres still place works: an invisible affinity (genres and tags, weighted by rarity) draws alike
+// works into the same region and names the regions, but it is never drawn, listed or put in a sentence.
 // A group of three or more (a creator, a series, a note on many works) becomes a small labelled
 // hub with a spoke to each work: a star of 8 lines instead of a tangle of 28.
 import type { KindRegistry } from "../shared/kinds";
@@ -78,13 +81,17 @@ const NO_NAME = new Set(["unknown", "various", "various artists", "anonymous", "
 const HUB_MIN = 3;
 /** A note on more works than this becomes a hub; up to it, its works are tied pair by pair. */
 const NOTE_PAIRS_MAX = 4;
-/** Each work keeps at most this many "similar" ties of its own (a tie kept by either end stays). */
-const SIMILAR_PER_WORK = 2;
-/** And never has more than this many in all. */
+/** A tag on at most this share of your tagged works is rare; at most this share, very rare (a tag on just two works always is). */
+export const THEME_RARE = 0.07;
+export const THEME_VERY_RARE = 0.035;
+/** Each work keeps at most this many shared-theme ties of its own, and never more than SIMILAR_MAX_DEGREE in all. */
+const SIMILAR_PER_WORK = 3;
 const SIMILAR_MAX_DEGREE = 6;
-/** A similar tie needs at least this much shared rarity: about one tag shared by fewer than 1 in 12 works. */
-const SIMILAR_MIN_EVIDENCE = Math.log(12);
-const SIMILAR_MIN_SCORE = 0.16;
+/** Affinity (invisible, for placing works): each work's best few, needing about one feature shared by fewer than 1 in 12 works. */
+const AFFINITY_PER_WORK = 2;
+const AFFINITY_MAX_DEGREE = 6;
+const AFFINITY_MIN_EVIDENCE = Math.log(12);
+const AFFINITY_MIN_SCORE = 0.16;
 /** Communities bigger than this are split again (big round blobs hide their own structure). */
 const COMMUNITY_MAX = 60;
 
@@ -196,6 +203,9 @@ export function starText(rating: number): string {
 
 const capitalise = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
 
+/** "a manga", "an anime". */
+const aOrAn = (noun: string) => `${/^[aeiou]/i.test(noun) ? "an" : "a"} ${noun}`;
+
 /** "a", "a and b", "a, b and c". */
 function listText(items: string[]): string {
 	if (items.length <= 1) return items[0] ?? "";
@@ -262,9 +272,8 @@ interface Pair {
 	noteId: string | null;
 	/** The group behind it, when it came from one. */
 	group: Group | null;
-	/** Similar ties: the shared features, rarest first, and how rare the rarest is (its IDF weight). */
+	/** Shared-theme ties: the rare themes shared, rarest first. */
 	features?: string[];
-	rarest?: number;
 }
 
 const pairKey = (a: number, b: number) => (a < b ? `${a},${b}` : `${b},${a}`);
@@ -450,67 +459,132 @@ function featuresOf(works: GraphWork[]): { sets: string[][]; spelling: Map<strin
 }
 
 /**
- * Similar ties from shared features, weighted by rarity. score = (shared rarity) / √(rarity of A ×
- * rarity of B), damped while the shared rarity is under twice the minimum. Each work keeps its
- * best few; pairs already tied another way are skipped.
+ * Affinity: how alike two works are from their genres and tags, each weighted by rarity (IDF).
+ * score = (shared rarity) / √(rarity of A × rarity of B), damped while the shared rarity is under
+ * twice the minimum; each work keeps its best two. It is never drawn: it only places works, so
+ * alike works share a region even when nothing ties them, and it never makes a line or a sentence.
  */
-function similarPairs(works: GraphWork[], tied: Set<string>): Pair[] {
+function affinityPairs(works: GraphWork[], tied: Set<string>): { a: number; b: number; strength: number }[] {
 	const n = works.length;
 	if (n < 2) return [];
-	const { sets, spelling, df } = featuresOf(works);
+	const { sets, df } = featuresOf(works);
 	const idf = new Map<string, number>();
 	for (const [f, d] of df) if (d >= 2) idf.set(f, Math.log(n / d));
-	const minEvidence = Math.min(SIMILAR_MIN_EVIDENCE, Math.log(n / 2) * 0.99);
+	const minEvidence = Math.min(AFFINITY_MIN_EVIDENCE, Math.log(n / 2) * 0.99);
 	const norm = sets.map((set) => set.reduce((s, f) => s + (idf.get(f) ?? 0), 0));
 	// Inverted index over features that can tie (in two works or more, and not in more than half).
 	const holders = new Map<string, number[]>();
 	sets.forEach((set, i) => {
 		for (const f of set) if (idf.has(f) && df.get(f)! <= n * 0.5) holders.set(f, [...(holders.get(f) ?? []), i]);
 	});
-	const candidates: { j: number; score: number; shared: string[] }[][] = Array.from({ length: n }, () => []);
-	const sharedWith = new Map<number, number>();
+	const candidates: { j: number; score: number }[][] = Array.from({ length: n }, () => []);
+	const sharedWith = new Set<number>();
 	for (let i = 0; i < n; i++) {
 		sharedWith.clear();
-		for (const f of sets[i]!) for (const j of holders.get(f) ?? []) if (j > i) sharedWith.set(j, 1);
-		for (const j of sharedWith.keys()) {
+		for (const f of sets[i]!) for (const j of holders.get(f) ?? []) if (j > i) sharedWith.add(j);
+		for (const j of sharedWith) {
 			if (tied.has(pairKey(i, j))) continue;
-			const shared = sets[i]!.filter((f) => idf.has(f) && sets[j]!.includes(f));
-			const evidence = shared.reduce((s, f) => s + idf.get(f)!, 0);
+			const evidence = sets[i]!.filter((f) => idf.has(f) && sets[j]!.includes(f)).reduce((s, f) => s + idf.get(f)!, 0);
 			if (evidence < minEvidence) continue;
 			const score = (evidence / Math.sqrt(norm[i]! * norm[j]!)) * Math.min(1, evidence / (2 * minEvidence));
-			if (score < SIMILAR_MIN_SCORE) continue;
-			shared.sort((a, b) => idf.get(b)! - idf.get(a)! || a.localeCompare(b));
-			candidates[i]!.push({ j, score, shared });
-			candidates[j]!.push({ j: i, score, shared });
+			if (score < AFFINITY_MIN_SCORE) continue;
+			candidates[i]!.push({ j, score });
+			candidates[j]!.push({ j: i, score });
 		}
 	}
-	const chosen = new Map<string, { a: number; b: number; score: number; shared: string[] }>();
+	return keepBest(n, candidates, AFFINITY_PER_WORK, AFFINITY_MAX_DEGREE).map((c) => ({ a: c.a, b: c.b, strength: Math.min(1, c.score) }));
+}
+
+/** Each node's best few candidates (a pair kept by either end stays), then no node over a degree cap, strongest first. */
+function keepBest<C extends { j: number; score: number }>(n: number, candidates: C[][], perNode: number, maxDegree: number): (C & { a: number; b: number })[] {
+	const chosen = new Map<string, C & { a: number; b: number }>();
 	for (let i = 0; i < n; i++) {
-		const best = candidates[i]!.sort((a, b) => b.score - a.score || a.j - b.j).slice(0, SIMILAR_PER_WORK);
-		for (const c of best) chosen.set(pairKey(i, c.j), { a: Math.min(i, c.j), b: Math.max(i, c.j), score: c.score, shared: c.shared });
+		for (const c of candidates[i]!.sort((x, y) => y.score - x.score || x.j - y.j).slice(0, perNode)) {
+			chosen.set(pairKey(i, c.j), { ...c, a: Math.min(i, c.j), b: Math.max(i, c.j) });
+		}
 	}
-	// No work collects more than a handful: strongest kept first.
 	const degree = new Int32Array(n);
-	const pairs: Pair[] = [];
+	const out: (C & { a: number; b: number })[] = [];
 	for (const c of [...chosen.values()].sort((x, y) => y.score - x.score || x.a - y.a || x.b - y.b)) {
-		if (degree[c.a]! >= SIMILAR_MAX_DEGREE || degree[c.b]! >= SIMILAR_MAX_DEGREE) continue;
+		if (degree[c.a]! >= maxDegree || degree[c.b]! >= maxDegree) continue;
 		degree[c.a]!++;
 		degree[c.b]!++;
-		const names = c.shared.slice(0, c.shared.length > 2 && idf.get(c.shared[2]!)! > SIMILAR_MIN_EVIDENCE ? 3 : 2).map((f) => spelling.get(f) ?? f);
-		pairs.push({
-			a: c.a,
-			b: c.b,
-			type: "similar",
-			weak: false,
-			strength: Math.min(1, c.score),
-			reason: `Share ${listText(names)}`,
-			noteId: null,
-			group: null,
-			features: names,
-			rarest: idf.get(c.shared[0]!) ?? 0,
-		});
+		out.push(c);
 	}
-	return pairs;
+	return out;
+}
+
+/**
+ * Themes: tags that say what a work is about. Genres aren't themes, and nor is a tag that is, or
+ * contains, a genre this library uses ("Fantasy", "Fantasy World", "Science fiction"); namespaced
+ * tags ("form:novel") are left out. `tagged` is how many works carry any theme: rarity is measured
+ * among those, since a work whose source gives no tags can't share one.
+ */
+export function themesOf(works: GraphWork[]): { sets: string[][]; spelling: Map<string, string>; df: Map<string, number>; tagged: number } {
+	const genres = new Set(works.flatMap((w) => w.genres.map((g) => normKey(String(g ?? "")))).filter(Boolean));
+	const genreLike = (key: string) => genres.has(key) || [...genres].some((g) => ` ${key} `.includes(` ${g} `));
+	const counts = new Map<string, Map<string, number>>();
+	const verdict = new Map<string, boolean>();
+	const sets = works.map((w) => {
+		const keys = new Set<string>();
+		for (const raw of w.tags) {
+			const t = String(raw ?? "").trim();
+			if (!t || t.includes(":")) continue;
+			const key = normKey(t);
+			if (!key) continue;
+			if (!verdict.has(key)) verdict.set(key, !genreLike(key));
+			if (!verdict.get(key)) continue;
+			keys.add(key);
+			const sp = counts.get(key) ?? new Map<string, number>();
+			sp.set(t, (sp.get(t) ?? 0) + 1);
+			counts.set(key, sp);
+		}
+		return [...keys].sort();
+	});
+	const spelling = new Map<string, string>();
+	for (const [key, sp] of counts) spelling.set(key, [...sp].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]![0]);
+	const df = new Map<string, number>();
+	for (const set of sets) for (const f of set) df.set(f, (df.get(f) ?? 0) + 1);
+	return { sets, spelling, df, tagged: sets.filter((x) => x.length).length };
+}
+
+/**
+ * Shared-theme ties, the only similarity drawn: two works share at least two themes that are each
+ * rare (on at most THEME_RARE of your tagged works), or one very rare theme (THEME_VERY_RARE, or on
+ * only the two of them) and at least one more. Genres never count. The reason names the rare
+ * themes only. Pairs already tied another way are skipped.
+ */
+function specificPairs(works: GraphWork[], tied: Set<string>): Pair[] {
+	const n = works.length;
+	const { sets, spelling, df, tagged } = themesOf(works);
+	if (tagged < 2) return [];
+	const share = (f: string) => df.get(f)! / tagged;
+	const rare = (f: string) => df.get(f)! >= 2 && (df.get(f) === 2 || share(f) <= THEME_RARE);
+	const veryRare = (f: string) => df.get(f)! >= 2 && (df.get(f) === 2 || share(f) <= THEME_VERY_RARE);
+	const holders = new Map<string, number[]>();
+	sets.forEach((set, i) => {
+		for (const f of set) if (rare(f)) holders.set(f, [...(holders.get(f) ?? []), i]);
+	});
+	const candidates: { j: number; score: number; themes: string[] }[][] = Array.from({ length: n }, () => []);
+	const sharedWith = new Set<number>();
+	for (let i = 0; i < n; i++) {
+		sharedWith.clear();
+		for (const f of sets[i]!) for (const j of holders.get(f) ?? []) if (j > i) sharedWith.add(j);
+		for (const j of sharedWith) {
+			if (tied.has(pairKey(i, j))) continue;
+			const shared = sets[i]!.filter((f) => sets[j]!.includes(f));
+			const rareOnes = shared.filter(rare).sort((a, b) => df.get(a)! - df.get(b)! || a.localeCompare(b));
+			const veryRareOnes = rareOnes.filter(veryRare);
+			if (!(rareOnes.length >= 2 || (veryRareOnes.length >= 1 && shared.length >= 2))) continue;
+			const score = Math.min(1, 0.35 + 0.2 * rareOnes.length + 0.15 * veryRareOnes.length);
+			candidates[i]!.push({ j, score, themes: rareOnes });
+			candidates[j]!.push({ j: i, score, themes: rareOnes });
+		}
+	}
+	return keepBest(n, candidates, SIMILAR_PER_WORK, SIMILAR_MAX_DEGREE).map((c) => {
+		const names = c.themes.slice(0, 2).map((f) => spelling.get(f) ?? f);
+		return { a: c.a, b: c.b, type: "similar" as const, weak: false, strength: c.score, reason: `Share ${listText(names)}`, noteId: null, group: null, features: names };
+	});
 }
 
 // --- sizes ---------------------------------------------------------------------------------------
@@ -661,10 +735,13 @@ export function buildGraph(input: GraphInput, opts: GraphOptions = {}): GraphVie
 		// Works around one hub are tied already: no "similar" between them.
 		if (g.members.length <= 200) for (const a of g.members) for (const b of g.members) if (a < b && !(g.weak.has(a) || g.weak.has(b))) tied.add(pairKey(a, b));
 	}
-	for (const p of similarPairs(works, tied)) {
+	for (const p of specificPairs(works, tied)) {
 		edges.push({ a: p.a, b: p.b, type: "similar", weak: false, strength: p.strength, reason: p.reason, noteId: null });
 		edgePair.push(p);
+		tied.add(pairKey(p.a, p.b));
 	}
+	// Never drawn: alike works (genres and tags) pulled into one region.
+	const affinity = affinityPairs(works, tied);
 	for (const e of edges) {
 		nodes[e.a]!.count++;
 		if (nodes[e.b]!.type === "work") nodes[e.b]!.count++;
@@ -675,10 +752,15 @@ export function buildGraph(input: GraphInput, opts: GraphOptions = {}): GraphVie
 	const hasTie = new Uint8Array(W);
 	for (const e of edges) {
 		if (e.weak || nodes[e.b]!.type !== "work") continue;
-		const w = e.type === "similar" ? 1.2 * e.strength : e.type === "creator" ? 2 : 3;
+		const w = e.type === "similar" ? 2 : e.type === "creator" ? 2 : 3;
 		clusterLinks.push({ a: e.a, b: e.b, w });
 		hasTie[e.a] = 1;
 		hasTie[e.b] = 1;
+	}
+	for (const p of affinity) {
+		clusterLinks.push({ a: p.a, b: p.b, w: 1.2 * p.strength });
+		hasTie[p.a] = 1;
+		hasTie[p.b] = 1;
 	}
 	for (const { group: g } of hubs) {
 		const strong = g.members.filter((m) => !g.weak.has(m));
@@ -693,7 +775,7 @@ export function buildGraph(input: GraphInput, opts: GraphOptions = {}): GraphVie
 		}
 	}
 	const community = splitBig(louvain(W, clusterLinks, 1), clusterLinks, W);
-	// Renumber: biggest first, and works with no tie aren't in any.
+	// Renumber: biggest first; works tied to nothing and like nothing aren't in any.
 	const sizes = new Map<number, number>();
 	for (let i = 0; i < W; i++) if (hasTie[i]) sizes.set(community[i]!, (sizes.get(community[i]!) ?? 0) + 1);
 	const order = [...sizes].sort((a, b) => b[1] - a[1] || a[0] - b[0]).map(([c]) => c);
@@ -709,7 +791,7 @@ export function buildGraph(input: GraphInput, opts: GraphOptions = {}): GraphVie
 	}
 
 	// 3. Layout.
-	const tray = layout(nodes, edges, works, kinds);
+	const tray = layout(nodes, edges, affinity, works, kinds);
 	const discs = tray.discs;
 
 	// 4. Clusters, named.
@@ -782,7 +864,7 @@ function hubReason(g: Group, m: number, works: GraphWork[], kinds: KindRegistry)
 	if (g.type === "creator") return capitalise(`${roleVerb(g.roles.get(m) ?? "creator")} ${g.name}`);
 	if (g.type === "note") return `In a note: “${g.name}”`;
 	const by = g.by ? `, by ${g.by}` : "";
-	if (g.priority === 2) return `${g.name}, as a ${kinds.info(works[m]!.kind).noun}`;
+	if (g.priority === 2) return `${g.name}, as ${aOrAn(kinds.info(works[m]!.kind).noun)}`;
 	if (g.priority === 1) return `Part of ${g.name}${by}, going by the title`;
 	return `In ${g.name}${by}`;
 }
@@ -816,7 +898,13 @@ function splitBig(community: Int32Array, links: WeightedLink[], n: number): Int3
 // --- layout --------------------------------------------------------------------------------------
 
 /** Lays the map out in place: communities (graphLayout.ts), publisher hubs among their works, and the tray. */
-function layout(nodes: GraphNode[], edges: GraphEdge[], works: GraphWork[], kinds: KindRegistry): { discs: { x: number; y: number; r: number }[]; tray: GraphView["tray"] } {
+function layout(
+	nodes: GraphNode[],
+	edges: GraphEdge[],
+	affinity: { a: number; b: number; strength: number }[],
+	works: GraphWork[],
+	kinds: KindRegistry,
+): { discs: { x: number; y: number; r: number }[]; tray: GraphView["tray"] } {
 	const radius = nodes.map(collisionRadius);
 	const group = nodes.map((n) => n.cluster);
 	const degree = new Int32Array(nodes.length);
@@ -825,9 +913,15 @@ function layout(nodes: GraphNode[], edges: GraphEdge[], works: GraphWork[], kind
 		if (e.weak) continue;
 		degree[e.a]!++;
 		degree[e.b]!++;
-		const gap = e.type === "similar" ? 12 : e.type === "creator" ? 7 : 4;
-		const k = e.type === "similar" ? 0.15 + 0.35 * e.strength : e.type === "creator" ? 0.6 : 0.8;
+		const gap = e.type === "similar" ? 8 : e.type === "creator" ? 7 : 4;
+		const k = e.type === "similar" ? 0.6 : e.type === "creator" ? 0.6 : 0.8;
 		springs.push({ a: e.a, b: e.b, len: radius[e.a]! + radius[e.b]! + gap, k });
+	}
+	// Affinity pulls gently and isn't drawn.
+	for (const p of affinity) {
+		degree[p.a]!++;
+		degree[p.b]!++;
+		springs.push({ a: p.a, b: p.b, len: radius[p.a]! + radius[p.b]! + 12, k: 0.15 + 0.35 * p.strength });
 	}
 	// Hubs and the most tied works start in the middle of their community.
 	const rank = nodes.map((n, i) => -(degree[i]! + (n.type === "work" ? 0 : 1000)));
@@ -899,7 +993,7 @@ function layout(nodes: GraphNode[], edges: GraphEdge[], works: GraphWork[], kind
 			n.x = left + (k % columns) * cellW + cellW / 2;
 			n.y = top + Math.floor(k / columns) * cellH + cellH / 2;
 		});
-		tray = { x: left, y: top, w: width, h: rows * cellH, label: placedNodes.length ? "Not tied to anything yet" : "Nothing here ties together yet" };
+		tray = { x: left, y: top, w: width, h: rows * cellH, label: placedNodes.length ? "Unlike anything else here yet" : "Nothing here ties together yet" };
 	}
 	return { discs: placed.discs, tray };
 }
@@ -956,7 +1050,7 @@ function clusterName(
 		return { label, sub };
 	};
 	for (const best of candidates) {
-		if (best.score < 0.25) break;
+		if (best.score < 0.2) break;
 		const second = candidates.find((c) => c !== best && c.feature);
 		const pair = best.feature && second ? `${best.label}, ${second.label}` : null;
 		if (pair && second!.score >= best.score * 0.75 && !used.has(pair)) return take(pair);
@@ -1012,7 +1106,7 @@ const STATUS_PHRASE: Partial<Record<Status, string>> = {
  * code: every name comes from your data.
  */
 function findInsights(ctx: InsightCtx): GraphInsight[] {
-	const { works, nodes, edges, edgePair, hubs, clusters, kinds, groupOf } = ctx;
+	const { works, nodes, edges, edgePair, hubs, kinds, groupOf } = ctx;
 	const W = works.length;
 	const ties: Tie[][] = Array.from({ length: W }, () => []);
 	edges.forEach((e, i) => {
@@ -1049,7 +1143,7 @@ function findInsights(ctx: InsightCtx): GraphInsight[] {
 		subjectsOf.set(it, subjects ?? parts.filter((p) => p.nodeId).map((p) => p.nodeId!));
 		return it;
 	};
-	const found: Record<GraphInsight["kind"], GraphInsight[]> = { story: [], creator: [], bridge: [], unlikely: [], alone: [], note: [], across: [] };
+	const found: Record<GraphInsight["kind"], GraphInsight[]> = { note: [], story: [], versions: [], creator: [], oddone: [], across: [], unlikely: [] };
 
 	// The same story, finished on one side and not the other.
 	const storyPairs: { a: number; b: number; series: boolean; score: number }[] = [];
@@ -1071,7 +1165,7 @@ function findInsights(ctx: InsightCtx): GraphInsight[] {
 		const phrase = STATUS_PHRASE[B.status]!;
 		const parts: GraphInsightPart[] =
 			exactTitle(A.title) === exactTitle(B.title) && A.kind !== B.kind
-				? [{ text: "You finished " }, title(p.a), { text: ` as a ${noun(p.a)}; ` }, { text: `the ${noun(p.b)}`, nodeId: B.id }, { text: ` ${phrase}.` }]
+				? [{ text: "You finished " }, title(p.a), { text: ` as ${aOrAn(noun(p.a))}; ` }, { text: `the ${noun(p.b)}`, nodeId: B.id }, { text: ` ${phrase}.` }]
 				: [{ text: "You finished " }, title(p.a), { text: "; " }, title(p.b), { text: `, from the same ${p.series ? "series" : "story"}, ${phrase}.` }];
 		found.story.push(make("story", `${A.id}:${B.id}`, parts));
 	}
@@ -1088,53 +1182,77 @@ function findInsights(ctx: InsightCtx): GraphInsight[] {
 			const mean = ratings.reduce((s, r) => s + r, 0) / Math.max(1, ratings.length);
 			return { g, rated, min: Math.min(...ratings), mean };
 		})
-		.filter((c) => c.rated.length >= 3 && c.mean >= 8)
-		.sort((a, b) => Number(b.min >= 8) - Number(a.min >= 8) || b.mean - a.mean || b.rated.length - a.rated.length || a.g.key.localeCompare(b.g.key));
-	for (const c of creatorStats.slice(0, 2)) {
+		.filter((c) => c.rated.length >= 3);
+	const consistent = creatorStats
+		.filter((c) => c.min >= 8)
+		.sort((a, b) => b.mean - a.mean || b.rated.length - a.rated.length || a.g.key.localeCompare(b.g.key));
+	for (const c of consistent.slice(0, 2)) {
 		const hub = hubs.find((h) => h.group === c.g);
 		const nameP: GraphInsightPart = { text: c.g.name, nodeId: hub ? nodes[hub.node]!.id : undefined };
 		const sameKind = c.rated.every((m) => works[m]!.kind === works[c.rated[0]!]!.kind);
-		const parts: GraphInsightPart[] =
-			c.min >= 8
-				? sameKind
-					? c.min >= 10
-						? [{ text: "You've rated every " }, nameP, { text: ` ${noun(c.rated[0]!)} ${starText(10)} (all ${c.rated.length})` }]
-						: [{ text: "Every " }, nameP, { text: ` ${noun(c.rated[0]!)} you've rated is ${starText(c.min)} or better (${c.rated.length} of them)` }]
-					: c.min >= 10
-						? [{ text: "You've rated everything by " }, nameP, { text: ` ${starText(10)} (all ${c.rated.length})` }]
-						: [{ text: "Everything by " }, nameP, { text: ` you've rated is ${starText(c.min)} or better (${c.rated.length} of them)` }]
-				: [{ text: "You rate " }, nameP, { text: ` highly: ${starText(Math.round(c.mean))} on average across ${c.rated.length}` }];
+		const parts: GraphInsightPart[] = sameKind
+			? c.min >= 10
+				? [{ text: "You've rated every " }, nameP, { text: ` ${noun(c.rated[0]!)} ${starText(10)} (all ${c.rated.length})` }]
+				: [{ text: "Every " }, nameP, { text: ` ${noun(c.rated[0]!)} you've rated is ${starText(c.min)} or better (${c.rated.length} of them)` }]
+			: c.min >= 10
+				? [{ text: "You've rated everything by " }, nameP, { text: ` ${starText(10)} (all ${c.rated.length})` }]
+				: [{ text: "Everything by " }, nameP, { text: ` you've rated is ${starText(c.min)} or better (${c.rated.length} of them)` }];
 		parts.push({ text: "." });
 		found.creator.push(make("creator", c.g.key, parts, c.rated.map((m) => works[m]!.id), [c.g.key]));
 	}
 
-	// A bridge: a work tied into two named parts of the map.
-	const named = (c: number) => c >= 0 && clusters[c]!.size >= 4 && clusters[c]!.label !== "";
-	const bridges = works
-		.map((_, i) => {
-			const weight = new Map<number, number>();
-			let total = 0;
-			for (const t of ties[i]!) {
-				const c = nodes[t.j]!.cluster;
-				if (c < 0) continue;
-				weight.set(c, (weight.get(c) ?? 0) + t.strength);
-				total += t.strength;
-			}
-			const top = [...weight].filter(([c]) => named(c)).sort((a, b) => b[1] - a[1] || a[0] - b[0]);
-			if (top.length < 2 || total < 2) return null;
-			const p = 1 - [...weight.values()].reduce((s, w) => s + (w / total) ** 2, 0);
-			return { i, p: p * Math.min(1, total / 3) * Math.min(1, top[1]![1] / 1), a: top[0]![0], b: top[1]![0] };
+	// The odd one out: a creator you rate ★★★★ or more every time but once, and that once clearly lower.
+	const oddOnes = creatorStats
+		.map((c) => {
+			const byRating = [...c.rated].sort((a, b) => works[a]!.rating! - works[b]!.rating! || a - b);
+			const [low, next] = [byRating[0]!, byRating[1]!];
+			return { c, low, rest: works[next]!.rating!, gap: works[next]!.rating! - works[low]!.rating! };
 		})
-		.filter((x): x is NonNullable<typeof x> => x !== null && x.p > 0.3)
-		.sort((x, y) => y.p - x.p || x.i - y.i);
-	for (const b of bridges.slice(0, 1)) {
-		const [la, lb] = [clusters[b.a]!.label, clusters[b.b]!.label];
-		const tiedIn = ties[b.i]!.filter((t) => nodes[t.j]!.cluster === b.a || nodes[t.j]!.cluster === b.b).map((t) => works[t.j]!.id);
-		found.bridge.push(make("bridge", works[b.i]!.id, [title(b.i), { text: ` sits between two groups on your map, “${la}” and “${lb}”.` }], tiedIn, [works[b.i]!.id]));
+		.filter((o) => o.c.rated.length >= 3 && o.rest >= 8 && o.gap >= 2)
+		.sort((a, b) => b.gap - a.gap || b.c.rated.length - a.c.rated.length || a.c.g.key.localeCompare(b.c.g.key));
+	for (const o of oddOnes.slice(0, 2)) {
+		const hub = hubs.find((h) => h.group === o.c.g);
+		const nameP: GraphInsightPart = { text: o.c.g.name, nodeId: hub ? nodes[hub.node]!.id : undefined };
+		const sameKind = o.c.rated.every((m) => works[m]!.kind === works[o.low]!.kind);
+		const what = sameKind ? ` ${kinds.info(works[o.low]!.kind).nounPlural}` : "";
+		found.oddone.push(
+			make(
+				"oddone",
+				o.c.g.key,
+				[{ text: sameKind ? "You rate " : "You rate everything by " }, nameP, { text: `${sameKind ? `’s${what}` : ""} ${starText(o.rest)} and up, except ` }, title(o.low), { text: ` (${starText(works[o.low]!.rating!)}).` }],
+				o.c.rated.map((m) => works[m]!.id),
+				[o.c.g.key, works[o.low]!.id],
+			),
+		);
 	}
 
-	// An unlikely pair: strong similarity across medium groups.
-	// Unlikely: across medium groups, and the rarer that pairing of media is in this library, the better.
+	// Two versions of one story you rated far apart: the manga and the anime, the first game and the third.
+	const versionPairs: { a: number; b: number; series: boolean; score: number }[] = [];
+	for (let a = 0; a < W; a++) {
+		for (const t of ties[a]!) {
+			if (t.type !== "story" || t.j <= a) continue;
+			const [A, B] = [works[a]!, works[t.j]!];
+			if (A.rating === null || B.rating === null) continue;
+			const gap = Math.abs(A.rating - B.rating);
+			if (gap < 3) continue;
+			versionPairs.push({ a, b: t.j, series: t.group !== null && t.group.priority !== 2, score: gap + (A.kind !== B.kind ? 2 : 0) });
+		}
+	}
+	const usedVersions = new Set<number>();
+	for (const v of versionPairs.sort((x, y) => y.score - x.score || x.a - y.a || x.b - y.b)) {
+		if (found.versions.length >= 2 || usedVersions.has(v.a) || usedVersions.has(v.b)) continue;
+		usedVersions.add(v.a);
+		usedVersions.add(v.b);
+		const [hi, lo] = works[v.a]!.rating! >= works[v.b]!.rating! ? [v.a, v.b] : [v.b, v.a];
+		const [H, L] = [works[hi]!, works[lo]!];
+		const parts: GraphInsightPart[] =
+			exactTitle(H.title) === exactTitle(L.title) && H.kind !== L.kind
+				? [{ text: "You rated " }, { text: H.title, nodeId: H.id }, { text: ` ${starText(H.rating!)} as ${aOrAn(noun(hi))} and ` }, { text: `${starText(L.rating!)} as ${aOrAn(noun(lo))}`, nodeId: L.id }, { text: "." }]
+				: [{ text: "You rated " }, title(hi), { text: ` ${starText(H.rating!)} and ` }, title(lo), { text: `, from the same ${v.series ? "series" : "story"}, ${starText(L.rating!)}.` }];
+		found.versions.push(make("versions", `${H.id}:${L.id}`, parts, [], [H.id, L.id]));
+	}
+
+	// An unlikely pair: shared rare themes across medium groups, rarer pairings of media first.
 	const across = (e: GraphEdge) => {
 		const [ga, gb] = [groupOf(works[e.a]!.kind), groupOf(works[e.b]!.kind)].sort();
 		return `${ga}|${gb}`;
@@ -1144,11 +1262,11 @@ function findInsights(ctx: InsightCtx): GraphInsight[] {
 	const unlikelyScore = (e: GraphEdge) => e.strength / Math.sqrt(pairing.get(across(e)) ?? 1);
 	const unlikely = edges
 		.map((e, i) => ({ e, p: edgePair[i] }))
-		.filter(({ e, p }) => e.type === "similar" && groupOf(works[e.a]!.kind) !== groupOf(works[e.b]!.kind) && (p?.rarest ?? 0) >= SIMILAR_MIN_EVIDENCE)
+		.filter(({ e }) => e.type === "similar" && groupOf(works[e.a]!.kind) !== groupOf(works[e.b]!.kind))
 		.sort((x, y) => unlikelyScore(y.e) - unlikelyScore(x.e) || x.e.a - y.e.a || x.e.b - y.e.b);
 	const usedUnlikely = new Set<number>();
 	for (const { e, p } of unlikely) {
-		if (found.unlikely.length >= 2 || usedUnlikely.has(e.a) || usedUnlikely.has(e.b)) continue;
+		if (found.unlikely.length >= 1 || usedUnlikely.has(e.a) || usedUnlikely.has(e.b)) continue;
 		usedUnlikely.add(e.a);
 		usedUnlikely.add(e.b);
 		found.unlikely.push(
@@ -1160,19 +1278,6 @@ function findInsights(ctx: InsightCtx): GraphInsight[] {
 				{ text: ` share ${listText(p?.features ?? [])}.` },
 			]),
 		);
-	}
-
-	// Favourites that tie to nothing.
-	const lonely = works.map((w, i) => ({ w, i })).filter(({ w, i }) => w.loved && nodes[i]!.cluster < 0);
-	if (lonely.length) {
-		const shown = lonely.slice(0, 3);
-		const parts: GraphInsightPart[] = [{ text: "Nothing else on your map ties to " }];
-		shown.forEach(({ i }, k) => {
-			if (k > 0) parts.push({ text: k === shown.length - 1 ? " or " : ", " });
-			parts.push(title(i));
-		});
-		parts.push({ text: shown.length === 1 ? ", one you love." : `, ${shown.length === 2 ? "two" : "three"} you love.` });
-		found.alone.push(make("alone", shown.map(({ w }) => w.id).join(":"), parts));
 	}
 
 	// Ties you drew by hand.
@@ -1222,14 +1327,15 @@ function findInsights(ctx: InsightCtx): GraphInsight[] {
 		);
 	}
 
-	// A varied list: one of each kind first, then seconds, at most eight, and no work the subject of two.
-	const firstRound: GraphInsight["kind"][] = ["note", "story", "creator", "unlikely", "bridge", "across", "alone"];
+	// A short list: one of each kind first, then seconds, at most six, and nothing the subject of two.
+	// Fewer is fine: a kind with nothing true to say says nothing.
+	const firstRound: GraphInsight["kind"][] = ["note", "story", "versions", "creator", "oddone", "across", "unlikely"];
 	const out: GraphInsight[] = [];
 	const subjects = new Set<string>();
-	for (let round = 0; round < 3 && out.length < 8; round++) {
+	for (let round = 0; round < 2 && out.length < 6; round++) {
 		for (const k of firstRound) {
 			const item = found[k][round];
-			if (!item || out.length >= 8) continue;
+			if (!item || out.length >= 6) continue;
 			const mine = subjectsOf.get(item) ?? [];
 			if (mine.some((id) => subjects.has(id))) continue;
 			for (const id of mine) subjects.add(id);

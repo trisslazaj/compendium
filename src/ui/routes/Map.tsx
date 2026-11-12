@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -8,7 +8,7 @@ import { useUiActions } from "../state";
 import { PageChrome } from "../components/Shell";
 import { quickLook } from "../components/QuickLook";
 import { MapCanvas, type MapCanvasHandle } from "../components/map/MapCanvas";
-import { SidePanel } from "../components/map/SidePanel";
+import { DetailCard, WorthCard } from "../components/map/Cards";
 import { Legend, ZoomControls } from "../components/map/Legend";
 import { focusLayout } from "../components/map/focus";
 import {
@@ -45,6 +45,32 @@ const remembered = {
 
 const DIRS: Record<string, Dir> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
 
+/** Room an open card takes on the right (its 320 px and the gaps), kept free when the map fits itself. */
+const CARD_INSET = 344;
+
+/** Whether Worth a Look and the legend are open, remembered across launches. */
+function useStoredFlag(key: string, fallback: boolean): [boolean, () => void] {
+	const [on, setOn] = useState(() => {
+		try {
+			const v = localStorage.getItem(key);
+			return v === null ? fallback : v === "1";
+		} catch {
+			return fallback;
+		}
+	});
+	const toggle = useCallback(() => {
+		setOn((cur) => {
+			try {
+				localStorage.setItem(key, cur ? "0" : "1");
+			} catch {
+				// Not stored: it still toggles for now.
+			}
+			return !cur;
+		});
+	}, [key]);
+	return [on, toggle];
+}
+
 export function MapPage() {
 	// Keyed under "clips" so entry and note changes refresh it (lib/mutations.ts, lib/clips.ts).
 	const graph = useQuery({ queryKey: ["clips", "graph"], queryFn: () => api.getGraph({}) });
@@ -61,6 +87,10 @@ export function MapPage() {
 	const [focusId, setFocusId] = useState<string | null>(null);
 	const [insight, setInsight] = useState<GraphInsight | null>(null);
 	const [qlOpen, setQlOpen] = useState(false);
+	const [worthOpen, toggleWorth] = useStoredFlag("compendium.map.worthOpen", false);
+	const [legendOpen, toggleLegend] = useStoredFlag("compendium.map.legendOpen", true);
+	const stage = useRef<HTMLDivElement>(null);
+	const detail = useRef<HTMLElement>(null);
 	useEffect(() => {
 		Object.assign(remembered, { groups: groups ? [...groups] : null, types, selected: selectedId });
 	}, [groups, types, selectedId]);
@@ -127,13 +157,18 @@ export function MapPage() {
 		[model, insight, vis],
 	);
 
-	const pickFromPanel = useCallback(
-		(i: number) => {
-			select(i);
-			canvas.current?.reveal(i);
-		},
-		[select],
-	);
+	// The selection's card floats over the map: keep the selected work in view and out from under it.
+	useLayoutEffect(() => {
+		if (selected < 0) return;
+		const card = detail.current?.getBoundingClientRect();
+		const box = stage.current?.getBoundingClientRect();
+		const avoid = card && box ? { left: card.left - box.left, top: card.top - box.top, right: card.right - box.left, bottom: card.bottom - box.top } : null;
+		canvas.current?.reveal(selected, avoid);
+	}, [selected]);
+	const clearSelection = useCallback(() => {
+		setSelectedId(null);
+		setSelectedEdge(-1);
+	}, []);
 
 	// --- Quick Look follows the selection while it's open ---
 	const quickLookItem = useCallback(
@@ -276,6 +311,8 @@ export function MapPage() {
 	}
 
 	const ties = tieCounts.story + tieCounts.creator + tieCounts.note + tieCounts.similar;
+	const hasDetail = selected >= 0 || selectedEdge >= 0;
+	const rightInset = hasDetail || (worthOpen && model.view.insights.length) ? CARD_INSET : 0;
 	const hint =
 		ties === 0
 			? "Nothing ties together yet. Works tie up when they share people, a story or rare themes, or when a note mentions both."
@@ -305,31 +342,30 @@ export function MapPage() {
 					</>
 				}
 			/>
-			<div className="map-page">
-				<div className="map-stage">
-					<MapCanvas
-						ref={canvas}
-						model={model}
-						vis={vis}
-						selected={selected}
-						selectedEdge={selectedEdge}
-						lit={lit}
-						focus={focus}
-						cameraKey={`${model.view.counts.works}:${model.nodes.length}`}
-						onSelect={select}
-						onSelectEdge={(ei) => {
-							setSelectedId(null);
-							setInsight(null);
-							setSelectedEdge(ei);
-						}}
-						onOpen={(i) => {
-							select(i);
-							open(i);
-						}}
-					/>
-					<Legend counts={tieCounts} on={types} onToggle={(t) => setTypes((cur) => ({ ...cur, [t]: !cur[t] }))} />
-					<ZoomControls onZoom={(f) => canvas.current?.zoomBy(f)} onFit={() => canvas.current?.fit()} />
-					{focus && (
+			<div className="map-page" ref={stage}>
+				<MapCanvas
+					ref={canvas}
+					model={model}
+					vis={vis}
+					selected={selected}
+					selectedEdge={selectedEdge}
+					lit={lit}
+					focus={focus}
+					cameraKey={`${model.view.counts.works}:${model.nodes.length}`}
+					rightInset={rightInset}
+					onSelect={select}
+					onSelectEdge={(ei) => {
+						setSelectedId(null);
+						setInsight(null);
+						setSelectedEdge(ei);
+					}}
+					onOpen={(i) => {
+						select(i);
+						open(i);
+					}}
+				/>
+				<div className="map-corner-tl">
+					{focus ? (
 						<div className="map-focus">
 							<span>
 								Focused on <b>{model.nodes[focusIndex]!.label}</b>
@@ -338,26 +374,35 @@ export function MapPage() {
 								Show Everything
 							</button>
 						</div>
+					) : hint ? (
+						<p className="map-hint">{hint}</p>
+					) : null}
+				</div>
+				<div className="map-corner-tr">
+					{hasDetail ? (
+						<DetailCard
+							ref={detail}
+							model={model}
+							vis={vis}
+							selected={selected}
+							selectedEdge={selectedEdge}
+							focused={focusId !== null && focusId === selectedId}
+							tiers={meta.data?.tiers ?? []}
+							onPick={select}
+							onOpen={(i) => {
+								select(i);
+								open(i);
+							}}
+							onFocus={() => setFocusId((cur) => (cur && cur === selectedId ? null : selectedId))}
+							onOpenNotes={() => void navigate({ to: "/commonplace" })}
+							onClose={clearSelection}
+						/>
+					) : (
+						<WorthCard model={model} vis={vis} open={worthOpen} onToggle={toggleWorth} active={insight?.id ?? null} onInsight={pickInsight} />
 					)}
 				</div>
-				<SidePanel
-					model={model}
-					vis={vis}
-					selected={selected}
-					selectedEdge={selectedEdge}
-					focused={focusId !== null && focusId === selectedId}
-					tiers={meta.data?.tiers ?? []}
-					activeInsight={insight?.id ?? null}
-					onPick={pickFromPanel}
-					onInsight={pickInsight}
-					onOpen={(i) => {
-						select(i);
-						open(i);
-					}}
-					onFocus={() => setFocusId((cur) => (cur && cur === selectedId ? null : selectedId))}
-					onOpenNotes={() => void navigate({ to: "/commonplace" })}
-					hint={hint}
-				/>
+				<Legend counts={tieCounts} on={types} onToggle={(t) => setTypes((cur) => ({ ...cur, [t]: !cur[t] }))} open={legendOpen} onOpenChange={toggleLegend} />
+				<ZoomControls onZoom={(f) => canvas.current?.zoomBy(f)} onFit={() => canvas.current?.fit()} />
 			</div>
 		</>
 	);

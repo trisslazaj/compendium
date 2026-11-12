@@ -361,8 +361,8 @@ describe("worth a look", () => {
 	test("sentences point at nodes that exist, vary, and stay few", () => {
 		const g = buildGraph(synthetic(500, 9));
 		const ids = new Set(g.nodes.map((n) => n.id));
-		expect(g.insights.length).toBeLessThanOrEqual(8);
-		expect(g.insights.length).toBeGreaterThan(3);
+		expect(g.insights.length).toBeLessThanOrEqual(6);
+		expect(g.insights.length).toBeGreaterThan(2);
 		for (const it of g.insights) {
 			for (const id of it.nodeIds) expect(ids.has(id)).toBe(true);
 			expect(it.text).toBe(it.parts.map((p) => p.text).join(""));
@@ -371,9 +371,94 @@ describe("worth a look", () => {
 		expect(new Set(g.insights.map((i) => i.kind)).size).toBeGreaterThanOrEqual(3);
 	});
 
-	test("a loved work tied to nothing is noticed", () => {
-		const g = buildGraph(input([work("Whiplash", "movie", { loved: true, rating: 9 }), ...Array.from({ length: 5 }, (_, i) => work(named(i), "game"))]));
-		expect(g.insights.map((i) => i.text)).toContain("Nothing else on your map ties to Whiplash, one you love.");
+	test("two versions of one story rated far apart", () => {
+		const g = buildGraph(input([work("Tokyo Ghoul", "manga", { rating: 10 }), work("Tokyo Ghoul", "anime", { rating: 6 }), ...Array.from({ length: 10 }, (_, i) => work(named(i), "game"))]));
+		expect(g.insights.map((i) => i.text)).toContain("You rated Tokyo Ghoul ★★★★★ as a manga and ★★★ as an anime.");
+	});
+
+	test("a creator's odd one out", () => {
+		const dice = (t: string, rating: number) => work(t, "game", { rating, creators: [{ name: "DICE", role: "developer" }] });
+		const g = buildGraph(input([dice("Battlefield 1", 8), dice("Battlefield 4", 9), dice("Mirror's Edge", 8), dice("Hardline", 5), ...Array.from({ length: 10 }, (_, i) => work(named(i), "movie"))]));
+		expect(g.insights.map((i) => i.text)).toContain("You rate DICE’s games ★★★★ and up, except Hardline (★★½).");
+	});
+});
+
+describe("lines are claims: genres place works, they never tie them", () => {
+	// Tagged works around them, so rarity means something (each filler work has a few themes of its own).
+	const filler = () => Array.from({ length: 40 }, (_, i) => work(named(i + 100), i % 2 ? "game" : "manga", { genres: ["Action", "Adventure"], tags: [`Theme ${i}`, `Theme ${i + 1}`, "Violence"] }));
+	// The pairs the owner found meh, with their real genres and tags.
+	const meh = () => [
+		work("Vagabond", "manga", { genres: ["Historical", "Drama", "Action", "Adventure"], tags: ["Samurai", "Swordplay", "Japan", "Sengoku Period"] }),
+		work("BioShock Infinite", "game", { genres: ["Shooter", "Adventure"], tags: ["Action", "Fantasy", "Science fiction", "Horror", "Historical", "Drama"] }),
+		work("Chainsaw Man - The Movie: Reze Arc", "movie", { genres: ["Animation", "Action", "Romance", "Fantasy"] }),
+		work("Coraline", "movie", { genres: ["Animation", "Family", "Fantasy", "Horror"] }),
+		work("The Blacklist", "show", { genres: ["Drama", "Crime", "Thriller"] }),
+		work("Joker", "movie", { genres: ["Crime", "Thriller", "Drama"] }),
+		work("The Beginning After the End", "web_novel", { genres: ["Action", "Adventure", "Drama", "Fantasy", "Romance", "School Life", "Shounen", "Supernatural"], tags: ["Academy", "Elf/ves", "Magic", "Reincarnation"] }),
+		work("The Notebook", "movie", { genres: ["Romance", "Drama"] }),
+	];
+
+	test("broad shared genres never make a line or a sentence", () => {
+		const mehWorks = meh();
+		const g = buildGraph(input([...mehWorks, ...filler()]));
+		for (const [a, b] of [["Vagabond", "BioShock Infinite"], ["Chainsaw Man - The Movie: Reze Arc", "Coraline"], ["The Blacklist", "Joker"], ["The Beginning After the End", "The Notebook"]] as const) {
+			expect(between(g, a, b)).toEqual([]);
+			for (const it of g.insights) expect(it.text.includes(a) && it.text.includes(b)).toBe(false);
+		}
+		expect(g.insights.some((i) => mehWorks.some((w) => i.nodeIds.includes(w.id)))).toBe(false);
+		// The same pairs with a hundred works of genres around them still don't tie.
+		const more = Array.from({ length: 100 }, (_, i) => work(named(i + 200), "movie", { genres: [["Crime", "Drama"], ["Animation", "Fantasy"], ["Romance"]][i % 3]! }));
+		const g2 = buildGraph(input([...meh(), ...more]));
+		expect(g2.edges.filter((e) => e.type === "similar")).toEqual([]);
+	});
+
+	test("but they still place works: alike works share a region, with no line between them", () => {
+		const a = work("Crime One", "movie", { genres: ["Crime", "Heist"] });
+		const b = work("Crime Two", "movie", { genres: ["Crime", "Heist"] });
+		const g = buildGraph(input([a, b, ...Array.from({ length: 30 }, (_, i) => work(named(i), "movie", { genres: [`Genre ${i}`] }))]));
+		const [na, nb] = [g.nodes.find((n) => n.id === a.id)!, g.nodes.find((n) => n.id === b.id)!];
+		expect(between(g, "Crime One", "Crime Two")).toEqual([]);
+		expect(na.cluster).toBeGreaterThanOrEqual(0);
+		expect(na.cluster).toBe(nb.cluster);
+	});
+
+	test("two rare shared themes tie, and the reason names just them", () => {
+		const g = buildGraph(
+			input([
+				work("Berserk", "manga", { genres: ["Fantasy"], tags: ["Revenge", "Past", "Violence", "Swordplay"] }),
+				work("Vinland Saga", "manga", { genres: ["Historical"], tags: ["Revenge", "Past", "War"] }),
+				...filler(),
+			]),
+		);
+		const [e] = between(g, "Berserk", "Vinland Saga");
+		expect(e?.type).toBe("similar");
+		expect(e?.reason).toBe("Share Past and Revenge");
+	});
+
+	test("one very rare theme ties when there's more overlap besides; one merely rare theme doesn't", () => {
+		const g = buildGraph(
+			input([
+				work("Mato Seihei no Slave", "manga", { tags: ["Special Squads", "Violence", "Demon"] }),
+				work("Hellsing Ultimate", "anime", { tags: ["Special Squads", "Violence", "Vampire"] }),
+				...[0, 1, 2].map((i) => work(`Sword ${NAMES_A[i]}`, "manga", { tags: ["Swordplay", `Only ${i}`] })),
+				...filler(),
+			]),
+		);
+		expect(between(g, "Mato Seihei no Slave", "Hellsing Ultimate")[0]?.reason).toBe("Share Special Squads");
+		// Swordplay is on 3 of 45 tagged works (rare, not very rare), and those three share nothing else.
+		expect(between(g, "Sword Amber", "Sword Basalt")).toEqual([]);
+	});
+
+	test("a tag that is a genre word (or contains one) counts as a genre", () => {
+		const g = buildGraph(
+			input([
+				work("Game One", "game", { tags: ["Fantasy", "Science fiction", "Fantasy World"] }),
+				work("Game Two", "game", { tags: ["Fantasy", "Science fiction", "Fantasy World"] }),
+				work("A Novel", "book", { genres: ["Fantasy", "Science fiction"] }),
+				...filler(),
+			]),
+		);
+		expect(between(g, "Game One", "Game Two")).toEqual([]);
 	});
 });
 

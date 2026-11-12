@@ -11,7 +11,7 @@ export const EDGE_LABEL: Record<EdgeToggle, string> = {
 	note: "Your notes",
 	story: "Same story",
 	creator: "Same people",
-	similar: "Similar themes",
+	similar: "Shared themes",
 	publisher: "Same publisher",
 };
 /** Publisher ties are off by default: they tie half the games together and say little. */
@@ -240,7 +240,7 @@ const SECTION_TITLE: Record<EdgeToggle, string> = {
 	note: "In Your Notes",
 	story: "Same Story",
 	creator: "Same People",
-	similar: "Similar Themes",
+	similar: "Shared Themes",
 	publisher: "Same Publisher",
 };
 
