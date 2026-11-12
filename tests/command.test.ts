@@ -422,8 +422,13 @@ describe("previews", () => {
 		expect(plan("read tbate ch").problem).toBe("“ch” isn't a position like 250, +3 or s2e4 yet.");
 		// Words that can't become arguments are a title: add searches for Dune Messiah, log for Berserk Deluxe.
 		expect(plan("add dune messiah").search).toEqual({ query: "dune messiah", kinds: null });
-		expect(plan("read berserk deluxe").search?.query).toBe("berserk deluxe");
-		expect(plan("read berserk mar").search?.query).toBe("berserk mar");
+		// Logging is about what you have: it never looks on the sources, whatever is typed.
+		expect(plan("read berserk deluxe").search).toBeNull();
+		expect(plan("hold blood meridian").search).toBeNull();
+		expect(plan("drop blood meridian").search).toBeNull();
+		expect(plan("del dune").target).toMatchObject({ entryId: ids.dune });
+		expect(plan("read berserk mar").search).toBeNull();
+		expect(plan("add berserk mar").search?.query).toBe("berserk mar");
 	});
 
 	test("case doesn't matter, and nothing to change says so", () => {

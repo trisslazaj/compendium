@@ -20,7 +20,8 @@ import { useOpenWork } from "../lib/selection";
 // the picker, and picking a year moves you to the next row.
 //
 //   Mouse: click a year. The same year sits in the same spot on every row, so "same again" is a
-//          click straight below the last one. Month refines it; Skip moves on.
+//          click straight below the last one. A work older than the buttons reach gets one more,
+//          set apart on the left, for the year it came out. Month refines it; Skip moves on.
 //   Keys:  type a year ("2019", "19", "Mar 2019", "3/2019") and press ↩. The row starts with the
 //          year you picked last, so ↩ alone repeats it. ← → change the year, ↑ ↓ move between rows.
 //
@@ -34,7 +35,7 @@ const SORT_LABEL: Record<Sort, string> = { release: "Release Year", title: "Titl
 // The sort survives leaving the page and coming back.
 const remembered: { sort: Sort } = { sort: "release" };
 
-/** How many recent years get a button. Anything earlier is typed. */
+/** How many recent years get a button. The year the work came out gets one too; anything else is typed. */
 const YEARS_SHOWN = 10;
 
 /** Past the last row: nothing is active. */
@@ -163,7 +164,7 @@ export function RoughlyWhenPage() {
 						<p className="serif m-0 max-w-[640px] text-[17px] leading-[1.5] text-text-2">
 							When did you finish these? A year is enough, and a month if you remember it.
 						</p>
-						<p className="quiet mb-5 mt-1.5">Click a year, or type one (2019, Mar 2019) and press ↩ · ← → change the year · ↑ ↓ move</p>
+						<p className="quiet mb-5 mt-1.5">Click a year (the one set apart is when it came out), or type one (2019, Mar 2019) and press ↩ · ← → change the year · ↑ ↓ move</p>
 						<div>
 							{items.map((item, i) => (
 								<Row
@@ -318,8 +319,19 @@ function Picker({
 					return isFuture(v, today) ? [] : [{ label: `${name} ${draftYear}`, value: v, on: parsed?.ok === true && monthOf(parsed.value) === i + 1 }];
 				});
 
+	// The year it came out, when that's earlier than the buttons reach: often the year you saw it,
+	// so it gets a button of its own rather than having to be typed.
+	const releaseApart = released !== null && released < years[0]! ? released : null;
+
 	return (
 		<span className="flex items-center gap-2">
+			{releaseApart !== null && (
+				<span className="seg" role="group" aria-label="The year it came out">
+					<button type="button" className={releaseApart === draftYear ? "on" : "hover:text-text"} title={`${item.title} came out in ${releaseApart}`} onClick={() => commit(String(releaseApart))}>
+						{releaseApart}
+					</button>
+				</span>
+			)}
 			<span className="seg" role="group" aria-label="Year">
 				{years.map((y, i) => (
 					<button

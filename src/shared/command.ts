@@ -38,13 +38,18 @@ export const ACTION_WORDS: Readonly<Record<string, CommandAction>> = {
 	caught: "caught",
 	open: "open",
 	delete: "delete",
+	del: "delete",
 	remove: "delete",
 	// A note for the Commonplace: whatever follows is its words, as typed, and nothing is a title.
 	note: "note",
 };
 
-/** Actions that add a title from the sources when nothing in your library matches. */
-export const ADDING_ACTIONS: ReadonlySet<CommandAction> = new Set(["add", "start", "finish", "hold", "drop", "log"]);
+/**
+ * Actions that add a title from the sources when nothing in your library matches. Everything else
+ * (read, rate, hold, drop, delete…) is about something you already have, so it only ever looks in
+ * your library: typing "read be" must not list every book in existence.
+ */
+export const ADDING_ACTIONS: ReadonlySet<CommandAction> = new Set(["add", "start", "finish"]);
 
 /** The status a command moves an entry to, for the actions that are just a status. */
 export const ACTION_STATUS: Partial<Record<CommandAction, Status>> = {
@@ -212,6 +217,7 @@ export const COMPLETION_ORDER = [
 	"play",
 	"listen",
 	"delete",
+	"del",
 	"remove",
 ];
 

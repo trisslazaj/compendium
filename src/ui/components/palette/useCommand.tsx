@@ -31,8 +31,12 @@ export interface TitleChip {
 	shared: boolean;
 }
 
-/** Actions that look on the sources while a title is typed even when your library has a match: they're how things get added. */
-const ADDS: ReadonlySet<CommandAction> = new Set(["add", "start", "finish"]);
+/**
+ * "add" looks on the sources while a title is typed even when your library has a match: it's how
+ * things get added. "start" and "finish" are usually about something you already have, so they look
+ * on the sources only when nothing in your library matches (the plan says so, in `search`).
+ */
+const ALWAYS_ON_SOURCES: ReadonlySet<CommandAction> = new Set(["add"]);
 
 /** The command's text for the core, from the chips and what's typed after them; titleEnd once the title is a chip. */
 export function commandText(action: ActionChip, title: TitleChip | null, typed: string): { text: string; titleEnd: number | null } {
@@ -75,7 +79,7 @@ export function useCommand(o: {
 	const typedTitle = cmd ? req.text.slice(cmd.restAt, fresh?.titleEnd ?? undefined).trim() : "";
 	const search: CommandPlan["search"] = !typingTitle
 		? null
-		: (basePlan?.search ?? (ADDS.has(o.action!.action) && typedTitle ? { query: typedTitle, kinds: cmd?.kind ? [cmd.kind] : null } : null));
+		: (basePlan?.search ?? (ALWAYS_ON_SOURCES.has(o.action!.action) && typedTitle ? { query: typedTitle, kinds: cmd?.kind ? [cmd.kind] : null } : null));
 	const sources = useSourceSearch(search?.query ?? "", search?.kinds ?? null, { delay: 250 });
 
 	const rows: Row[] = [];
@@ -90,7 +94,7 @@ export function useCommand(o: {
 			}
 		}
 		// Not on the sources at all: adding it by hand is the way, at the end of the list.
-		if (ADDS.has(o.action!.action) && typedTitle && !sources.searching) rows.push({ type: "manual", group: "" });
+		if (search && typedTitle && !sources.searching) rows.push({ type: "manual", group: "" });
 	}
 
 	// The row ↑ ↓ picked, by identity, so it stays picked while the rest is typed.
