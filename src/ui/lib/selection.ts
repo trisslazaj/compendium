@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { api } from "../rpc";
 import { autoQuickLook, quickLook, type QuickLookItem } from "../components/QuickLook";
 import { centerX, dialogOpen, hoverPick, isTyping, layoutRows, neighbour, type Dir } from "./keys";
 
 export { layoutRows, neighbour };
-import { reveal, setMorphTarget, viewTransition } from "./motion";
+import { contentEl, reveal, setMorphTarget, viewTransition } from "./motion";
 
 // The selection model for every grid (Photos and Finder style): single click selects, double-click
 // or ↩ opens. The arrows move through the grid as it is laid out on screen: rows are read from the
@@ -15,6 +15,12 @@ import { reveal, setMorphTarget, viewTransition } from "./motion";
 // different length) and ← → walk the reading order. Space opens Quick Look. The mouse moves the
 // same selection: pointing at a card selects it, so + acts on the card under the pointer. No letter
 // keys: with the selection following the mouse, a stray letter would change whatever it rests on.
+//
+// Quick Look opens like a Mac's: the cover zooms out of its card into the panel while the panel and
+// a light veil fade in, and closing plays the same backwards, the cover landing on its card (theme.css,
+// "ql-open" and "ql-close"). A card that isn't on screen has nothing to zoom from or back to: the
+// panel just fades. While Quick Look is open it keeps showing its work even if an edit there moves
+// the card off the page (Home's shelves); the arrows move on from wherever the selection is.
 
 const DIRS: Record<string, Dir> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
 
@@ -78,7 +84,6 @@ interface Placed {
 export function useGridSelection<T extends { key: string }>(items: T[], opts: GridSelectionOptions<T>): GridSelection {
 	const path = useRouterState({ select: (s) => s.location.pathname });
 	const page = opts.id ?? path;
-	const meta = useQuery({ queryKey: ["libraryMeta"], queryFn: () => api.getLibraryMeta({}) });
 	const [chosen, setChosen] = useState<string | null>(() => remembered.get(page) ?? null);
 	const [qlOpen, setQlOpen] = useState(false);
 
@@ -94,18 +99,21 @@ export function useGridSelection<T extends { key: string }>(items: T[], opts: Gr
 	useEffect(() => {
 		prevItems.current = items;
 	}, [items]);
-	// Adopt the fallback, so the selection doesn't jump back if the old card reappears later.
+	// Adopt the fallback, so the selection doesn't jump back if the old card reappears later. Not
+	// while Quick Look is open: it's still showing the chosen work.
 	useEffect(() => {
-		if (selectedKey && selectedKey !== chosen) {
+		if (selectedKey && selectedKey !== chosen && !qlOpen) {
 			setChosen(selectedKey);
 			remembered.set(page, selectedKey);
 		}
-	}, [selectedKey, chosen, page]);
+	}, [selectedKey, chosen, page, qlOpen]);
 	const selected = useMemo(() => items.find((x) => x.key === selectedKey) ?? null, [items, selectedKey]);
 
 	const goalX = useRef<number | null>(null);
-	const live = useRef({ items, selectedKey, selected, opts, qlOpen, page });
-	live.current = { items, selectedKey, selected, opts, qlOpen, page };
+	const live = useRef({ items, selectedKey, selected, opts, qlOpen, page, path });
+	live.current = { items, selectedKey, selected, opts, qlOpen, page, path };
+	/** The item Quick Look is showing (it can outlive its card: see above). */
+	const qlShown = useRef<T | null>(null);
 
 	const select = useCallback((key: string | null) => {
 		setChosen(key);
@@ -121,18 +129,22 @@ export function useGridSelection<T extends { key: string }>(items: T[], opts: Gr
 				setQlOpen(false);
 				quickLook.set(null);
 			});
-		if (animate) void viewTransition(done, "ql");
-		else done();
+		if (!animate) return done();
+		// The cover zooms back only to a card that's on screen; otherwise it fades with the panel.
+		const shown = quickLook.get()?.item.key ?? null;
+		if (!onScreen(cardEl(shown))) {
+			const cover = document.querySelector<HTMLElement>("[data-quicklook] .cover");
+			if (cover) cover.style.viewTransitionName = "";
+		}
+		void viewTransition(done, "ql-close");
 	}, []);
 
-	const open = useCallback(
-		(item: T) => {
-			if (live.current.qlOpen) closeQuickLook(false);
-			setMorphTarget(cardEl(item.key));
-			live.current.opts.onOpen(item);
-		},
-		[closeQuickLook],
-	);
+	const open = useCallback((item: T) => {
+		// From Quick Look the panel's cover morphs straight into the work page: Quick Look stays up for
+		// the page change's first picture and is gone from the next (it closes with the page).
+		if (!live.current.qlOpen) setMorphTarget(cardEl(item.key));
+		live.current.opts.onOpen(item);
+	}, []);
 
 	// The selected card's cover keeps its view-transition name (so it morphs into its page and
 	// back), except while Quick Look shows it.
@@ -143,34 +155,46 @@ export function useGridSelection<T extends { key: string }>(items: T[], opts: Gr
 
 	// --- Quick Look ---
 	const qlItem = useCallback((item: T): QuickLookItem | null => {
-		const make = live.current.opts.quickLook ?? ((x: T) => autoQuickLook(x as T & Record<string, unknown>, meta.data?.tiers ?? []));
+		const make = live.current.opts.quickLook ?? ((x: T) => autoQuickLook(x as T & Record<string, unknown>));
 		const q = make(item);
 		if (!q) return null;
 		const vt = cardEl(item.key)?.querySelector<HTMLElement>("[data-vt]")?.dataset.vt;
 		return { ...q, vt: q.vt ?? vt };
-	}, [meta.data]);
+	}, []);
+
+	const show = useCallback(
+		(item: T, q: QuickLookItem) => {
+			qlShown.current = item;
+			quickLook.set({ item: q, path: live.current.path, onOpen: () => open(item), onClose: () => closeQuickLook() });
+		},
+		[open, closeQuickLook],
+	);
 
 	const openQuickLook = useCallback(() => {
 		const item = live.current.selected;
 		const q = item && qlItem(item);
 		if (!item || !q) return;
+		// Zoom out of the card only when it's on screen; a card scrolled away has nothing to zoom from.
+		const from = onScreen(cardEl(item.key)) ? q.vt : undefined;
 		void viewTransition(
 			() =>
 				flushSync(() => {
 					setQlOpen(true);
 					setMorphTarget(null);
-					quickLook.set({ item: q, onOpen: () => open(live.current.selected ?? item), onClose: () => closeQuickLook() });
+					show(item, { ...q, vt: from });
 				}),
-			"ql",
+			"ql-open",
 		);
-	}, [qlItem, open, closeQuickLook]);
+	}, [qlItem, show]);
 
-	// Quick Look follows the selection while it's open.
+	// Quick Look follows the selection while it's open; when its own card has left the page (the
+	// selection has fallen back to a neighbour), it stays on its work until the arrows move on.
+	// (Opening already showed it, with or without a cover to zoom from: that isn't redone here.)
 	useLayoutEffect(() => {
-		if (!qlOpen || !selected) return;
+		if (!qlOpen || !selected || selected.key !== chosen || selected === qlShown.current) return;
 		const q = qlItem(selected);
-		if (q) quickLook.set({ item: q, onOpen: () => open(selected), onClose: () => closeQuickLook() });
-	}, [qlOpen, selected, qlItem, open, closeQuickLook]);
+		if (q) show(selected, q);
+	}, [qlOpen, selected, chosen, qlItem, show]);
 	useEffect(() => () => quickLook.set(null), []);
 
 	// --- moving ---
@@ -189,6 +213,11 @@ export function useGridSelection<T extends { key: string }>(items: T[], opts: Gr
 			const rows = layoutRows(placed);
 			const vertical = dir === "up" || dir === "down";
 			const cur = placed.find((p) => p.key === selectedKey);
+			// A selection scrolled out of sight comes back into view first, as in Finder.
+			if (cur && !live.current.qlOpen && !onScreen(cur.el)) {
+				reveal(cur.el);
+				return;
+			}
 			if (vertical && cur && goalX.current === null) goalX.current = centerX(cur.r);
 			const next = cur ? neighbour(rows, cur.key, dir, goalX.current, opts.layout) : placed[0]!;
 			if (!vertical) goalX.current = null;
@@ -225,7 +254,7 @@ export function useGridSelection<T extends { key: string }>(items: T[], opts: Gr
 			if (!selected) return;
 			if (e.key === "Enter") {
 				e.preventDefault();
-				open(selected);
+				open(qlOpen ? (qlShown.current ?? selected) : selected);
 				return;
 			}
 			if (opts.onKey?.(e, selected)) e.preventDefault();
@@ -287,6 +316,17 @@ export function useGridSelection<T extends { key: string }>(items: T[], opts: Gr
 	);
 
 	return { selectedKey, select, bind, quickLookOpen: qlOpen };
+}
+
+/** Is (most of) this card inside the scrolling content area, where the eye can follow a cover from it? */
+function onScreen(el: Element | null | undefined): boolean {
+	if (!el) return false;
+	const r = el.getBoundingClientRect();
+	const view = contentEl()?.getBoundingClientRect() ?? { top: 0, bottom: window.innerHeight, left: 0, right: window.innerWidth };
+	if (!r.width || !r.height) return false;
+	const midY = r.top + r.height / 2;
+	const midX = r.left + r.width / 2;
+	return midY > view.top && midY < view.bottom && midX > view.left && midX < view.right;
 }
 
 /**

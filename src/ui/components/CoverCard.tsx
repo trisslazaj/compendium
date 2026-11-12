@@ -4,7 +4,7 @@ import { kindYear } from "../lib/format";
 import { kindInfo } from "../lib/kinds";
 import { bump as bumpAnim, pop, roll } from "../lib/motion";
 import { useOpenWork } from "../lib/selection";
-import { Cover, coverSrc, placeholderColor } from "./Cover";
+import { Cover, coverHeight, coverSrc, placeholderColor } from "./Cover";
 
 type Bind = { "data-sel-key": string; "aria-selected": boolean; onClick: () => void; onDoubleClick: () => void };
 
@@ -14,8 +14,14 @@ interface Props {
 	width?: number;
 	/** From useGridSelection().bind(key). Without it, a click opens the work. */
 	bind?: Bind;
-	/** "grid" shows pills and a two-line title; "tier" a single line and no pills. */
-	variant?: "grid" | "tier";
+	/**
+	 * "grid" shows pills and a two-line title; "tier" a single line and no pills. "wall" (the Library)
+	 * is the cover alone, as tall as its own shape, with the title and `sub` on a small plate under
+	 * it only while it's selected; with `captions`, under every cover as in "grid".
+	 */
+	variant?: "grid" | "tier" | "wall";
+	/** Wall only: the title and `sub` under every cover instead of on the selected one's plate. */
+	captions?: boolean;
 	/** The line under the title. Defaults to "Kind · Year". */
 	sub?: ReactNode;
 	/** Round + on hover for in-progress and caught-up cards. */
@@ -31,9 +37,10 @@ interface Props {
  * Quick Look and on the work page. Selection (lift, accent ring, tinted glow) is styled from
  * aria-selected in theme.css.
  */
-export const CoverCard = memo(function CoverCard({ card, width = 150, bind, variant = "grid", sub, onPlus, inLibrary, tip }: Props) {
+export const CoverCard = memo(function CoverCard({ card, width = 150, bind, variant = "grid", captions, sub, onPlus, inLibrary, tip }: Props) {
 	const openWork = useOpenWork();
-	const pills = variant === "grid" && width >= 120;
+	const wall = variant === "wall";
+	const pills = (variant === "grid" || wall) && width >= 120;
 	const glow = card.coverColor ?? placeholderColor(card.title, card.kind);
 	const live = card.status === "in_progress" || card.status === "caught_up";
 
@@ -52,7 +59,7 @@ export const CoverCard = memo(function CoverCard({ card, width = 150, bind, vari
 
 	return (
 		<div className={`card ${variant}`} style={{ width, ["--c" as string]: glow }} title={tip} {...bind} {...standalone}>
-			<div className="card-art" style={{ height: Math.round(width * 1.5) }}>
+			<div className="card-art" style={{ height: wall ? coverHeight(card.kind, width) : Math.round(width * 1.5) }}>
 				<Cover
 					title={card.title}
 					kind={card.kind}
@@ -97,19 +104,36 @@ export const CoverCard = memo(function CoverCard({ card, width = 150, bind, vari
 					)}
 				</Cover>
 			</div>
-			<div data-vt={`mt-${card.workId}`}>
-				<div className="card-t">{card.title}</div>
-				{variant === "grid" ? (
-					<div className="card-s">
-						<span>{sub ?? kindYear(card.kind, card.year)}</span>
-						<span ref={love} className="love">
-							{card.loved ? "♥" : ""}
-						</span>
+			{wall && !captions ? (
+				// The selected cover's caption floats over the row below, so the wall never moves.
+				bind?.["aria-selected"] && (
+					<div className="wall-cap" data-vt={`mt-${card.workId}`}>
+						<div className="wall-cap-t">
+							<span>{card.title}</span>
+							{card.loved && (
+								<span ref={love} className="love">
+									♥
+								</span>
+							)}
+						</div>
+						<div className="wall-cap-s">{sub ?? kindYear(card.kind, card.year)}</div>
 					</div>
-				) : (
-					sub !== undefined && <div className="card-s">{sub}</div>
-				)}
-			</div>
+				)
+			) : (
+				<div data-vt={`mt-${card.workId}`}>
+					<div className="card-t">{card.title}</div>
+					{variant === "grid" || wall ? (
+						<div className="card-s">
+							<span>{sub ?? kindYear(card.kind, card.year)}</span>
+							<span ref={love} className="love">
+								{card.loved ? "♥" : ""}
+							</span>
+						</div>
+					) : (
+						sub !== undefined && <div className="card-s">{sub}</div>
+					)}
+				</div>
+			)}
 		</div>
 	);
 }, sameCard);
@@ -119,6 +143,7 @@ function sameCard(a: Props, b: Props) {
 		a.card === b.card &&
 		a.width === b.width &&
 		a.variant === b.variant &&
+		a.captions === b.captions &&
 		a.sub === b.sub &&
 		a.onPlus === b.onPlus &&
 		a.inLibrary === b.inLibrary &&

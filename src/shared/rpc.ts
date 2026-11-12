@@ -74,7 +74,8 @@ export interface KindInfo {
 export type Status = "in_progress" | "caught_up" | "on_hold" | "revisit" | "hiatus" | "dropped" | "backlog" | "completed";
 export type Unit = "episode" | "chapter" | "volume" | "page" | "track" | "none";
 export type ReleaseStatus = "releasing" | "finished" | "hiatus" | "cancelled" | "upcoming";
-export type Sort = "updated" | "title" | "rating" | "year" | "added";
+/** The Library's sorts, each in its natural direction: newest touched, A to Z, best rated, newest release. */
+export type Sort = "updated" | "title" | "rating" | "year";
 
 export interface Creator {
 	name: string;
@@ -564,6 +565,8 @@ export interface LibraryQuery {
 	kind?: Kind | null;
 	q?: string;
 	sort: Sort;
+	/** The sort's other direction. Works with nothing to sort by (unrated, no year) stay last either way. */
+	reverse?: boolean;
 }
 
 // --- work relations: series, links, link suggestions, "more from" ------------------------

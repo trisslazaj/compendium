@@ -648,6 +648,71 @@ textarea,
 	[data-sel-key] {
 		scroll-margin: 28px 18px 40px;
 	}
+
+	/* The Library's wall (routes/Library.tsx, lib/wall.ts): covers placed row by row, edge to edge,
+	   no captions. Only the selected cover says what it is, on a small frosted plate that floats over
+	   the row below, so nothing moves when the selection does. */
+	.wall {
+		position: relative;
+	}
+	.wall-tile {
+		position: absolute;
+	}
+	.wall-tile:has(> .card[aria-selected="true"]) {
+		z-index: 2;
+	}
+	.wall-cap {
+		position: absolute;
+		top: calc(100% + 8px);
+		left: 50%;
+		z-index: 5;
+		width: max-content;
+		max-width: 220px;
+		padding: 4px 9px 5px;
+		border-radius: 8px;
+		background: var(--color-menu);
+		backdrop-filter: blur(20px) saturate(1.5);
+		-webkit-backdrop-filter: blur(20px) saturate(1.5);
+		box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.45), inset 0 0 0 0.5px rgb(255 255 255 / 0.1), 0 8px 22px rgb(0 0 0 / 0.32);
+		translate: -50% 0;
+		pointer-events: none;
+		animation: cap-in 140ms var(--ease-mac);
+	}
+	html.light .wall-cap {
+		box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.12), 0 6px 18px rgb(0 0 0 / 0.14);
+	}
+	/* Near the wall's edges the plate lines up with the cover instead of centring on it. */
+	.wall-tile[data-edge="start"] .wall-cap {
+		left: 0;
+		translate: none;
+	}
+	.wall-tile[data-edge="end"] .wall-cap {
+		left: auto;
+		right: 0;
+		translate: none;
+	}
+	.wall-cap-t {
+		display: flex;
+		align-items: baseline;
+		gap: 5px;
+		font-size: 12px;
+		font-weight: 600;
+		line-height: 1.3;
+	}
+	.wall-cap-t > span:first-child {
+		min-width: 0;
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
+	.wall-cap-s {
+		overflow: hidden;
+		font-size: 11px;
+		line-height: 1.35;
+		color: var(--color-text-2);
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
 	.card {
 		position: relative;
 		outline: none;
@@ -905,7 +970,7 @@ textarea,
 		align-items: center;
 		column-gap: 14px;
 		padding: 0 12px;
-		grid-template-columns: 32px minmax(180px, 2.6fr) minmax(80px, 0.9fr) minmax(90px, 1fr) minmax(110px, 1.1fr) minmax(96px, 1fr) 18px minmax(80px, 0.8fr);
+		grid-template-columns: 32px minmax(180px, 2.6fr) minmax(80px, 0.9fr) minmax(40px, 0.45fr) minmax(90px, 1fr) minmax(110px, 1.1fr) minmax(96px, 1fr) 18px minmax(80px, 0.8fr);
 	}
 	.lhead {
 		position: sticky;
@@ -930,6 +995,10 @@ textarea,
 	.th:hover,
 	.th.on {
 		color: var(--color-text);
+	}
+	/* Columns the Library doesn't sort by: a heading, not a button. */
+	.th.plain:hover {
+		color: var(--color-text-2);
 	}
 	.th svg {
 		width: 8px;
@@ -1601,14 +1670,20 @@ textarea,
 
 	/* --- Quick Look ------------------------------------------------------------------- */
 
+	/* The veil and the panel fade in as they mount (the cover zooms over them from its card; see
+	   "Quick Look" under motion below). The panel's top stays put a little above the middle, so an
+	   edit that adds a line, or flipping to a work with a longer synopsis, grows it downwards
+	   instead of moving it. */
 	.ql {
 		position: fixed;
 		inset: 0;
 		z-index: 40;
 		display: flex;
-		align-items: center;
+		align-items: flex-start;
 		justify-content: center;
+		padding-top: clamp(32px, calc(50vh - 250px), 22vh);
 		background: rgb(0 0 0 / 0.22);
+		animation: fade-in 240ms var(--ease-mac) both;
 	}
 	.qlp {
 		display: grid;
@@ -1621,10 +1696,88 @@ textarea,
 		backdrop-filter: blur(30px) saturate(1.6);
 		-webkit-backdrop-filter: blur(30px) saturate(1.6);
 		box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.5), inset 0 0 0 0.5px rgb(255 255 255 / 0.1), 0 30px 80px rgb(0 0 0 / 0.5);
-		view-transition-name: qlpanel;
+		animation: ql-in 240ms var(--ease-mac) both;
 	}
 	.qlp .cover {
 		transition: none;
+	}
+	/* The edit row: status, stars and ♥, between two hairlines like the work page's entry row. */
+	.ql-edit {
+		display: flex;
+		align-items: center;
+		gap: 16px;
+		margin-top: 14px;
+		padding: 9px 0;
+		border-block: 1px solid var(--color-line);
+	}
+	.ql-status {
+		display: flex;
+		flex: none;
+		align-items: center;
+		gap: 6px;
+		height: 24px;
+		padding: 0 8px 0 10px;
+		border-radius: 6px;
+		font-size: 12.5px;
+		color: var(--color-text);
+		background: var(--color-fill-2);
+		box-shadow: inset 0 0 0 0.5px var(--color-line), 0 1px 1px rgb(0 0 0 / 0.15);
+	}
+	.ql-status:hover,
+	.ql-status.on {
+		background: color-mix(in srgb, var(--color-text) 16%, transparent);
+	}
+	.ql-status svg {
+		width: 10px;
+		height: 10px;
+		color: var(--color-text-2);
+	}
+	/* A long tier label gives way before the ♥ does. */
+	.ql-edit > span:has([role="slider"]) {
+		min-width: 0;
+	}
+	.ql-edit > span:has([role="slider"]) > .serif {
+		min-width: 0;
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
+	.ql-love {
+		display: grid;
+		flex: none;
+		place-items: center;
+		width: 32px;
+		height: 26px;
+		margin-left: auto;
+		border-radius: 7px;
+		font-size: 16px;
+		color: var(--color-text-2);
+		background: var(--color-fill-2);
+		box-shadow: inset 0 0 0 0.5px var(--color-line);
+		transition: color 150ms;
+	}
+	.ql-love:hover {
+		color: var(--color-text);
+	}
+	.ql-love.on {
+		color: var(--color-accent);
+	}
+	.ql-love > span {
+		display: inline-block;
+	}
+	.ql-why {
+		display: block;
+		margin-top: 8px;
+		font: italic 13.5px var(--font-serif);
+		color: var(--color-text-2);
+	}
+	.ql-why span {
+		margin-left: 6px;
+		font: 500 12px var(--font-sans);
+		color: var(--color-accent);
+	}
+	.ql-why:hover span {
+		text-decoration: underline;
 	}
 	.eyebrow {
 		font-size: 11.5px;
@@ -1775,7 +1928,23 @@ textarea,
 @keyframes ql-in {
 	from {
 		opacity: 0;
-		transform: scale(0.96);
+		transform: scale(0.97);
+	}
+}
+@keyframes ql-out {
+	to {
+		opacity: 0;
+		transform: scale(0.97);
+	}
+}
+@keyframes fade-in {
+	from {
+		opacity: 0;
+	}
+}
+@keyframes cap-in {
+	from {
+		opacity: 0;
 	}
 }
 
@@ -1799,18 +1968,18 @@ textarea,
 /* Reflow (filters, status changes) and Quick Look: the page itself swaps at once; only named
    covers and captions move. */
 html[data-vt="reflow"]::view-transition-old(root),
-html[data-vt="ql"]::view-transition-old(root) {
+html[data-vt^="ql-"]::view-transition-old(root) {
 	animation: none;
 	opacity: 0;
 }
 html[data-vt="reflow"]::view-transition-new(root),
-html[data-vt="ql"]::view-transition-new(root) {
+html[data-vt^="ql-"]::view-transition-new(root) {
 	animation: none;
 }
 html[data-vt="reflow"]::view-transition-group(toolbar),
 html[data-vt="reflow"]::view-transition-group(scope),
-html[data-vt="ql"]::view-transition-group(toolbar),
-html[data-vt="ql"]::view-transition-group(scope) {
+html[data-vt^="ql-"]::view-transition-group(toolbar),
+html[data-vt^="ql-"]::view-transition-group(scope) {
 	animation-duration: 0s;
 }
 /* Home's banner, named only in a reflow: when another work becomes the most recent, the old banner
@@ -1823,11 +1992,49 @@ html[data-vt="reflow"] .banner {
 ::view-transition-new(home-banner) {
 	animation-timing-function: var(--ease-mac);
 }
-::view-transition-new(qlpanel) {
-	animation: 300ms var(--ease-mac) both ql-in;
+
+/* Quick Look (lib/selection.ts), one motion each way, everything on one clock.
+   Opening (240 ms): the cover zooms out of its card into the panel, drawn over everything, while the
+   veil and the panel fade in underneath as part of the page (their own animations above).
+   Closing (200 ms): the same backwards. The veil and the panel are named only now, so they can fade
+   out over the page, and the cover lands on its card. The panel's blur is left out of its last
+   picture: Chromium keeps a captured backdrop blur on screen until the whole transition ends.
+   The selected card's ring and coloured glow are left out of both pictures, so they don't zoom with
+   the cover; once the cover has landed, the ring eases back in. */
+html[data-vt="ql-open"]::view-transition-group(*) {
+	animation-duration: 240ms;
+}
+html[data-vt="ql-close"]::view-transition-group(*) {
+	animation-duration: 200ms;
+}
+html[data-vt="ql-close"] .ql {
+	view-transition-name: qlveil;
+}
+html[data-vt="ql-close"] .qlp {
+	view-transition-name: qlpanel;
+	backdrop-filter: none;
+	-webkit-backdrop-filter: none;
+}
+::view-transition-old(qlveil) {
+	animation: 200ms var(--ease-mac) both fade-out;
 }
 ::view-transition-old(qlpanel) {
-	animation: 180ms ease-in both fade-out;
+	animation: 200ms var(--ease-mac) both ql-out;
+}
+html[data-vt^="ql-"] .card .cover {
+	transition: none;
+}
+html[data-vt^="ql-"] .card[aria-selected="true"] .cover {
+	box-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 18px -8px var(--color-shadow);
+}
+/* The Library's caption plate would show through the panel; it comes back once the cover has landed. */
+.wall-cap {
+	transition: opacity 160ms var(--ease-mac);
+}
+html[data-vt^="ql-"] .wall-cap,
+html:has([data-quicklook]) .wall-cap {
+	opacity: 0;
+	transition: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

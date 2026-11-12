@@ -228,11 +228,12 @@ describe("library", () => {
 		const { db } = seeded();
 		const all = listLibrary(db, { status: "all", sort: "title" });
 		expect(all.counts).toMatchObject({ all: 7, completed: 4, hiatus: 1, backlog: 1, in_progress: 1, dropped: 0 });
+		// A leading "The" doesn't count: The Beginning After the End files under B.
 		expect(all.cards.map((c) => c.title)).toEqual([
+			"The Beginning After the End",
 			"Berserk",
 			"Golden Son",
 			"Mr. Robot",
-			"The Beginning After the End",
 			"Tokyo Ghoul",
 			"Unrated thing",
 			"Vinland Saga",
@@ -252,7 +253,66 @@ describe("library", () => {
 		const { db } = seeded();
 		const titles = listLibrary(db, { status: "all", sort: "rating" }).cards.map((c) => c.title);
 		expect(titles.slice(0, 2)).toEqual(["Berserk", "Vinland Saga"]);
-		expect(titles.slice(-3)).toEqual(["Mr. Robot", "The Beginning After the End", "Unrated thing"]);
+		expect(titles.slice(-3)).toEqual(["The Beginning After the End", "Mr. Robot", "Unrated thing"]);
+	});
+
+	test("rating ties follow your tier order, then ♥, then the title; reversing keeps the unrated last", () => {
+		const { db, add } = setup();
+		const ids = Object.fromEntries(
+			(
+				[
+					["Zodiac", { rating: 8 }],
+					["Alien", { rating: 8 }],
+					["Heat", { rating: 8, loved: true }],
+					["Ronin", { rating: 8 }],
+					["Top", { rating: 10 }],
+					["Low", { rating: 4 }],
+					["Nothing", {}],
+				] as const
+			).map(([title, extra]) => [title, add(title, "movie", "completed", extra).entryId]),
+		);
+		// Ronin is ranked first and Zodiac second in the ★★★★ row on the Tiers page.
+		entries.setTierRank(db, ids.Ronin!, 1);
+		entries.setTierRank(db, ids.Zodiac!, 2);
+		const titles = (reverse = false) => listLibrary(db, { status: "all", sort: "rating", reverse }).cards.map((c) => c.title);
+		expect(titles()).toEqual(["Top", "Ronin", "Zodiac", "Heat", "Alien", "Low", "Nothing"]);
+		expect(titles(true)).toEqual(["Low", "Alien", "Heat", "Zodiac", "Ronin", "Top", "Nothing"]);
+	});
+
+	test("titles skip a leading article and compare numbers as numbers", () => {
+		const { db, add } = setup();
+		for (const t of ["Resident Evil 10", "The Batman", "Resident Evil 2", "A Way Out", "An Inspector Calls", "Theodore", "Alien", "86"]) add(t, "game", "completed");
+		const titles = (reverse = false) => listLibrary(db, { status: "all", sort: "title", reverse }).cards.map((c) => c.title);
+		expect(titles()).toEqual(["86", "Alien", "The Batman", "An Inspector Calls", "Resident Evil 2", "Resident Evil 10", "Theodore", "A Way Out"]);
+		expect(titles(true)).toEqual([...titles()].reverse());
+	});
+
+	test("year is the release year, newest first, unknown years last in both directions", () => {
+		const { db, add } = setup();
+		add("Old", "movie", "completed", {}, { releaseDate: "1979" });
+		add("New", "movie", "completed", {}, { releaseDate: "2024" });
+		add("Undated", "movie", "completed");
+		add("Mid", "movie", "backlog", {}, { releaseDate: "2001" });
+		const titles = (reverse = false) => listLibrary(db, { status: "all", sort: "year", reverse }).cards.map((c) => c.title);
+		expect(titles()).toEqual(["New", "Mid", "Old", "Undated"]);
+		expect(titles(true)).toEqual(["Old", "Mid", "New", "Undated"]);
+	});
+
+	test("updated is when you last changed the entry, not when its metadata was refreshed", () => {
+		const { db, clock, ctx, add } = setup();
+		const a = add("First", "movie", "completed");
+		clock.advance(60_000);
+		const b = add("Second", "movie", "completed");
+		clock.advance(60_000);
+		add("Third", "movie", "completed");
+		clock.advance(60_000);
+		// A metadata refresh touches the work, not the entry.
+		updateWorkFields(db, b.workId, { title: "Second (refreshed)" }, clock);
+		clock.advance(60_000);
+		entries.updateEntry(ctx, a.entryId, { loved: true });
+		const titles = (reverse = false) => listLibrary(db, { status: "all", sort: "updated", reverse }).cards.map((c) => c.title);
+		expect(titles()).toEqual(["First", "Third", "Second (refreshed)"]);
+		expect(titles(true)).toEqual(["Second (refreshed)", "Third", "First"]);
 	});
 
 	test("cards carry what the grid and Quick Look show", () => {

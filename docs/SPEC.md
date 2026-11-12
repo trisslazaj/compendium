@@ -53,7 +53,7 @@ The UI talks only to `src/core`, through those typed calls. Electron is out beca
 | Styling | Tailwind v4 | Design tokens live in one CSS file (`src/ui/theme.css`, `@theme` block). Tailwind v4 has no config file. |
 | Server state | TanStack Query v5 | Wraps every RPC call: caching, loading states, retries |
 | Routing | TanStack Router | Typed routes for Home, Library, Tiers, Commonplace, Map, Browse, Stats, Review, Import, Settings, Diary, Roughly when?, Work and the catalogue page |
-| Lists | @tanstack/react-virtual | Library grid and list are virtualized; the library can reach thousands of entries |
+| Lists | Hand-rolled (no package) | The Library's wall lays its covers out itself (`src/ui/lib/wall.ts`) and draws only the rows within a screen of the view, so thousands of entries stay light; the list draws every row |
 | Database | SQLite via `bun:sqlite` | macOS's built-in SQLite (3.51 on macOS 26), with FTS5, JSON and math functions. Synchronous, one connection, real transactions. |
 | Migrations | Numbered .sql files run by a TypeScript runner on startup | Files in `src/core/db/migrations/`. A `schema_version` table tracks what has run, and each file runs in one transaction. |
 | HTTP | Bun's `fetch`, only through `src/core/net/http.ts` | The allowlist is checked on every request and every redirect hop |
@@ -101,7 +101,7 @@ The only traffic that leaves your Mac is source lookups over HTTP, each through 
 
 ## Design brief
 
-This section is for anyone proposing UI or visual design. Everything outside it is behaviour, and the design must support that behaviour. How it looks is set by the reference in [docs/design/README.md](design/README.md), which also lists the changes the mock proposes to this spec (a Home view, Quick Look, Stats as a year in covers, and a few smaller ones). They are not adopted until this spec says so. Revision 7 adopts the Home view and Stats as a year in covers, because both are built; see [Home](#home) and [Stats](#stats).
+This section is for anyone proposing UI or visual design. Everything outside it is behaviour, and the design must support that behaviour. How it looks is set by the reference in [docs/design/README.md](design/README.md), which also lists the changes the mock proposes to this spec (a Home view, Quick Look, Stats as a year in covers, and a few smaller ones). They are not adopted until this spec says so. Revision 7 adopts the Home view and Stats as a year in covers, because both are built; see [Home](#home) and [Stats](#stats). Quick Look is built too, and described under [Quick Look](#quick-look).
 
 **Character.** A personal library that reads as a wall of covers. It is quick from the keyboard without a key for every action: the ⌘K command bar records anything in one line ("read tbate 250"), a handful of keys move around (at most ten; see [Keyboard](#keyboard)), and everything else is a click away. It's for one person, so there is no onboarding funnel, no social chrome and no engagement patterns. Browse is a search tool, not a feed: it has no infinite scroll.
 
@@ -109,7 +109,7 @@ This section is for anyone proposing UI or visual design. Everything outside it 
 
 - **Shell:** a left sidebar with ten views (Home, Library, Tiers, Commonplace, Map, Browse, Stats, Review, Import, Settings). Between Import and Settings, a Hotkeys item (or `?`) opens a small card over the current view with the app's keys and a command bar cheat sheet; it isn't a view. The Cmd+K palette and a quiet status line for rate limiting and offline state work from every view.
 - **Home:** a banner for what you're into right now, the Continue shelf, the Lately diary with a link to the full Diary, and the Up Next shelf. An empty library gets a welcome instead (see [Home](#home)).
-- **Library:** status tabs with counts, medium chips, and a kind dropdown. The grid has 150 px cards at 2:3 (albums 1:1, and any custom kind with a square cover), and there is a list/table toggle.
+- **Library:** status tabs with counts, an All Media popup, a sort popup, and a wall of covers: rows of uncaptioned covers edge to edge (posters 2:3, albums and square custom kinds 1:1), in three sizes, with the title only on the selected cover; the biggest size brings titles back. A list view shares the same sort.
 - **Tiers:** one section per half-star tier with its label. Inside each, one row per medium group, in your own order (drag to rank). A final Unrated section.
 - **Commonplace:** an always-ready field to keep a note (words, a pasted picture, @ to attach works), over a wall of notes, newest first, your entries' notes and "what it changed" among them; see [Commonplace](#commonplace).
 - **Map:** the library as a graph of covers and what ties them, in named clusters, with connections worth a look; see [Map](#map).
@@ -905,27 +905,44 @@ The app has ten views in a left sidebar (Home, Library, Tiers, Commonplace, Map,
 
 ### Library (home)
 
-Home is now the first view (see [Home](#home)); the heading keeps its old name so links still work.
+Home is now the first view (see [Home](#home)); the heading keeps its old name so links still work. Code: `src/ui/routes/Library.tsx`, the wall's layout in `src/ui/lib/wall.ts`, the order in `listLibrary` (`src/core/library.ts`).
 
-- **Status tabs** across the top, in COMPENDIUM order: In progress, Caught up, On hold, Revisit, Hiatus, Dropped, Backlog, Completed, All. Each tab shows its count.
-- **Medium chips** under the tabs come from `medium_groups`: All, Manga & Anime, Light & Web Novels, Books, Shows, Movies, Games, Music. A dropdown narrows to one kind.
-- **Grid** of 150 px cover cards at 2:3 (albums 1:1, and custom kinds with a square cover). Cards stay minimal, so the covers dominate:
-  - the cover, or a generated placeholder until one exists
-  - a progress chip
-  - small markers only: ♥, a "Reread" badge or "×2", the dashed border for provisional ratings, and "why?"
-  - the title under the cover (max 2 lines)
-- **No status bar:** a card's full summary (title · creator · status and progress · stars with tier label · ♥) is in Quick Look and on the work page, which replaces stars under every card. Short confirmations and the rate-limit line float in a small pill at the bottom of the content, only while there's something to say.
-- **"All" tab** is grouped into status sections in COMPENDIUM order, each with its count. Other tabs are a single grid.
-- **Clicking or Enter** opens the full detail page.
+- **Status tabs** across the top: All first, then In Progress (with Caught Up and Hiatus), On Hold (with Revisit and Dropped), Backlog and Completed. Each shows its count, and the counts follow the media popup and the Filter field. A tab with nothing in it is hidden (one emptied by a filter falls back to All until it has something again).
+- **All Media popup** (from `medium_groups`): All Media, each group, and each kind of a group with more than one.
+- **The wall.** One continuous wall per tab, in the chosen order, with no status sections. Covers sit in justified rows: every cover in a row is the same height and keeps its shape, and each full row is stretched or shrunk a little to run exactly from edge to edge, so posters make a plain grid and an album only nudges its own row's height. The last row keeps the row height above it and starts at the left. Three sizes, from the view switch in the toolbar (Wall, Medium, Big, then List) and remembered with the other Library choices:
+  - **Wall** (rows about 144 px tall, 10 px apart) and **Medium** (about 204 px, 16 px apart): covers alone. Medium also shows the cover pills (progress chip, Reread or ×2, Why?); at Wall size the covers are too small for them.
+  - **Big** (about 255 px): the titles come back under every cover, two lines at most, with one fact under them and ♥.
+  - **The selected cover says what it is.** At Wall and Medium size the selected cover (the selection follows the mouse and the arrows) shows a small frosted plate floating just under it, over the row below, so nothing moves: the title, ♥ when loved, and one fact: the stars when sorted by rating, where you are in something you're following ("Ch. 249"), else kind and year. Near the wall's edges the plate lines up with the cover. Nothing shows on other covers.
+  - Changing the size keeps the selected cover (or, when it's off screen, the first cover on screen) in place, and the covers grow or shrink into their new places.
+  - **Only the rows near the view are drawn** (a screen above and below, plus the selected cover, so it can morph into its page and back). At 2,000 works the wall keeps under 1,000 elements and scrolls at 60 fps.
+- **Sort:** four, each with a natural direction; choosing the sort that's already on flips it, and the popup shows the direction with an arrow ("Sort: Rating ↓"). Works with nothing to sort by stay last in both directions.
+  - **Updated** (default): when you last changed the entry (an event: status, progress, rating, ♥, notes, dates). A metadata refresh changes the work, not the entry, and reordering in Tiers changes neither, so neither moves anything here. Ties (an import's batch) fall back to when it was added, then the title.
+  - **Title:** a leading "The", "A" or "An" (and leading punctuation) is skipped, and numbers compare as numbers ("Resident Evil 2" before "Resident Evil 10").
+  - **Rating:** best first; ties follow your own order from the Tiers page (`tier_rank`), then ♥, then the title. Unrated last.
+  - **Year:** the release year, newest first. Unknown years last.
+  - Date Added was dropped: on a real library it was the import order (236 of 237 entries arrived in two imports), so it said nothing that Updated doesn't.
+- **List view:** a table with thumbnail, title, kind, year, status, progress, rating, ♥ and updated. It uses the same sort as the wall: the Title, Year, Rating and Updated headings choose it (and flip it), the others are plain headings.
+- **Filter field** in the toolbar: filters the current tab through `works_fts` (titles, alternative titles and creators; one or two letters match titles and alternative titles only), the same match as the command bar's "In your library".
+- **Clicking or Enter** opens the full detail page; double-click too. Space is [Quick Look](#quick-look).
+- **No status bar:** a card's full summary is in Quick Look and on the work page. Short confirmations and the rate-limit line float in a small pill at the bottom of the content, only while there's something to say.
 - **Progress:**
-  - +1 progress on hover for In progress and Caught up cards, or `+` on the selected card.
+  - +1 progress on hover for In progress and Caught up covers, or `+` on the selected one.
   - Half steps, for chapter and volume units only (Vol. 8.5): set them on the work page's progress, or with a command (`read berserk 300.5`).
   - +1 from no progress sets 1 and clears `progress_text`.
   - Shows roll over seasons using `season_episodes`. Past the last known season, the season increments and the episode resets to 1.
-  - When progress reaches `total_units`, the card offers "Mark completed?".
-- **Sort:** recently updated (default), title, rating, year, date added.
-- **List view toggle:** a table with thumbnail, title, kind, status, progress, rating, ♥ and last updated.
-- **Filter field** in the toolbar: filters the current view through `works_fts`.
+  - When progress reaches `total_units`, the notice offers "Mark Completed".
+
+### Quick Look
+
+Space on a selected cover (in the Library, Home, Tiers, Stats, Browse and the Map) opens a frosted panel over the page: the cover, kind and year, title, creator, a few facts (progress, updated, genres, finished), the synopsis. ← → move the selection and the panel follows, ↩ or a double-click opens the work page, Space, Esc or a click outside closes. It opens only when asked, so it doesn't break the no-modals rule. Code: `src/ui/components/QuickLook.tsx`, driven by `src/ui/lib/selection.ts`.
+
+- **One row of edits**, for a work in your library: status (a popup of the eight statuses), the stars and ♥, the work page's own controls, saved through the same entry update (`useEntryActions`), so history is written the same way. Nothing else is editable here. The card behind updates while the panel stays open; in the Library the wall holds still until it closes (an edited card keeps its place even if it no longer belongs on the tab), then moves. Where a card does leave the page (Home's shelves), the panel stays on its work.
+  - **Finishing** something whose rating was provisional asks in the notice, "Finished Dune. Keep the rating?", with Change, which puts the focus on the panel's stars; no dialog opens.
+  - **Five stars** with no "What did it change?" yet shows that question under the row with a link to the work page, where it's written.
+  - **Clearing** a rating is the work page's way too: Clear next to the stars on hover, or 0 on focused stars.
+  - A work that isn't in your library has no row.
+- **Keys:** no new ones. Tab moves through status, stars and ♥ and stays in the panel while it's open; a focused button keeps Space and ↩ for itself. Focus goes back where it was when the panel closes.
+- **Motion,** like a Mac's Quick Look, from every cover grid (the Map's panel just fades in): opening (240 ms), the cover zooms out of its card into the panel, drawn over everything, while the panel and a light veil fade in; closing (200 ms) plays it backwards and the cover lands on its card. The card's selection ring stays out of the zoom and eases back in once the cover has landed. A card that isn't on screen has nothing to zoom from or back to, so the panel just fades. ↩ from Quick Look morphs the panel's cover straight into the work page's. A reflow that would start while Quick Look is opening or closing waits for it. None of it under Reduce Motion. The panel's top stays put a little above the middle, so a longer synopsis, or an edit that adds a line, grows it downwards.
 
 ### Tiers
 

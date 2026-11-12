@@ -9,7 +9,7 @@ import { getKinds } from "./customKinds";
 import type { Db } from "./db/database";
 import { systemClock, todayLocal, type Clock } from "./db/time";
 import { formatProgress } from "./entries";
-import { CARD_SELECT, cardContext, listLibrary, mediumGroups, toCard, type CardRow } from "./library";
+import { CARD_SELECT, cardContext, mediumGroups, toCard, type CardRow } from "./library";
 import { coverUrls } from "./works";
 
 const SHELF = 24;
@@ -19,9 +19,12 @@ const LATELY_DAYS = 7;
 const DIARY_PAGE_LINES = 40;
 
 export function getHome(db: Db, clock: Clock = systemClock): HomeView {
-	const cards = (status: Status, sort: "updated" | "added") => listLibrary(db, { status, sort }).cards;
+	// Home's shelves have their own order (last touched; oldest added), kept apart from the Library's sorts.
+	const ctx = cardContext(db);
+	const cards = (status: Status, order: "e.updated_at DESC" | "e.created_at DESC") =>
+		(db.query(`${CARD_SELECT} WHERE e.status = $status ORDER BY ${order}`).all({ status } as never) as CardRow[]).map((r) => toCard(r, ctx));
 	const week = lately(db, clock);
-	const cont = cards("in_progress", "updated").slice(0, SHELF);
+	const cont = cards("in_progress", "e.updated_at DESC").slice(0, SHELF);
 	return {
 		empty: !db.query("SELECT 1 FROM entries LIMIT 1").get(),
 		continue: cont,
@@ -30,7 +33,7 @@ export function getHome(db: Db, clock: Clock = systemClock): HomeView {
 		// Whether the Diary shows anything: a week with lines proves it; otherwise look for its newest
 		// day with the same walk the Diary page does.
 		hasDiary: week.length > 0 || !diaryDays(db, null, null, clock).next().done,
-		upNext: cards("backlog", "added").reverse().slice(0, SHELF),
+		upNext: cards("backlog", "e.created_at DESC").reverse().slice(0, SHELF),
 	};
 }
 

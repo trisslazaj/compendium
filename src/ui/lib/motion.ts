@@ -81,15 +81,23 @@ export function setMorphTarget(card: Element | null) {
 
 // --- transitions -----------------------------------------------------------------------
 
-export type TransitionKind = "reflow" | "ql" | "nav";
+export type TransitionKind = "reflow" | "ql-open" | "ql-close" | "nav";
 let generation = 0;
+/** A Quick Look opening or closing: a reflow waits for it rather than cut it off. */
+let quickLookMotion: Promise<void> | null = null;
 
 /**
- * Runs a DOM update inside a view transition. "reflow" and "ql" keep the page still and move only
- * the named covers; "nav" fades the page like a navigation. React state set inside `update` is
- * flushed synchronously so the new snapshot is the new state.
+ * Runs a DOM update inside a view transition. "reflow" and the Quick Look kinds keep the page still
+ * and move only the named covers (theme.css styles each by html[data-vt]); "nav" fades the page like
+ * a navigation. React state set inside `update` is flushed synchronously so the new snapshot is the
+ * new state.
+ *
+ * Starting a transition skips the one running, so a reflow that lands while Quick Look is opening or
+ * closing (an edit made in it, the Library letting its cards move once it closes) waits until that
+ * motion is done.
  */
 export function viewTransition(update: () => void | Promise<void>, kind: TransitionKind = "reflow"): Promise<void> {
+	if (kind === "reflow" && quickLookMotion) return quickLookMotion.then(() => viewTransition(update, kind));
 	const run = async () => {
 		await update();
 	};
@@ -104,14 +112,17 @@ export function viewTransition(update: () => void | Promise<void>, kind: Transit
 		if (kind === "reflow") nameElements(before);
 	});
 	t.ready.catch(() => {}); // a newer transition skipped this one: not an error
-	return t.finished
+	const finished = t.finished
 		.catch(() => {})
 		.finally(() => {
+			if (quickLookMotion === finished) quickLookMotion = null;
 			// Only the latest transition tidies up; an older one finishing mustn't strip a newer one's names.
 			if (mine !== generation) return;
 			if (root.dataset.vt === kind) delete root.dataset.vt;
 			clearDynamic();
 		});
+	if (kind === "ql-open" || kind === "ql-close") quickLookMotion = finished;
+	return finished;
 }
 
 /** Sets React state inside a reflow transition: tabs, sort, filters, toggles. */

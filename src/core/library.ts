@@ -8,20 +8,13 @@ import { KindId, Status, STATUSES } from "./kinds";
 import { getSetting } from "./settings";
 import { coverUrls, mainCreator } from "./works";
 
-const SORTS = {
-	updated: "e.updated_at DESC",
-	added: "e.created_at DESC",
-	title: "w.title COLLATE NOCASE ASC",
-	rating: "e.rating DESC NULLS LAST, w.title COLLATE NOCASE ASC",
-	year: "w.year DESC NULLS LAST, w.title COLLATE NOCASE ASC",
-} as const;
-
 export const LibraryQueryZ = z.object({
 	status: z.union([Status, z.literal("all")]),
 	group: z.string().nullable().optional(),
 	kind: KindId.nullable().optional(),
 	q: z.string().max(200).optional(),
-	sort: z.enum(["updated", "added", "title", "rating", "year"]),
+	sort: z.enum(["updated", "title", "rating", "year"]),
+	reverse: z.boolean().optional(),
 });
 
 export type CardRow = EntryRow & {
@@ -147,8 +140,45 @@ export function listLibrary(db: Db, raw: LibraryQuery) {
 
 	const statusWhere = query.status === "all" ? base : `${base ? `${base} AND` : "WHERE"} e.status = $status`;
 	const listParams = query.status === "all" ? params : { ...params, status: query.status };
-	const rows = db.query(`${CARD_SELECT} ${statusWhere} ORDER BY ${SORTS[query.sort]}`).all(listParams as never) as CardRow[];
-	return { cards: rows.map((r) => toCard(r, ctx)), counts };
+	const rows = db.query(`${CARD_SELECT} ${statusWhere}`).all(listParams as never) as CardRow[];
+	return { cards: sortCards(rows, query.sort, query.reverse ?? false).map((r) => toCard(r, ctx)), counts };
+}
+
+// --- the library's order -------------------------------------------------------------------
+// Four sorts, each with a natural direction (newest touched, A to Z, best rated, newest release).
+// Reversing flips the order, but works with nothing to sort by (unrated, no known year) stay at the
+// end either way. Sorting happens here rather than in SQL because titles sort the way people read
+// them: a leading "The", "A" or "An" is skipped and numbers compare as numbers ("Resident Evil 2"
+// before "Resident Evil 10").
+
+const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+
+/** "The Dark Knight" → "Dark Knight"; leading punctuation goes too ("[Oshi no Ko]" → "Oshi no Ko]"). */
+export function titleSortKey(title: string): string {
+	const t = title.trim().replace(/^[^\p{L}\p{N}]+/u, "");
+	return t.replace(/^(?:the|an|a)\s+(?=\S)/i, "") || t;
+}
+
+type SortRow = Pick<CardRow, "id" | "title" | "year" | "kind" | "rating" | "tier_rank" | "loved" | "updated_at" | "created_at">;
+
+export function sortCards<T extends SortRow>(rows: T[], sort: LibraryQuery["sort"], reverse = false): T[] {
+	const keys = new Map(rows.map((r) => [r, titleSortKey(r.title)]));
+	const byTitle = (a: T, b: T) =>
+		collator.compare(keys.get(a)!, keys.get(b)!) || collator.compare(a.title, b.title) || (a.year ?? 0) - (b.year ?? 0) || a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id);
+	const desc = (x: string | number, y: string | number) => (x < y ? 1 : x > y ? -1 : 0);
+	// The rating's ties follow your own order from the Tiers page, then ♥, then the title.
+	const byRank = (a: T, b: T) => (a.tier_rank ?? Infinity) - (b.tier_rank ?? Infinity) || b.loved - a.loved || byTitle(a, b);
+
+	const order: Record<LibraryQuery["sort"], { has: (r: T) => boolean; cmp: (a: T, b: T) => number }> = {
+		updated: { has: () => true, cmp: (a, b) => desc(a.updated_at, b.updated_at) || desc(a.created_at, b.created_at) || byTitle(a, b) },
+		title: { has: () => true, cmp: byTitle },
+		rating: { has: (r) => r.rating !== null, cmp: (a, b) => b.rating! - a.rating! || byRank(a, b) },
+		year: { has: (r) => r.year !== null, cmp: (a, b) => b.year! - a.year! || byTitle(a, b) },
+	};
+	const { has, cmp } = order[sort];
+	const known = rows.filter(has).sort(cmp);
+	if (reverse) known.reverse();
+	return [...known, ...rows.filter((r) => !has(r)).sort(byTitle)];
 }
 
 /** Order inside a tier row: your ranked entries by rank, then the unranked ones by title (id breaks ties). */
