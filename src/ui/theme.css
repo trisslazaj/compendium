@@ -1950,7 +1950,7 @@ html[data-vt="reflow"] .banner {
 	outline: none;
 }
 
-/* --- Commonplace: the wall, the composer, notes on the work page, Home's note of the day --------
+/* --- Commonplace: the wall, the composer, notes on the work page --------
    (routes/Commonplace.tsx, components/clips/, routes/work/Notes.tsx). Notes sit on quiet surfaces
    in the window's own material, pictures at their own shape, words in the serif. The composer is
    borderless text over a hairline that warms to the accent while you type. The @ picker is a menu
@@ -2489,70 +2489,6 @@ html[data-vt="reflow"] .banner {
 	}
 	.wnote.editing {
 		padding-right: 0;
-	}
-
-	/* Home: the note of the day */
-	.daynote {
-		max-width: 640px;
-		margin: 0 0 38px;
-	}
-	.daynote-text {
-		display: block;
-		text-align: left;
-		color: var(--color-text);
-	}
-	.daynote-words {
-		display: -webkit-box;
-		overflow: hidden;
-		-webkit-box-orient: vertical;
-		-webkit-line-clamp: 4;
-		font-size: 18px;
-		line-height: 1.45;
-		white-space: pre-wrap;
-		overflow-wrap: anywhere;
-	}
-	.daynote-words.why {
-		font-style: italic;
-	}
-	.daynote-pic {
-		display: block;
-		margin-bottom: 10px;
-		overflow: hidden;
-		border-radius: 6px;
-		box-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 18px -8px var(--color-shadow);
-	}
-	.daynote-pic > img {
-		display: block;
-		width: 100%;
-		height: 100%;
-		object-fit: cover;
-	}
-	.daynote figcaption {
-		display: flex;
-		align-items: center;
-		gap: 10px;
-		margin-top: 9px;
-		font-size: 11.5px;
-		color: var(--color-text-2);
-	}
-	.daynote-work {
-		display: flex;
-		align-items: center;
-		gap: 7px;
-		min-width: 0;
-	}
-	.daynote-work:hover .daynote-title {
-		color: var(--color-text);
-	}
-	.daynote-title {
-		min-width: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-	.daynote-pos {
-		flex: none;
-		color: var(--color-text-3);
 	}
 
 	/* a note's picture, large */

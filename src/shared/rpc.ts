@@ -1039,8 +1039,6 @@ export interface CoreApi {
 	listClips(p: { before?: string | null; limit?: number; workId?: string | null; query?: string | null }): Promise<ClipPage>;
 	/** A work's own notes (clips only), in reading order: where you were when each was attached, then the date. */
 	clipsForWork(p: { workId: string }): Promise<ClipView[]>;
-	/** One item for the day, the same all day and a different one tomorrow; null when there's nothing. `localDate` defaults to today. */
-	clipOfTheDay(p: { localDate?: string | null }): Promise<ClipView | null>;
 	/** A new note. Each attached work is stamped with where its entry is right now. */
 	createClip(p: ClipInput): Promise<ClipResult>;
 	/** Changes a note. Works that stay attached keep their stamp; newly attached ones get today's. */

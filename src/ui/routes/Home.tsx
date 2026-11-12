@@ -14,7 +14,6 @@ import { kindYear, longToday } from "../lib/format";
 import { showLibraryTab } from "./Library";
 import { StarText } from "../components/Stars";
 import { WelcomePresets, WelcomeRestore } from "../components/Welcome";
-import { NoteOfTheDay } from "../components/clips/NoteOfTheDay";
 
 type Item = EntryCard & { key: string };
 type LatelyItem = LatelyCard & { key: string };
@@ -155,9 +154,6 @@ export function HomePage() {
 								)}
 							</section>
 						)}
-
-						{/* One note from the Commonplace, a different one each day; nothing when there's none. */}
-						<NoteOfTheDay />
 
 						{/* A quiet week keeps the heading, so the way to the Diary doesn't vanish with it. */}
 						{(shelves.lately.length > 0 || d.hasDiary) && (

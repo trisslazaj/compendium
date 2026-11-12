@@ -10,7 +10,6 @@ Short notes, not specs. Nothing here is built unless it says so.
 - **Commonplace** — one kind of note that takes anything: words, a pasted picture, a link. On zero, one or several works. `note` in the bar, or just paste.
 - **Map** — node graph of the library: notes, same story, same people, similar themes. Hover, focus, "worth a look".
 - **Stats** — a written portrait that needs no dates; the years sit underneath.
-- **Moments (start)** — one old note a day on Home.
 
 ## Next up
 
@@ -25,7 +24,7 @@ Short notes, not specs. Nothing here is built unless it says so.
 
 - **Eras** — a timeline of phases ("the 2023 manhwa phase").
 - **New chapters / episodes** — tell me when something I'm caught up on has more.
-- **Moments** — resurface old finishes on Home too (notes already do).
+- **Moments** — resurface old entries, finishes and notes. Tried one note a day on Home (Nov 11) and took it off: Home stays as it is for now.
 
 ## Parked
 

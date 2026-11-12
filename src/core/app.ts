@@ -475,7 +475,6 @@ export function createCore(deps: CoreDeps): CoreApi {
 
 		listClips: (p) => clips.listClips(p),
 		clipsForWork: (p) => clips.clipsForWork(p),
-		clipOfTheDay: (p) => clips.clipOfTheDay(p),
 		createClip: (p) => clips.createClip(p),
 		updateClip: (p) => clips.updateClip(p),
 		deleteClip: (p) => clips.deleteClip(p),

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { strToU8, zipSync } from "fflate";
 import { createCore, type Shell } from "../src/core/app";
 import { BACKUP_IN_ZIP, snapshot } from "../src/core/backup";
-import { CLIPS_DIR, clipsForWork, createClip, createClipService, deleteClip, getClip, listClips, clipOfTheDay, restoreClip, updateClip } from "../src/core/clips";
+import { CLIPS_DIR, clipsForWork, createClip, createClipService, deleteClip, getClip, listClips, restoreClip, updateClip } from "../src/core/clips";
 import { createCommands } from "../src/core/command";
 import { openDatabase, transaction, type Db } from "../src/core/db/database";
 import { migrate } from "../src/core/db/migrate";
@@ -19,7 +19,7 @@ import type { CoreApi, Kind, Status, WorkInput } from "../src/shared/rpc";
 
 // The Commonplace's notes (clips in the code): migration 006, pictures read from their bytes, making,
 // changing, deleting and undoing notes, the wall with entry notes mixed in, a work's notes in reading
-// order, the note of the day, the command bar's delete, and notes in backups and Export Everything.
+// order, the command bar's delete, and notes in backups and Export Everything.
 // Temp folders only.
 
 const dirs: string[] = [];
@@ -465,25 +465,6 @@ describe("a work's notes in reading order", () => {
 		s.make({ body: "elsewhere" });
 		expect(clipsForWork(s.db, show.workId).map((c) => c.id)).toEqual([early, s1e3, s1e9, s1e9b, s2e1]);
 		expect(clipsForWork(s.db, show.workId).map((c) => c.works[0]!.positionText)).toEqual([null, "S1 E3", "S1 E9", "S1 E9", "S2 E1"]);
-	});
-});
-
-describe("the note of the day", () => {
-	test("nothing to pick: null", () => {
-		expect(clipOfTheDay(setup().db, "2026-11-11")).toBeNull();
-	});
-
-	test("the same all day, never the same two days running, and every item once before any repeats", () => {
-		const s = setup();
-		const w = s.add("Dune", "book", "completed", { note: "spice", why: "patience" });
-		for (let i = 0; i < 5; i++) s.make({ body: `note ${i}`, workIds: i % 2 ? [w.workId] : [] });
-		const n = listClips(s.db, {}).items.length;
-		expect(n).toBe(7);
-		const day = (d: number) => clipOfTheDay(s.db, new Date(Date.UTC(2026, 10, 1 + d)).toISOString().slice(0, 10))!.id;
-		expect(day(0)).toBe(day(0));
-		for (let d = 0; d < 30; d++) expect(day(d + 1)).not.toBe(day(d));
-		expect(new Set(Array.from({ length: n }, (_, d) => day(d))).size).toBe(n);
-		expect(new Set(Array.from({ length: n }, (_, d) => day(d + 100))).size).toBe(n);
 	});
 });
 

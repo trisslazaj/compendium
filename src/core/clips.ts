@@ -16,7 +16,7 @@ import type { KindRegistry } from "../shared/kinds";
 import type { ClipPage, ClipSource, ClipView, ClipWork, CoreApi, Progress, Unit as UnitT } from "../shared/rpc";
 import { getKinds } from "./customKinds";
 import { transaction, type Db } from "./db/database";
-import { nowIso, todayLocal, type Clock } from "./db/time";
+import { nowIso, type Clock } from "./db/time";
 import { ulid } from "./db/ulid";
 import { formatProgress } from "./entries";
 import { findLinks } from "../shared/links";
@@ -85,7 +85,6 @@ const ListZ = z.object({
 /** A stamp, as clip_works.at_progress holds it: the shape events use for progress. */
 const ProgressJsonZ = z.object({ season: z.number().nullable(), value: z.number().nullable(), unit: Unit.nullable(), text: z.string().nullable() });
 
-const LocalDateZ = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "A date looks like 2026-11-11.");
 
 /** Line endings made plain and the ends trimmed. A body of only spaces is no body. */
 const cleanBody = (s: string) => s.replace(/\r\n?/g, "\n").trim();
@@ -526,31 +525,6 @@ export function clipsForWork(db: Db, workId: string): ClipView[] {
 	return sorted.map((r) => views.get(r.clip_id)).filter((v): v is ClipView => v !== undefined);
 }
 
-const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
-
-/**
- * One wall item for the day, chosen from the date alone: the same all day, a different one tomorrow,
- * and every item once in n days before any comes round again. Day d takes item (d × step) mod n, with
- * step about n × 0.618 (so neighbouring days land far apart) and sharing no factor with n (so the n
- * days before a repeat each land on a different item). Items are in a fixed order (source, then id).
- * Adding or removing one reshuffles from then on. Null when there's nothing to pick.
- */
-export function clipOfTheDay(db: Db, localDate: string): ClipView | null {
-	const day = LocalDateZ.parse(localDate);
-	const [y, m, d] = day.split("-").map(Number);
-	const dayNumber = Math.floor(Date.UTC(y!, m! - 1, d!) / 86_400_000);
-	if (!Number.isFinite(dayNumber)) throw new ClipError("That isn't a date.");
-	const params: Record<string, string | number | null> = {};
-	const items = `(${wallItemsSql({}, params)})`;
-	const n = (db.query(`SELECT COUNT(*) AS n FROM ${items}`).get() as { n: number }).n;
-	if (n === 0) return null;
-	let step = Math.max(1, Math.round(n * 0.618));
-	while (gcd(step, n) !== 1) step++;
-	const index = (((dayNumber * step) % n) + n) % n;
-	const row = db.query(`SELECT source, key, at FROM ${items} ORDER BY sk LIMIT 1 OFFSET ?`).get(index) as ItemRow | null;
-	return row ? (itemViews(db, [row])[0] ?? null) : null;
-}
-
 /**
  * A link the window asks to open, if it's really in that wall item's words (a clip, or an entry's
  * note or why: "entry_note:<entryId>"), as splitLinks reads them. Null otherwise: the core never
@@ -567,7 +541,7 @@ export function linkInClip(db: Db, id: string, url: string): string | null {
 
 // --- the service the window calls (src/core/app.ts) ---------------------------------------------
 
-export type ClipMethods = Pick<CoreApi, "listClips" | "clipsForWork" | "clipOfTheDay" | "createClip" | "updateClip" | "deleteClip" | "undoDeleteClip">;
+export type ClipMethods = Pick<CoreApi, "listClips" | "clipsForWork" | "createClip" | "updateClip" | "deleteClip" | "undoDeleteClip">;
 
 /**
  * The calls the window makes. Expected refusals (a missing note, a picture that isn't one) come back
@@ -591,7 +565,6 @@ export function createClipService(ctx: ClipsCtx): ClipMethods {
 	return {
 		listClips: async (p) => listClips(db, p),
 		clipsForWork: async (p) => clipsForWork(db, z.object({ workId: Id }).parse(p).workId),
-		clipOfTheDay: async (p) => clipOfTheDay(db, p?.localDate ?? todayLocal(ctx.clock)),
 
 		async createClip(p) {
 			try {

@@ -8,7 +8,6 @@ import { previewSrc } from "../components/Cover";
 // refreshes all of them:
 //   ["clips", "wall", { workId, query }]   api.listClips, as an infinite query (pageParam → before)
 //   ["clips", "work", workId]              api.clipsForWork, the work page's notes
-//   ["clips", "day", localDate]            api.clipOfTheDay, e.g. on Home
 // A new view that draws notes (the Map's connections, say) keys its queries under "clips" too, or
 // adds its own key to CLIP_REFRESH_KEYS.
 //
@@ -18,13 +17,11 @@ import { previewSrc } from "../components/Cover";
 //   shows every entry's note and "what it changed", and a deleted entry takes them with it.
 // - A work's title or cover changing shows on its notes: the views that change works already refresh
 //   ENTRY_QUERY_KEYS, which includes "clips".
-// - Home, if it shows a note of the day, keys it ["clips", "day", date] rather than under "home".
 
 export const CLIP_KEYS = {
 	all: ["clips"] as const,
 	wall: (filter: { workId: string | null; query: string }) => ["clips", "wall", filter] as const,
 	work: (workId: string) => ["clips", "work", workId] as const,
-	day: (localDate: string) => ["clips", "day", localDate] as const,
 };
 
 /** Query keys refreshed after a note changes. */

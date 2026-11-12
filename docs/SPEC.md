@@ -887,7 +887,6 @@ The app has ten views in a left sidebar (Home, Library, Tiers, Commonplace, Map,
 - **Banner:** the most recently updated work in progress fills the top of Home, edge to edge: its cover, kind and year, title, creator, where you are (with a bar when the total is known) and a little of the synopsis, plus two buttons. The primary one does the next thing and says what it records: "Log Ch. 30", "Log S4 E2" (the same +1 as the round + on a card, season rollover and the "last one" follow-up included), or "Mark Finished" (In Progress → Completed, with the usual rating follow-up) when the work doesn't count units, its progress is a note, or it's at the known end. "Open", the cover or the title open the work page. The banner isn't part of the arrow-key selection. With nothing in progress there's no banner.
 - **Shelves and lines:** a Continue shelf (the rest of what's in progress, most recently updated first; hidden when the banner is all there is, and "Nothing in progress." when there's nothing at all), Lately (the last 7 days of the diary as covers, grouped by day; finishes are there too, so there's no Recently Finished shelf), then Up Next (backlog, oldest first).
 - **Lately → Diary:** "Show All" next to Lately opens the Diary. A quiet week keeps the heading and the link, with "Nothing in the last week."; with no diary at all, Lately is hidden.
-- **A note of the day:** between Continue and Lately, one note from the [Commonplace](#commonplace) (`clipOfTheDay`: the same all day, another tomorrow), with no box and no heading: its words in the serif (four lines at most), a picture small above them, and the work's tiny cover, title and stamp under them. The words open the Commonplace (an entry's note or "what it changed" opens its work); the work opens its page. Nothing shows when there's no note at all. Keyed `["clips", "day", date]`, so a changed note refreshes it.
 - **First launch:** an empty library shows a welcome instead: Search or Add (opens the palette), Import, and Restore from a File… (a JSON backup or an Export Everything ZIP, for a new Mac; no confirm, because there's nothing to replace and the core keeps a copy anyway). Under them, while the library is new (no `preset` chosen and no entries), the preset choice: "Plain" or "The original", previewed on hover and applied on click (see [Presets](#presets)).
 
 ### Diary
@@ -952,7 +951,7 @@ Home is now the first view (see [Home](#home)); the heading keeps its old name s
 - **A picture, large:** click it. It opens over everything at its own size, up to the window; Esc, Space or a click closes it.
 - **No keys of its own:** ⌘↩, Esc, ↑ ↓ and ↩ in the picker are how the fields work. The wall isn't an arrow-key grid: its cards are in columns, not rows, so Tab moves through them (newest first) and ↩ opens one.
 - **Opening a link** goes through the core (`openClipLink`), which opens a URL only if it's really in that note's words (`src/shared/links.ts` reads links the same way on both sides), never any URL the window sends.
-- **Elsewhere:** a work's own notes on its page, in reading order (see [Work detail](#work-detail)), and a note of the day on [Home](#home) (`clipOfTheDay`), the same all day and a different one tomorrow.
+- **Elsewhere:** a work's own notes on its page, in reading order (see [Work detail](#work-detail)). Home shows no notes.
 
 ### Map
 
@@ -1720,7 +1719,7 @@ listRoughlyWhen() · setRoughDate({ entryId, finishedOn })   // "2019", "2019-03
 
 // The Commonplace's notes (src/core/clips.ts); ClipView in src/shared/rpc.ts
 listClips({ before?, limit?, workId?, query? }): { items; next }   // the wall, newest first, entries' notes and whys included
-clipsForWork({ workId }) · clipOfTheDay({ localDate? })
+clipsForWork({ workId })
 createClip({ body, image?, workIds }) · updateClip({ id, body?, workIds?, image?, removeImage? })   // image: { data }, base64 or a data: URL
 deleteClip({ id }): { undo } · undoDeleteClip({ token })    // the last delete only
 openClipLink({ id, url })                                  // only a link that's in that note's words (src/shared/links.ts)
