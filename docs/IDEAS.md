@@ -15,6 +15,8 @@ Short notes, not specs. Nothing here is built unless it says so.
 ## Next up
 
 - **Wrapped** — a Spotify Wrapped-style year in review?
+- **Richer keywords for the Map** — movies and shows carry genres only, games only broad themes, so almost nothing counts as "similar". Pull TMDB and IGDB keywords.
+- **Draw ties by hand on the Map** — pick two works, say why.
 - **Better motion**
 - **Screen pass** — go through every screen and note what I'd change. Home is done.
 - **Date the finished ones** — 128 of 129 have no finish date (Roughly When). Wrapped and Eras wait on this.
