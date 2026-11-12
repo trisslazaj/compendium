@@ -4,7 +4,7 @@ import { openDatabase } from "../src/core/db/database";
 import { migrate } from "../src/core/db/migrate";
 import * as entries from "../src/core/entries";
 import { createClip } from "../src/core/clips";
-import { buildGraph, coverSize, exactTitle, getGraph, titleStems, type GraphInput, type GraphWork } from "../src/core/graph";
+import { buildGraph, coverSize, exactTitle, getGraph, onMap, titleStems, type GraphInput, type GraphWork } from "../src/core/graph";
 import { louvain, worstOverlap } from "../src/core/graphLayout";
 import { insertManualWork } from "../src/core/works";
 import { fitBounds, toMap, toScreen, zoomAt } from "../src/ui/components/map/camera";
@@ -56,8 +56,8 @@ const NAMES_A = "Amber Basalt Cedar Delta Ember Fable Garnet Harbor Ivory Junipe
 const NAMES_B = "Bay Crown Dune Echo Field Grove Hollow Isle Junction Keep Lantern Meadow Notch Orchard Pass Quarry Ridge Spire Thicket Vale".split(" ");
 const named = (i: number) => `${NAMES_A[i % 20]} ${NAMES_B[Math.floor(i / 20) % 20]}`;
 
-/** A seeded synthetic library: kinds, Zipf-ish creators, genres and tags, notes. */
-function synthetic(n: number, seed = 7): GraphInput {
+/** A seeded synthetic library: kinds, Zipf-ish creators, genres and tags, notes; with `backlog`, about a fifth waiting there. */
+function synthetic(n: number, seed = 7, backlog = true): GraphInput {
 	let s = seed >>> 0;
 	const rnd = () => {
 		s = (s + 0x6d2b79f5) | 0;
@@ -87,7 +87,7 @@ function synthetic(n: number, seed = 7): GraphInput {
 			tags,
 			thumb: null,
 			coverColor: "#556677",
-			status: (rated ? "completed" : "backlog") as Status,
+			status: (rated ? "completed" : backlog && rnd() < 0.45 ? "backlog" : "in_progress") as Status,
 			rating: rated ? 4 + Math.floor(rnd() * 7) : null,
 			provisional: false,
 			loved: rated && rnd() < 0.06,
@@ -318,7 +318,7 @@ describe("communities, names and layout", () => {
 	});
 
 	test("2,000 works lay out in a couple of seconds, without overlaps", () => {
-		const lib = synthetic(2000, 5);
+		const lib = synthetic(2000, 5, false);
 		const started = performance.now();
 		const g = buildGraph(lib);
 		const ms = performance.now() - started;
@@ -340,17 +340,22 @@ describe("worth a look", () => {
 			villeneuve("Incendies", { rating: 9 }),
 			villeneuve("Sicario", { status: "backlog", rating: null }),
 			work("Tokyo Ghoul", "manga", { rating: 9 }),
-			work("Tokyo Ghoul", "anime", { status: "backlog", rating: null }),
+			work("Tokyo Ghoul", "anime", { status: "on_hold", rating: null }),
 			...Array.from({ length: 20 }, (_, i) => work(named(i), "game")),
 		]);
 
-	test("a backlog work tied to favourites, an unfinished story, a creator you rate highly", () => {
+	test("an unfinished story, a creator you rate highly", () => {
 		const g = buildGraph(lib());
 		const text = g.insights.map((i) => i.text);
-		// Arrival is loved, so it comes first.
-		expect(text).toContain("Closest in your backlog to your favourites: Sicario, directed by Denis Villeneuve, like Arrival and Blade Runner 2049.");
-		expect(text).toContain("You finished Tokyo Ghoul (manga) as a manga; the anime is still in your backlog.");
-		expect(text.some((t) => t.startsWith("Every Denis Villeneuve movie you've rated is ★★★★½ or better (3 of them)"))).toBe(true);
+		expect(text).toContain("You finished Tokyo Ghoul (manga) as a manga; the anime is on hold.");
+		expect(text).toContain("Every Denis Villeneuve movie you've rated is ★★★★½ or better (3 of them).");
+	});
+
+	test("nothing says a word about the backlog", () => {
+		const g = buildGraph(lib());
+		const sicario = lib().works.find((w) => w.title === "Sicario")!;
+		expect(g.insights.every((i) => !/backlog|waiting/i.test(i.text) && !i.text.includes("Sicario"))).toBe(true);
+		expect(g.insights.some((i) => i.nodeIds.includes(sicario.id))).toBe(false);
 	});
 
 	test("sentences point at nodes that exist, vary, and stay few", () => {
@@ -372,6 +377,45 @@ describe("worth a look", () => {
 	});
 });
 
+describe("the backlog stays off the map", () => {
+	test("backlog works are never nodes, hub members, tray works, notes' ends or counted", () => {
+		const nolan = (t: string, status: Status) => work(t, "movie", { status, rating: status === "backlog" ? null : 8, creators: [{ name: "Christopher Nolan", role: "director" }], tags: ["Heist Rare"] });
+		const shown = [nolan("Inception", "completed"), nolan("Tenet", "in_progress")];
+		const waiting = [nolan("Interstellar", "backlog"), nolan("Oppenheimer", "backlog"), work("Tokyo Ghoul", "anime", { status: "backlog", rating: null })];
+		const manga = work("Tokyo Ghoul", "manga", { rating: 10, loved: true });
+		const alone = work("Alone", "book", { status: "backlog", rating: null });
+		const lib = input([...shown, ...waiting, manga, alone, ...Array.from({ length: 20 }, (_, i) => work(named(i), "game"))], {
+			links: [{ from: waiting[2]!.id, to: manga.id, relation: "adaptation_of" }],
+			series: [{ id: "s", name: "Nolan Box", workIds: [...shown, ...waiting.slice(0, 2)].map((w) => w.id) }],
+			notes: [{ id: "n", body: "Time, again", workIds: [shown[0]!.id, waiting[0]!.id] }],
+		});
+		const g = buildGraph(lib);
+		const out = new Set([...waiting, alone].map((w) => w.id));
+		expect(g.nodes.some((n) => out.has(n.id))).toBe(false);
+		expect(g.counts.works).toBe(23);
+		expect(g.counts.ties.note).toBe(0);
+		expect(g.notes).toEqual([]);
+		// Two Nolan films are left: a pair, not a hub; the series of four is a pair too (with its director said on it).
+		expect(g.nodes.some((n) => n.type !== "work")).toBe(false);
+		expect(between(g, "Inception", "Tenet").map((e) => e.reason)).toEqual(["Both in Nolan Box, by Christopher Nolan"]);
+		// The manga's anime is in the backlog: no same-story tie, so the loved manga stands alone.
+		expect(g.nodes.find((n) => n.id === manga.id)?.cluster).toBe(-1);
+		for (const it of g.insights) {
+			expect(it.nodeIds.some((id) => out.has(id))).toBe(false);
+			expect(it.parts.some((p) => p.nodeId && out.has(p.nodeId))).toBe(false);
+		}
+		expect(onMap({ status: "backlog" })).toBe(false);
+		expect(onMap({ status: "on_hold" })).toBe(true);
+	});
+
+	test("a library that's all backlog draws nothing", () => {
+		const g = buildGraph(input([work("A", "book", { status: "backlog" }), work("B", "book", { status: "backlog" })]));
+		expect(g.nodes).toEqual([]);
+		expect(g.counts.works).toBe(0);
+		expect(g.tray).toBeNull();
+	});
+});
+
 describe("getGraph reads the library", () => {
 	test("works with entries, links, series and notes", () => {
 		const db = openDatabase(":memory:");
@@ -383,14 +427,15 @@ describe("getGraph reads the library", () => {
 				return id;
 			});
 		const a = add("Arrival", "movie", "completed", ["Denis Villeneuve"]);
-		const b = add("Sicario", "movie", "backlog", ["Denis Villeneuve"]);
+		const b = add("Sicario", "movie", "in_progress", ["Denis Villeneuve"]);
 		const c = add("Story of Your Life", "book", "completed");
 		const stored = add("Not in the library", "movie", null, ["Denis Villeneuve"]);
+		const waiting = add("Dune Messiah", "book", "backlog", ["Denis Villeneuve"]);
 		db.query("INSERT INTO work_links (from_work, to_work, relation) VALUES (?, ?, 'adaptation_of')").run(a, c);
 		createClip({ db, dataDir: "/nonexistent" }, { body: "Language changes how you see time.", workIds: [a, c] });
 		const g = getGraph(db);
 		expect(g.nodes.map((n) => n.label).sort()).toEqual(["Arrival", "Sicario", "Story of Your Life"]);
-		expect(g.nodes.some((n) => n.id === stored)).toBe(false);
+		expect(g.nodes.some((n) => n.id === stored || n.id === waiting)).toBe(false);
 		const ia = g.nodes.findIndex((n) => n.id === a);
 		const ic = g.nodes.findIndex((n) => n.id === c);
 		const ib = g.nodes.findIndex((n) => n.id === b);
@@ -404,18 +449,17 @@ describe("getGraph reads the library", () => {
 describe("the window's map helpers", () => {
 	const view = () => {
 		const nolan = ["Inception", "Tenet", "Memento"].map((t) => work(t, "movie", { creators: [{ name: "Christopher Nolan", role: "director" }] }));
-		const pub = ["Game A", "Game B"].map((t) => work(t, "game", { rating: null, status: "backlog", creators: [{ name: "Pub Co", role: "publisher" }] }));
+		const pub = ["Game A", "Game B"].map((t) => work(t, "game", { rating: null, status: "in_progress", creators: [{ name: "Pub Co", role: "publisher" }] }));
 		return buildGraph(input([...nolan, ...pub, work("Lonely", "book")]));
 	};
-	const filters = (over: Partial<Filters> = {}): Filters => ({ groups: null, ratedOnly: false, types: { ...DEFAULT_TOGGLES }, only: null, ...over });
+	const filters = (over: Partial<Filters> = {}): Filters => ({ groups: null, types: { ...DEFAULT_TOGGLES }, only: null, ...over });
 
 	test("filters hide works without moving anything; publisher ties start off", () => {
 		const model = buildModel(view());
 		const all = visibility(model, filters(), (k) => k);
 		const pubEdge = model.edges.findIndex((e) => e.weak);
 		expect(all.edge[pubEdge]).toBe(0);
-		const rated = visibility(model, filters({ ratedOnly: true }), (k) => k);
-		expect(rated.works).toBe(4);
+		expect(all.works).toBe(6);
 		const movies = visibility(model, filters({ groups: new Set(["movie"]) }), (k) => k);
 		expect(movies.works).toBe(3);
 		const withPub = visibility(model, filters({ types: { ...DEFAULT_TOGGLES, publisher: true } }), (k) => k);

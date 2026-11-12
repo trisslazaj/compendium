@@ -77,8 +77,9 @@ export interface Scene {
 	focus: boolean;
 	theme: Theme;
 	atlas: CoverAtlas;
-	/** Top of each cluster on the map, for its label. */
+	/** Top and bottom of each cluster on the map, for its label. */
 	clusterTop: Float32Array;
+	clusterBottom: Float32Array;
 	now: number;
 }
 
@@ -168,6 +169,9 @@ export function render(ctx: CanvasRenderingContext2D, s: Scene): boolean {
 	const lit = s.lit;
 	const widthScale = Math.min(1.3, Math.max(0.75, Math.sqrt(k)));
 
+	// Screen space taken by words, so later ones don't land on top.
+	const occupied = new Occupied();
+
 	// --- the tray of works tied to nothing ---
 	const tray = model.view.tray;
 	let trayFade = 0;
@@ -187,6 +191,7 @@ export function render(ctx: CanvasRenderingContext2D, s: Scene): boolean {
 		ctx.textBaseline = "top";
 		ctx.textAlign = "left";
 		ctx.fillText(tray.label, tx, ty + 8);
+		occupied.take(tx, ty, Math.max(ctx.measureText(tray.label).width, tray.w * k), 24);
 		ctx.globalAlpha = 1;
 	}
 
@@ -264,7 +269,6 @@ export function render(ctx: CanvasRenderingContext2D, s: Scene): boolean {
 	for (const i of late) if (drawNode(ctx, s, i, SX, SY, onScreen, covers)) animating = true;
 
 	// --- labels: the hovered and selected first, then lit, hubs, then titles by rating ---
-	const occupied = new Occupied();
 	const sans = "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', sans-serif";
 	const serif = "ui-serif, 'New York', 'Iowan Old Style', Charter, Georgia, serif";
 	ctx.textBaseline = "top";
@@ -359,6 +363,18 @@ export function render(ctx: CanvasRenderingContext2D, s: Scene): boolean {
 	// --- cluster names, far out ---
 	const fadeOut = Math.min(1, Math.max(0, (LOD.clusterLabelsGone - k) / 0.3));
 	if (fadeOut > 0 && !s.focus) {
+		// Covers on screen, so a name can go where it covers none of another cluster's.
+		const covered = new Occupied();
+		for (let i = 0; i < nodes.length; i++) {
+			const n = nodes[i]!;
+			if (!vis.node[i] || fade[i]! < 0.5) continue;
+			const sx = SX(x[i]!);
+			const sy = SY(y[i]!);
+			const hw = covers || n.type !== "work" ? Math.max(4, (n.w * k) / 2) : Math.max(2, n.w * k * 0.55);
+			const hh = covers || n.type !== "work" ? Math.max(4, (n.h * k) / 2) : hw;
+			if (!onScreen(sx, sy, 0)) continue;
+			covered.take(sx - hw, sy - hh, 2 * hw, 2 * hh);
+		}
 		// Biggest first; a cluster too small on screen to need a name, or whose name would land on another's, goes without.
 		const byCluster = clusterOrder(model);
 		const shownIn = visibleInClusters(model, vis);
@@ -368,8 +384,7 @@ export function render(ctx: CanvasRenderingContext2D, s: Scene): boolean {
 			const top = s.clusterTop[ci]!;
 			if (!Number.isFinite(top)) continue;
 			const sx = SX(c.x);
-			const sy = SY(top) - 34;
-			if (!onScreen(sx, sy, 200)) continue;
+			if (!onScreen(sx, SY(top), 200)) continue;
 			const dim = lit ? 0.35 : 1;
 			ctx.font = `600 14px ${serif}`;
 			const name = fit(ctx, c.label, 240);
@@ -377,9 +392,15 @@ export function render(ctx: CanvasRenderingContext2D, s: Scene): boolean {
 			const subW = ctx.measureText(c.sub).width;
 			ctx.font = `600 14px ${serif}`;
 			const w2 = Math.max(ctx.measureText(name).width, subW) + 8;
-			if (!occupied.fits(sx - w2 / 2, sy, w2, 32)) continue;
-			label(name, sx, sy, ctx.font, t.text, fadeOut * dim * 0.92, true);
-			label(c.sub, sx, sy + 17, `400 11px ${sans}`, t.text3, fadeOut * dim, true);
+			// Always above its cluster, so a name never reads as its neighbour's; it slides sideways (up to
+			// half its width) to clear another cluster's covers, and stays centred when nothing clears.
+			const sy = SY(top) - 34;
+			const free = (cx: number) => occupied.fits(cx - w2 / 2, sy, w2, 32);
+			const clear = (cx: number) => free(cx) && covered.fits(cx - w2 / 2, sy, w2, 32);
+			const cx = [0, -0.25, 0.25, -0.5, 0.5].map((f) => sx + f * w2).find(clear) ?? (free(sx) ? sx : null);
+			if (cx === null) continue;
+			label(name, cx, sy, ctx.font, t.text, fadeOut * dim * 0.92, true);
+			label(c.sub, cx, sy + 17, `400 11px ${sans}`, t.text3, fadeOut * dim, true);
 		}
 	}
 

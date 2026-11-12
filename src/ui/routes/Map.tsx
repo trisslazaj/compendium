@@ -30,8 +30,8 @@ import { setMorphTarget } from "../lib/motion";
 import { useOpenWork } from "../lib/selection";
 import "../components/map/map.css";
 
-// The Map (docs/SPEC.md, "Map"): your library as a graph of works and what ties them, laid out
-// by the core so it looks the same every time you open it. Filters narrow it without moving
+// The Map (docs/SPEC.md, "Map"): your library as a graph of works and what ties them (the backlog
+// stays off it: the core leaves it out), laid out by the core so it looks the same every time you open it. Filters narrow it without moving
 // anything; Focus pulls one work's neighbourhood into its own layout. Keys are the ones the app
 // already has: arrows hop to the nearest work that way, ↩ opens, Space is Quick Look, Esc steps
 // back out (Quick Look, then Focus, then the selection).
@@ -39,7 +39,6 @@ import "../components/map/map.css";
 /** What stays as you left it while the app is open. */
 const remembered = {
 	groups: null as string[] | null,
-	ratedOnly: false,
 	types: { ...DEFAULT_TOGGLES } as Record<EdgeToggle, boolean>,
 	selected: null as string | null,
 };
@@ -56,7 +55,6 @@ export function MapPage() {
 	const canvas = useRef<MapCanvasHandle>(null);
 
 	const [groups, setGroups] = useState<Set<string> | null>(() => (remembered.groups ? new Set(remembered.groups) : null));
-	const [ratedOnly, setRatedOnly] = useState(remembered.ratedOnly);
 	const [types, setTypes] = useState(remembered.types);
 	const [selectedId, setSelectedId] = useState<string | null>(remembered.selected);
 	const [selectedEdge, setSelectedEdge] = useState(-1);
@@ -64,14 +62,14 @@ export function MapPage() {
 	const [insight, setInsight] = useState<GraphInsight | null>(null);
 	const [qlOpen, setQlOpen] = useState(false);
 	useEffect(() => {
-		Object.assign(remembered, { groups: groups ? [...groups] : null, ratedOnly, types, selected: selectedId });
-	}, [groups, ratedOnly, types, selectedId]);
+		Object.assign(remembered, { groups: groups ? [...groups] : null, types, selected: selectedId });
+	}, [groups, types, selectedId]);
 
 	const model = useMemo(() => (graph.data ? buildModel(graph.data) : null), [graph.data]);
 	const mediumGroups: MediumGroup[] = meta.data?.groups ?? [];
 	const groupOf = useCallback((kind: string) => mediumGroups.find((g) => g.kinds.includes(kind))?.id ?? `kind:${kind}`, [mediumGroups]);
 
-	const filters: Filters = useMemo(() => ({ groups, ratedOnly, types, only: null }), [groups, ratedOnly, types]);
+	const filters: Filters = useMemo(() => ({ groups, types, only: null }), [groups, types]);
 	const vis = useMemo(() => (model ? visibility(model, filters, groupOf) : null), [model, filters, groupOf]);
 
 	const selected = model && selectedId ? (model.byId.get(selectedId) ?? -1) : -1;
@@ -265,8 +263,8 @@ export function MapPage() {
 			<>
 				<PageChrome title="Map" />
 				<div className="empty">
-					<b>Your map starts with your library</b>
-					Add what you've read, watched and played, and this draws what ties it all together.
+					<b>Nothing on your map yet</b>
+					It draws what ties together what you've read, watched and played. Your backlog stays off it until you start something.
 					<div className="actions">
 						<button type="button" className="btn btn-primary" onClick={() => setPaletteOpen(true)}>
 							Search or Add
@@ -303,16 +301,6 @@ export function MapPage() {
 									<span>{groupCounts.get(g.id)}</span>
 								</button>
 							))}
-						</div>
-						<div className="scope-right">
-							<div className="seg">
-								<button type="button" aria-pressed={!ratedOnly} onClick={() => setRatedOnly(false)}>
-									Everything
-								</button>
-								<button type="button" aria-pressed={ratedOnly} onClick={() => setRatedOnly(true)}>
-									Rated
-								</button>
-							</div>
 						</div>
 					</>
 				}

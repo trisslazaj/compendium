@@ -93,7 +93,6 @@ export function boundsOf(nodes: GraphNode[], indices: Iterable<number>, xs?: Arr
 export interface Filters {
 	/** Medium groups to show; null shows every group. */
 	groups: Set<string> | null;
-	ratedOnly: boolean;
 	types: Record<EdgeToggle, boolean>;
 	/** In focus: only these nodes. */
 	only: Set<number> | null;
@@ -109,7 +108,7 @@ export interface Visibility {
 }
 
 /**
- * What the filters leave on screen. Works first (medium group, rated), then ties whose type is
+ * What the filters leave on screen. Works first (medium group), then ties whose type is
  * switched on between visible works, then hubs that still tie two or more visible works.
  */
 export function visibility(model: MapModel, f: Filters, groupOf: (kind: string) => string): Visibility {
@@ -122,7 +121,6 @@ export function visibility(model: MapModel, f: Filters, groupOf: (kind: string) 
 		if (x.type !== "work") return;
 		if (f.only && !f.only.has(i)) return;
 		if (f.groups && !f.groups.has(groupOf(x.kind ?? ""))) return;
-		if (f.ratedOnly && x.rating === null) return;
 		node[i] = 1;
 		works++;
 	});

@@ -1154,7 +1154,7 @@ export interface GraphInsightPart {
 /** A connection worth noticing, written as a plain sentence, with the nodes it refers to. */
 export interface GraphInsight {
 	id: string;
-	kind: "backlog" | "story" | "creator" | "bridge" | "unlikely" | "alone" | "note" | "across";
+	kind: "story" | "creator" | "bridge" | "unlikely" | "alone" | "note" | "across";
 	text: string;
 	parts: GraphInsightPart[];
 	nodeIds: string[];

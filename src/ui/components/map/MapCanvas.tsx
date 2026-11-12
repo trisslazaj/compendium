@@ -78,6 +78,7 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(p
 		homeX: Float32Array;
 		homeY: Float32Array;
 		clusterTop: Float32Array;
+		clusterBottom: Float32Array;
 		hover: number;
 		hoverEdge: number;
 		camAnim: CamAnim | null;
@@ -100,6 +101,7 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(p
 		homeX: new Float32Array(0),
 		homeY: new Float32Array(0),
 		clusterTop: new Float32Array(0),
+		clusterBottom: new Float32Array(0),
 		hover: -1,
 		hoverEdge: -1,
 		camAnim: null,
@@ -170,6 +172,7 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(p
 			theme: s.theme ?? (s.theme = readTheme()),
 			atlas: s.atlas!,
 			clusterTop: s.clusterTop,
+			clusterBottom: s.clusterBottom,
 			now,
 		};
 		const fading = render(ctx, scene);
@@ -224,8 +227,11 @@ export const MapCanvas = forwardRef<MapCanvasHandle, Props>(function MapCanvas(p
 		s.y = Float32Array.from(s.homeY);
 		s.fade = new Float32Array(n).fill(1);
 		s.clusterTop = new Float32Array(m.view.clusters.length).fill(Infinity);
+		s.clusterBottom = new Float32Array(m.view.clusters.length).fill(-Infinity);
 		m.nodes.forEach((x) => {
-			if (x.cluster >= 0 && x.type === "work") s.clusterTop[x.cluster] = Math.min(s.clusterTop[x.cluster]!, x.y - x.h / 2);
+			if (x.cluster < 0 || x.type !== "work") return;
+			s.clusterTop[x.cluster] = Math.min(s.clusterTop[x.cluster]!, x.y - x.h / 2);
+			s.clusterBottom[x.cluster] = Math.max(s.clusterBottom[x.cluster]!, x.y + x.h / 2);
 		});
 		s.nodeAnim = null;
 		s.hover = -1;

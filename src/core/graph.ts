@@ -1,5 +1,6 @@
-// The Map's graph (docs/SPEC.md, "Map"): every work in your library, what ties them and why, the
-// communities they fall into, a layout (graphLayout.ts), and a few connections worth a look.
+// The Map's graph (docs/SPEC.md, "Map"): every work in your library you've started, finished or
+// rated (never the backlog: see onMap), what ties them and why, the communities they fall into, a
+// layout (graphLayout.ts), and a few connections worth a look.
 // buildGraph is pure (plain data in, plain data out) so it can be tested without a database;
 // getGraph reads the library and calls it.
 //
@@ -526,13 +527,19 @@ const collisionRadius = (n: { type: GraphNode["type"]; w: number; h: number }) =
 
 // --- the graph -----------------------------------------------------------------------------------
 
+/** Only works you've started, finished or rated are on the map: never the backlog. */
+export const onMap = (w: Pick<GraphWork, "status">) => w.status !== "backlog";
+
 /** Builds the whole map from plain data. Deterministic: the same library always gives the same map. */
 export function buildGraph(input: GraphInput, opts: GraphOptions = {}): GraphView {
 	const now = opts.now ?? (() => performance.now());
 	const started = now();
 	const kinds = opts.kinds ?? createKindRegistry([]);
 	const groupOf = opts.groupOf ?? ((k: string) => k);
-	const works = [...input.works].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+	// The backlog stays off the map: only what you've started, finished or rated is drawn. Filtered
+	// here, so it holds whatever the caller passes; links, series and notes that lead to a backlog
+	// work simply find nothing at that end.
+	const works = input.works.filter(onMap).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 	const index = new Map(works.map((w, i) => [w.id, i]));
 	const W = works.length;
 
@@ -987,10 +994,11 @@ interface Tie {
 	features?: string[];
 }
 
-const appeal = (w: GraphWork) => (w.status === "backlog" ? 0 : w.loved ? 1 : (w.rating ?? 0) >= 10 ? 0.9 : (w.rating ?? 0) >= 9 ? 0.75 : (w.rating ?? 0) >= 8 ? 0.35 : 0);
+/** How much you like a work, for picking which of several to name: loved first, then by rating. */
+const appeal = (w: GraphWork) => (w.loved ? 1 : (w.rating ?? 0) >= 10 ? 0.9 : (w.rating ?? 0) >= 9 ? 0.75 : (w.rating ?? 0) >= 8 ? 0.35 : 0);
 
+/** How the unfinished half of a story stands. */
 const STATUS_PHRASE: Partial<Record<Status, string>> = {
-	backlog: "is still in your backlog",
 	in_progress: "is still in progress",
 	on_hold: "is on hold",
 	revisit: "is waiting for a revisit",
@@ -1025,6 +1033,8 @@ function findInsights(ctx: InsightCtx): GraphInsight[] {
 		const w = works[i]!;
 		return { text: titleCount.get(exactTitle(w.title))! > 1 ? `${w.title} (${kinds.info(w.kind).noun})` : w.title, nodeId: w.id };
 	};
+	/** A title with its kind, for sentences that compare media: "Joker (movie)". */
+	const withKind = (i: number): GraphInsightPart => ({ text: `${works[i]!.title} (${kinds.info(works[i]!.kind).noun})`, nodeId: works[i]!.id });
 	const noun = (i: number) => kinds.info(works[i]!.kind).noun;
 	/** What each sentence is about, so two sentences are never about the same thing. */
 	const subjectsOf = new Map<GraphInsight, string[]>();
@@ -1039,43 +1049,7 @@ function findInsights(ctx: InsightCtx): GraphInsight[] {
 		subjectsOf.set(it, subjects ?? parts.filter((p) => p.nodeId).map((p) => p.nodeId!));
 		return it;
 	};
-	const found: Record<GraphInsight["kind"], GraphInsight[]> = { backlog: [], story: [], creator: [], bridge: [], unlikely: [], alone: [], note: [], across: [] };
-
-	// Closest in the backlog to your favourites: a good next thing to start.
-	const backlog = works
-		.map((w, i) => {
-			if (w.status !== "backlog") return null;
-			let score = 0;
-			const parts = new Map<string, { tie: Tie; score: number; js: number[] }>();
-			for (const t of ties[i]!) {
-				const a = appeal(works[t.j]!);
-				if (a <= 0) continue;
-				const weight = t.type === "similar" ? 0.6 * t.strength : t.type === "creator" ? 0.8 : 1;
-				score += weight * a;
-				const key = t.group ? t.group.key : `${t.type}:${t.j}`;
-				const had = parts.get(key) ?? { tie: t, score: 0, js: [] };
-				had.score += weight * a;
-				had.js.push(t.j);
-				parts.set(key, had);
-			}
-			if (score < 0.6) return null;
-			const top = [...parts.values()].sort((x, y) => y.score - x.score || x.js[0]! - y.js[0]!)[0]!;
-			return { i, score, top };
-		})
-		.filter((x): x is NonNullable<typeof x> => x !== null)
-		.sort((a, b) => b.score - a.score || a.i - b.i);
-	backlog.slice(0, 2).forEach(({ i, top }, k) => {
-		const favs = [...new Set(top.js)].sort((a, b) => appeal(works[b]!) - appeal(works[a]!) || a - b).slice(0, 2);
-		const favParts = favs.flatMap((j, x) => (x === 0 ? [title(j)] : [{ text: " and " }, title(j)]));
-		const head: GraphInsightPart[] = [{ text: k === 0 ? "Closest in your backlog to your favourites: " : "Also close to what you love: " }, title(i)];
-		let because: GraphInsightPart[];
-		const g = top.tie.group;
-		if (top.tie.type === "creator" && g) because = [{ text: `, ${roleVerb(g.roles.get(i) ?? g.role ?? "creator")} ${g.name}, like ` }, ...favParts, { text: "." }];
-		else if (top.tie.type === "similar") because = [{ text: `, which shares ${listText(top.tie.features ?? []) || "a lot"} with ` }, ...favParts, { text: "." }];
-		else if (top.tie.type === "note") because = [{ text: ", in a note with " }, ...favParts, { text: "." }];
-		else because = [{ text: ", the same story as " }, ...favParts, { text: "." }];
-		found.backlog.push(make("backlog", works[i]!.id, [...head, ...because], top.tie.hub >= 0 ? [nodes[top.tie.hub]!.id] : [], [works[i]!.id]));
-	});
+	const found: Record<GraphInsight["kind"], GraphInsight[]> = { story: [], creator: [], bridge: [], unlikely: [], alone: [], note: [], across: [] };
 
 	// The same story, finished on one side and not the other.
 	const storyPairs: { a: number; b: number; series: boolean; score: number }[] = [];
@@ -1085,7 +1059,7 @@ function findInsights(ctx: InsightCtx): GraphInsight[] {
 			if (t.type !== "story") continue;
 			const other = works[t.j]!;
 			if (!STATUS_PHRASE[other.status]) continue;
-			storyPairs.push({ a, b: t.j, series: t.group !== null && t.group.priority !== 2, score: (works[a]!.rating ?? 7) + (other.status === "backlog" ? 1 : 0.5) + (works[a]!.loved ? 1 : 0) });
+			storyPairs.push({ a, b: t.j, series: t.group !== null && t.group.priority !== 2, score: (works[a]!.rating ?? 7) + (works[a]!.loved ? 1 : 0) });
 		}
 	}
 	const usedStory = new Set<number>();
@@ -1109,10 +1083,10 @@ function findInsights(ctx: InsightCtx): GraphInsight[] {
 		.filter((g, i, all) => g.type === "creator" && all.indexOf(g) === i)
 		.map((g) => {
 			const strong = g.members.filter((m) => !g.weak.has(m));
-			const rated = strong.filter((m) => works[m]!.rating !== null && works[m]!.status !== "backlog");
+			const rated = strong.filter((m) => works[m]!.rating !== null);
 			const ratings = rated.map((m) => works[m]!.rating!);
 			const mean = ratings.reduce((s, r) => s + r, 0) / Math.max(1, ratings.length);
-			return { g, strong, rated, min: Math.min(...ratings), mean };
+			return { g, rated, min: Math.min(...ratings), mean };
 		})
 		.filter((c) => c.rated.length >= 3 && c.mean >= 8)
 		.sort((a, b) => Number(b.min >= 8) - Number(a.min >= 8) || b.mean - a.mean || b.rated.length - a.rated.length || a.g.key.localeCompare(b.g.key));
@@ -1120,7 +1094,6 @@ function findInsights(ctx: InsightCtx): GraphInsight[] {
 		const hub = hubs.find((h) => h.group === c.g);
 		const nameP: GraphInsightPart = { text: c.g.name, nodeId: hub ? nodes[hub.node]!.id : undefined };
 		const sameKind = c.rated.every((m) => works[m]!.kind === works[c.rated[0]!]!.kind);
-		const waiting = c.strong.filter((m) => works[m]!.status === "backlog").sort((a, b) => a - b);
 		const parts: GraphInsightPart[] =
 			c.min >= 8
 				? sameKind
@@ -1131,8 +1104,7 @@ function findInsights(ctx: InsightCtx): GraphInsight[] {
 						? [{ text: "You've rated everything by " }, nameP, { text: ` ${starText(10)} (all ${c.rated.length})` }]
 						: [{ text: "Everything by " }, nameP, { text: ` you've rated is ${starText(c.min)} or better (${c.rated.length} of them)` }]
 				: [{ text: "You rate " }, nameP, { text: ` highly: ${starText(Math.round(c.mean))} on average across ${c.rated.length}` }];
-		if (waiting.length) parts.push({ text: "; " }, title(waiting[0]!), { text: waiting.length > 1 ? ` and ${waiting.length - 1} more are waiting.` : " is still waiting." });
-		else parts.push({ text: "." });
+		parts.push({ text: "." });
 		found.creator.push(make("creator", c.g.key, parts, c.rated.map((m) => works[m]!.id), [c.g.key]));
 	}
 
@@ -1182,10 +1154,10 @@ function findInsights(ctx: InsightCtx): GraphInsight[] {
 		found.unlikely.push(
 			make("unlikely", `${works[e.a]!.id}:${works[e.b]!.id}`, [
 				{ text: "An unlikely pair: " },
-				title(e.a),
-				{ text: ` (${noun(e.a)}) and ` },
-				title(e.b),
-				{ text: ` (${noun(e.b)}) share ${listText(p?.features ?? [])}.` },
+				withKind(e.a),
+				{ text: " and " },
+				withKind(e.b),
+				{ text: ` share ${listText(p?.features ?? [])}.` },
 			]),
 		);
 	}
@@ -1239,10 +1211,10 @@ function findInsights(ctx: InsightCtx): GraphInsight[] {
 				[
 				{ text: x.g.name, nodeId: hub ? nodes[hub.node]!.id : undefined },
 				{ text: " is behind both " },
-				title(a),
-				{ text: ` (${noun(a)}) and ` },
-				title(b),
-				{ text: ` (${noun(b)}).` },
+				withKind(a),
+				{ text: " and " },
+				withKind(b),
+				{ text: "." },
 				],
 				[],
 				[x.g.key],
@@ -1251,7 +1223,7 @@ function findInsights(ctx: InsightCtx): GraphInsight[] {
 	}
 
 	// A varied list: one of each kind first, then seconds, at most eight, and no work the subject of two.
-	const firstRound: GraphInsight["kind"][] = ["backlog", "note", "story", "creator", "unlikely", "bridge", "across", "alone"];
+	const firstRound: GraphInsight["kind"][] = ["note", "story", "creator", "unlikely", "bridge", "across", "alone"];
 	const out: GraphInsight[] = [];
 	const subjects = new Set<string>();
 	for (let round = 0; round < 3 && out.length < 8; round++) {
@@ -1307,7 +1279,7 @@ export function readGraphInput(db: Db): GraphInput {
 		.query(
 			`SELECT w.id, w.kind, w.title, w.year, w.creators, w.genres, w.tags, w.cover_file, w.cover_color, w.updated_at,
 			        e.status, e.rating, e.rating_provisional, e.loved
-			 FROM works w JOIN entries e ON e.work_id = w.id ORDER BY w.id`,
+			 FROM works w JOIN entries e ON e.work_id = w.id WHERE e.status <> 'backlog' ORDER BY w.id`,
 		)
 		.all() as WorkRow[];
 	const works: GraphWork[] = rows.map((r) => ({
