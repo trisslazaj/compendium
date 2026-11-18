@@ -10,6 +10,8 @@ Short notes, not specs. Nothing here is built unless it says so.
 - **Commonplace** — one kind of note that takes anything: words, a pasted picture, a link. On zero, one or several works. `note` in the bar, or just paste.
 - **Map** — node graph of the library: notes, same story, same people, similar themes. Hover, focus, "worth a look".
 - **Stats** — a written portrait that needs no dates; the years sit underneath.
+- **Pick** — say what you're in the mood for (backlog, paused, an old favourite, something new; genre, length, decade) and get one work back with the reason. ⌘0.
+- **Where to Find** — a menu of search links by kind on every work, editable in Settings.
 
 ## Next up
 
@@ -33,6 +35,7 @@ Short notes, not specs. Nothing here is built unless it says so.
 
 ## Floated by Claude, not picked
 
+- Pick, further: a `pick` word in the command bar; "finished releases only"; sequels of things you finished; real streaming availability from TMDB's watch providers
 - Canon page (five-star works with "what it changed")
 - Threads ("led me to", "reminds me of")
 - ★ vs ♥ shelves

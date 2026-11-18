@@ -39,11 +39,11 @@ describe("shortcut registry", () => {
 		expect(anyApp(hotkeyRows({ globalShortcut: "⌃⌥K" }))?.keys).toBe("⌃⌥K");
 	});
 
-	test("the view row follows the sidebar: ⌘1–⌘9 for the first nine, Settings on ⌘, and not listed", () => {
+	test("the view row follows the sidebar: ⌘1–⌘9, ⌘0 for Pick, Settings on ⌘, and not listed", () => {
 		const views = hotkeyRows().find((r) => r.label === "Switch view")!;
-		expect(views.keys).toBe(`⌘${NUMBERED_VIEWS[0]!.key}–⌘${NUMBERED_VIEWS[NUMBERED_VIEWS.length - 1]!.key}`);
-		expect(views.keys).toBe("⌘1–⌘9");
-		expect(NAV.map((n) => n.label)).toEqual(["Home", "Library", "Tiers", "Commonplace", "Map", "Browse", "Stats", "Review", "Import", "Settings"]);
+		expect(views.keys).toBe(`⌘${NUMBERED_VIEWS[0]!.key}–⌘${NUMBERED_VIEWS[NUMBERED_VIEWS.length - 1]!.key} ⌘0`);
+		expect(views.keys).toBe("⌘1–⌘9 ⌘0");
+		expect(NAV.map((n) => n.label)).toEqual(["Home", "Library", "Tiers", "Commonplace", "Map", "Browse", "Pick", "Stats", "Review", "Import", "Settings"]);
 		expect(NUMBERED_VIEWS.map((n) => n.key)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9"]);
 		expect(NAV.find((n) => n.action === "settings")?.key).toBe(",");
 		expect(hotkeyRows().some((r) => r.keys.includes("⌘,"))).toBe(false);

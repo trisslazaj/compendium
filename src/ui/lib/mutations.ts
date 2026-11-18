@@ -5,9 +5,10 @@ import { useUiActions } from "../state";
 
 /**
  * Query keys of every view that shows entries. "palette" covers the ⌘K library results; "clips" the
- * Commonplace, which shows each entry's note and "what it changed" (lib/clips.ts).
+ * Commonplace, which shows each entry's note and "what it changed" (lib/clips.ts); "pick" the Pick
+ * page, which draws again once what it could choose from has changed.
  */
-export const ENTRY_QUERY_KEYS = ["library", "tiers", "work", "home", "stats", "palette", "clips"] as const;
+export const ENTRY_QUERY_KEYS = ["library", "tiers", "work", "home", "stats", "palette", "clips", "pick"] as const;
 
 /** Everything that shows entries: refresh it after any change. */
 export function useRefreshLibrary() {

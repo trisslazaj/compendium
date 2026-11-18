@@ -4,6 +4,7 @@ import type { Kind, WorkView } from "../../../shared/rpc";
 import { api } from "../../rpc";
 import { useUiActions } from "../../state";
 import { Menu } from "../../components/Dialog";
+import { WhereToFind } from "../../components/WhereToFind";
 import { kindLabel, useKinds } from "../../lib/kinds";
 import { Chevron, RELEASE_LABEL } from "./parts";
 
@@ -75,7 +76,10 @@ export function Hero({ work, onKind }: { work: WorkView; onKind?: (k: Kind) => v
 					No synopsis{work.source === "manual" ? " yet." : " from the source."}
 				</p>
 			)}
-			<SourceLine source={work.source} sourceName={sourceName} url={work.sourceUrl} workId={editableWorkId(work)} />
+			<div className="mt-2.5 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[12px]">
+				<SourceLine source={work.source} sourceName={sourceName} url={work.sourceUrl} workId={editableWorkId(work)} />
+				<WhereToFind kind={work.kind} title={work.title} creator={creator} year={work.year} />
+			</div>
 		</header>
 	);
 }
@@ -124,13 +128,13 @@ function Synopsis({ text }: { text: string }) {
 	);
 }
 
-/** Where the details came from, with a link back (TVmaze's licence and MangaUpdates' policy ask for one). */
+/** Where the details came from, with a link back (TVmaze's licence and MangaUpdates' policy ask for one). Sits in the Hero's last line. */
 function SourceLine({ source, sourceName, url, workId }: { source: string; sourceName: string; url: string | null; workId?: string }) {
 	const { toast } = useUiActions();
-	if (source === "manual") return <div className="mt-2.5 text-[12px] text-text-3">Added by hand</div>;
+	if (source === "manual") return <span className="text-text-3">Added by hand</span>;
 	if (url && workId)
 		return (
-			<div className="mt-2.5 flex items-baseline gap-3 text-[12px]">
+			<>
 				<span className="text-text-3">Data from {sourceName}</span>
 				<button
 					type="button"
@@ -143,10 +147,10 @@ function SourceLine({ source, sourceName, url, workId }: { source: string; sourc
 				>
 					View on {sourceName} ↗
 				</button>
-			</div>
+			</>
 		);
 	return (
-		<div className="mt-2.5 flex items-baseline gap-3 text-[12px]">
+		<>
 			<span className="text-text-3">From {sourceName}</span>
 			{url && (
 				<button
@@ -165,7 +169,7 @@ function SourceLine({ source, sourceName, url, workId }: { source: string; sourc
 					Copy {sourceName} link
 				</button>
 			)}
-		</div>
+		</>
 	);
 }
 

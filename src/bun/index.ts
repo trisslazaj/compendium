@@ -198,6 +198,7 @@ ApplicationMenu.setApplicationMenu([
 			view("Commonplace", "commonplace", "4"),
 			view("Map", "map", "5"),
 			view("Browse", "browse", "6"),
+			view("Pick", "pick", "0"),
 			view("Stats", "stats", "7"),
 			view("Review", "review", "8"),
 			view("Import", "import", "9"),

@@ -2,7 +2,8 @@
 // (that cycle made NAV undefined when the Shell module first ran).
 /**
  * Sidebar views, in order. Their ⌘ keys come from the menu bar (src/bun/index.ts): ⌘1–⌘9 for the
- * first nine, and Settings on the standard Mac ⌘, (Compendium → Settings…).
+ * nine that had them first, ⌘0 for Pick (added later, so the others keep their numbers), and
+ * Settings on the standard Mac ⌘, (Compendium → Settings…).
  */
 export const NAV = [
 	{ to: "/", label: "Home", key: "1", action: "home" },
@@ -11,6 +12,7 @@ export const NAV = [
 	{ to: "/commonplace", label: "Commonplace", key: "4", action: "commonplace" },
 	{ to: "/map", label: "Map", key: "5", action: "map" },
 	{ to: "/browse", label: "Browse", key: "6", action: "browse" },
+	{ to: "/pick", label: "Pick", key: "0", action: "pick" },
 	{ to: "/stats", label: "Stats", key: "7", action: "stats" },
 	{ to: "/review", label: "Review", key: "8", action: "review" },
 	{ to: "/import", label: "Import", key: "9", action: "import" },

@@ -7,7 +7,7 @@
 // letter keys used to, so a new action gets a command word, not a key. Keys that are simply how a
 // focused control works (typing, arrows in a menu, ↩ in a field) aren't listed.
 
-import { HOTKEYS, NUMBERED_VIEWS } from "../nav";
+import { HOTKEYS, NAV, NUMBERED_VIEWS } from "../nav";
 
 /** What to press, as caps separated by spaces ("← → ↑ ↓ ↩"); a combination is one cap ("⌘Z"). */
 export interface KeyRow {
@@ -32,9 +32,10 @@ export const keyCaps = (keys: string): string[] => keys.split(/\s+/).filter(Bool
  * shortcut as one cap ("⌃⌥K"), passed in only while Settings → Command Bar has it switched on.
  */
 export function hotkeyRows({ globalShortcut }: { globalShortcut?: string | null } = {}): KeyRow[] {
-	// ⌘1 to ⌘9. Settings is on ⌘, (Compendium → Settings…), the standard Mac key, so it isn't listed.
+	// ⌘1 to ⌘9, and ⌘0 for Pick. Settings is on ⌘, (Compendium → Settings…), the standard Mac key, so it isn't listed.
 	const first = NUMBERED_VIEWS[0]!;
 	const last = NUMBERED_VIEWS[NUMBERED_VIEWS.length - 1]!;
+	const zero = NAV.some((n) => n.key === "0") ? " ⌘0" : "";
 	return [
 		// Menu bar items (src/bun/index.ts); the browser preview listens for the same keys in Shell.tsx.
 		{ keys: "⌘K", label: "Command bar" },
@@ -48,7 +49,7 @@ export function hotkeyRows({ globalShortcut }: { globalShortcut?: string | null 
 		{ keys: HOTKEYS.key, label: HOTKEYS.label },
 		// The palette, right after a command, while its confirmation is up.
 		{ keys: "⌘Z", label: "Undo the last command" },
-		{ keys: `⌘${first.key}–⌘${last.key}`, label: "Switch view" },
+		{ keys: `⌘${first.key}–⌘${last.key}${zero}`, label: "Switch view" },
 		{ keys: "⌘[ ⌘]", label: "Back and forward" },
 	];
 }

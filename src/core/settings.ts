@@ -2,6 +2,7 @@ import { z } from "zod";
 import { createKindRegistry, isBuiltinKind } from "../shared/kinds";
 import type { AliasRow, GlobalBarSetting, Result } from "../shared/rpc";
 import { DEFAULT_SHORTCUT, MODIFIERS, normalizeShortcut, shortcutProblem } from "../shared/shortcut";
+import { DEFAULT_FIND_PLACES, hasTitleSlot, isWebUrl, type FindPlace } from "../shared/find";
 import type { Db } from "./db/database";
 import { CustomKindsZ, KindId, UnknownKindError } from "./kinds";
 
@@ -36,6 +37,8 @@ export const SETTINGS = {
 	preset: z.string().min(1).nullable(),
 	/** The command bar you can open from any app. Off until you turn it on: it listens for a key in every app. */
 	global_bar: GlobalBarZ,
+	/** "Where to Find": search links by kind (src/shared/find.ts). Until you edit them, the built-in list. */
+	find_places: z.array(z.object({ name: z.string().min(1), url: z.string().min(1), kinds: z.array(KindId) })),
 } as const;
 
 export type SettingKey = keyof typeof SETTINGS;
@@ -46,6 +49,7 @@ const DEFAULTS: { [K in SettingKey]?: SettingValue<K> } = {
 	custom_kinds: [],
 	preset: null,
 	global_bar: { enabled: false, shortcut: DEFAULT_SHORTCUT },
+	find_places: DEFAULT_FIND_PLACES,
 };
 
 export class SettingMissingError extends Error {}
@@ -202,6 +206,46 @@ export function savePalettePrefixes(db: Db, input: unknown): Result {
 		prefixes.set(prefix, kind);
 	}
 	return attempt(() => setSetting(db, "palette_prefixes", Object.fromEntries(prefixes)));
+}
+
+// --- "Where to Find" (src/shared/find.ts) ---------------------------------------------------
+
+const FindPlacesInput = z
+	.array(
+		z.object({
+			name: z.string().trim().min(1, "A place needs a name.").max(40, "A place's name is at most 40 characters."),
+			url: z.string().trim().max(500, "A link is at most 500 characters."),
+			kinds: z.array(KindId).max(100),
+		}),
+	)
+	.max(100, "That's more places than Compendium keeps.");
+
+/**
+ * The places "Where to Find" offers, in order. Each is a web link with {title} (or %s) where the
+ * work's title goes; names are unique. Kinds that no longer exist are dropped quietly.
+ */
+export function saveFindPlaces(db: Db, input: unknown): Result {
+	const parsed = FindPlacesInput.safeParse(input);
+	if (!parsed.success) return fail(firstIssue(parsed.error));
+	const known = createKindRegistry(getSetting(db, "custom_kinds"));
+	const names = new Set<string>();
+	const places: FindPlace[] = [];
+	for (const p of parsed.data) {
+		const name = p.name.toLowerCase();
+		if (names.has(name)) return fail(`There are two places called "${p.name}".`);
+		names.add(name);
+		if (!p.url) return fail(`Give "${p.name}" a search link.`);
+		if (!isWebUrl(p.url)) return fail(`The link for "${p.name}" has to start with https:// or http://.`);
+		if (!hasTitleSlot(p.url)) return fail(`Put {title} in the link for "${p.name}", where the title goes.`);
+		places.push({ ...p, kinds: [...new Set(p.kinds)].filter((k) => known.has(k)) });
+	}
+	return attempt(() => setSetting(db, "find_places", places));
+}
+
+/** Back to the built-in list (the row is removed, so later additions to that list show up too). */
+export function resetFindPlaces(db: Db): Result {
+	db.query("DELETE FROM settings WHERE key = 'find_places'").run();
+	return { ok: true };
 }
 
 // --- the system-wide command bar (src/bun/globalBar.ts) ---------------------------------------

@@ -1062,7 +1062,7 @@ export type ResultOf<M extends CoreMethod> = Awaited<ReturnType<CoreApi[M]>>;
 export type CoreRequests = { [M in CoreMethod]: { params: ParamsOf<M>; response: ResultOf<M> } };
 
 /** Menu bar shortcuts, sent from the main process to the UI. */
-export const MENU_ACTIONS = ["palette", "home", "library", "tiers", "commonplace", "map", "browse", "stats", "review", "import", "settings", "add", "back", "forward"] as const;
+export const MENU_ACTIONS = ["palette", "home", "library", "tiers", "commonplace", "map", "browse", "pick", "stats", "review", "import", "settings", "add", "back", "forward"] as const;
 export type MenuAction = (typeof MENU_ACTIONS)[number];
 
 export interface UiMessages {
@@ -1179,4 +1179,65 @@ export interface GraphView {
 export interface CoreApi {
 	/** The Map: every work in your library, what ties them, communities, a layout, and connections worth a look. */
 	getGraph(p: Record<string, never>): Promise<GraphView>;
+}
+
+// --- pick --- (docs/SPEC.md, "Pick"): one work to start tonight, chosen by src/core/pick.ts.
+
+/** Where the pick comes from: the backlog, what you paused (on hold, to revisit), or a finished favourite. */
+export type PickFrom = "backlog" | "paused" | "again";
+export type PickLength = "short" | "medium" | "long";
+
+export interface PickQuery {
+	from: PickFrom;
+	/** A medium group id; null for anything. */
+	group?: string | null;
+	genre?: string | null;
+	/** Works that don't say how long they are never fit a length. */
+	length?: PickLength | null;
+	yearFrom?: number | null;
+	yearTo?: number | null;
+	/** Entry ids already handed out, oldest first, so "Another" doesn't repeat until it has to. */
+	seen?: string[];
+}
+
+export interface PickView {
+	pick: {
+		card: EntryCard;
+		/** One or two sentences on why this one: "From Kentaro Miura, who made Berserk (★★★★★)." */
+		reasons: string[];
+		genres: string[];
+		synopsis: string | null;
+		/** "1h 52m", "139 chapters", or null when the work doesn't say. */
+		length: string | null;
+	} | null;
+	/** How many works are there to choose from before the genre, length and year narrow it. */
+	pool: number;
+	/** How many fit everything you asked for. */
+	fits: number;
+	/** The genres the pool has, most common first, for the menu. */
+	genres: string[];
+	/** Every fit had been seen, so it started over. */
+	wrapped: boolean;
+}
+
+// --- where to find --- (src/shared/find.ts): search links by kind, opened in your browser.
+
+import type { FindPlace } from "./find";
+export type { FindPlace };
+
+// Merges into CoreApi above.
+export interface CoreApi {
+	/** One work to start, and why. See src/core/pick.ts. */
+	pick(p: PickQuery): Promise<PickView>;
+
+	/** The "Where to Find" places, in order, and whether they're still the built-in list. */
+	getFindPlaces(p: Record<string, never>): Promise<{ places: FindPlace[]; isDefault: boolean }>;
+	saveFindPlaces(p: { places: FindPlace[] }): Promise<Result>;
+	/** Back to the built-in list. */
+	resetFindPlaces(p: Record<string, never>): Promise<Result>;
+	/**
+	 * Opens one place's search for a work in your browser. The link is made here from the stored
+	 * place, never sent by the window; the window only says which place and which title.
+	 */
+	openFindPlace(p: { place: string; title: string; creator?: string | null; year?: number | null }): Promise<Result>;
 }

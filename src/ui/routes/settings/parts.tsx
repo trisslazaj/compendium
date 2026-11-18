@@ -126,7 +126,7 @@ export function useSaveSetting() {
 			return e instanceof Error ? e.message : String(e);
 		}
 		if (!r.ok) return r.error;
-		for (const key of ["libraryMeta", "kinds", "aliases", "presets", "browseOptions", "browse"]) void qc.invalidateQueries({ queryKey: [key] });
+		for (const key of ["libraryMeta", "kinds", "aliases", "presets", "browseOptions", "browse", "findPlaces"]) void qc.invalidateQueries({ queryKey: [key] });
 		refreshLibrary();
 		return null;
 	};

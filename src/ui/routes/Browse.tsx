@@ -19,7 +19,7 @@ import { STATUS_LABEL } from "../lib/format";
 
 const SORT_LABEL: Record<BrowseSort, string> = { trending: "Trending", popular: "Popular", top_rated: "Top Rated", new: "New" };
 
-const DECADES: { id: string; label: string; from: number | null; to: number | null }[] = [
+export const DECADES: { id: string; label: string; from: number | null; to: number | null }[] = [
 	{ id: "2020", label: "2020s", from: 2020, to: 2029 },
 	{ id: "2010", label: "2010s", from: 2010, to: 2019 },
 	{ id: "2000", label: "2000s", from: 2000, to: 2009 },

@@ -401,6 +401,13 @@ const ICONS: Record<MenuAction, ReactNode> = {
 			<path d="m10.6 5.4-1.5 3.7-3.7 1.5 1.5-3.7z" />
 		</>,
 	),
+	// A die showing three.
+	pick: icon(
+		<>
+			<rect x="2.5" y="2.5" width="11" height="11" rx="2.4" />
+			<path d="M5.6 5.6h.01M8 8h.01M10.4 10.4h.01" strokeWidth="1.9" />
+		</>,
+	),
 	stats: icon(<path d="M3 13V9M6.3 13V5M9.6 13V7.5M13 13V3" />),
 	review: icon(
 		<>

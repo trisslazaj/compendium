@@ -1220,6 +1220,24 @@ textarea,
 	.banner + .page {
 		padding-top: 14px;
 	}
+	/* Pick (routes/Pick.tsx): Home's banner, as tall as its words need (the reason is an extra line),
+	   easing between one pick and the next. */
+	.banner.pick {
+		height: auto;
+		min-height: 280px;
+		padding-top: 30px;
+		transition: opacity 160ms var(--ease-mac);
+	}
+	.banner.pick .banner-actions {
+		flex-wrap: wrap;
+	}
+	/* Why this one: the page's point, so it reads as text, not as a caption. */
+	.pick-why {
+		margin: 10px 0 0;
+		font-size: 13.5px;
+		line-height: 1.45;
+		color: var(--color-text);
+	}
 
 	.shelf {
 		display: flex;

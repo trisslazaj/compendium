@@ -11,7 +11,9 @@ import { Status, UnknownKindError } from "./kinds";
 import { listLibrary, mediumGroups, moveInTier, tiers } from "./library";
 import type { FetchFn } from "./net/http";
 import { InvalidSecretError, isSecretAccount, type SecretStore } from "./secrets";
-import { getAliases, getSetting, readGlobalBar, saveAliases, saveGlobalBar, saveMediumGroups, savePalettePrefixes, saveTiers, setSetting } from "./settings";
+import { getAliases, getSetting, readGlobalBar, resetFindPlaces, saveAliases, saveFindPlaces, saveGlobalBar, saveMediumGroups, savePalettePrefixes, saveTiers, setSetting } from "./settings";
+import { DEFAULT_FIND_PLACES, findUrl } from "../shared/find";
+import { pick } from "./pick";
 import { applyPreset, offerPreset, PRESETS } from "./presets";
 import { keyNeeds } from "./keyNeeds";
 import { SOURCES } from "./sources/catalog";
@@ -490,5 +492,28 @@ export function createCore(deps: CoreDeps): CoreApi {
 
 		// --- map --- (src/core/graph.ts): the library as a graph, laid out, with connections worth a look.
 		getGraph: async () => getGraph(db),
+
+		// --- pick --- (src/core/pick.ts): one work to start, and why.
+		pick: async (p) => pick(db, p, { now: deps.clock }),
+
+		// --- where to find --- (src/shared/find.ts): search links by kind.
+		async getFindPlaces() {
+			const places = getSetting(db, "find_places");
+			return { places, isDefault: JSON.stringify(places) === JSON.stringify(DEFAULT_FIND_PLACES) };
+		},
+		saveFindPlaces: async (p) => saveFindPlaces(db, p?.places),
+		resetFindPlaces: async () => resetFindPlaces(db),
+
+		async openFindPlace(p) {
+			const q = z
+				.object({ place: z.string().max(100), title: z.string().trim().min(1).max(500), creator: z.string().max(200).nullable().optional(), year: z.number().int().nullable().optional() })
+				.parse(p);
+			// The link comes from the stored place; the window only names it.
+			const place = getSetting(db, "find_places").find((x) => x.name === q.place);
+			const url = place && findUrl(place, q);
+			if (!url) return { ok: false, error: "That place isn't in your list any more." };
+			shell.openExternal(url);
+			return { ok: true };
+		},
 	};
 }
