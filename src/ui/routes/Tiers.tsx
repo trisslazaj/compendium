@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { EntryCard, TierGroup, TierSection } from "../../shared/rpc";
@@ -8,10 +8,9 @@ import { CoverCard } from "../components/CoverCard";
 import { PageChrome, PopButton, type PopOption } from "../components/Shell";
 import { useEntryKeys } from "../lib/cardKeys";
 import { dialogOpen, isTyping } from "../lib/keys";
-import { isSquare } from "../lib/kinds";
 import { contentEl, EASE, reducedMotion, useReflow, viewTransition } from "../lib/motion";
 import { useGridSelection, useOpenWork, type GridSelection } from "../lib/selection";
-import { bandRows, fitCoverHeight, type FitSpec, type Placed } from "../lib/tierFit";
+import { fitWall, sizeOf, tierRows, type Placed, type TierSize, type WallSpec } from "../lib/tierFit";
 import { Stars } from "../components/Stars";
 
 type Item = EntryCard & { key: string };
@@ -31,32 +30,25 @@ interface Move {
 	beforeId: string | null;
 }
 
-/**
- * "glance": every tier is a band of small covers, sized so the whole list fits the window, and one
- * tier at a time opens to full size in place. "full": every tier at full size, one after another.
- */
-type View = "glance" | "full";
-
-/** The glance view's measurements (px). The page draws with these and the fit sums them, so they can't drift apart. */
-const GLANCE = {
-	/** The column a band's stars and label sit in. */
-	label: 168,
-	/** Between that column and the covers. */
-	colGap: 14,
-	/** Above and below a band's covers. */
-	pad: 7,
+/** The wall's measurements (px). The page draws with these and the fit sums them, so they can't drift apart. */
+const WALL = {
+	/** The margin a tier's stars sit in, left of its first row. */
+	mark: 68,
+	/** Between that margin and the covers. */
+	colGap: 12,
 };
-/** A band's label is its stars and up to two lines of the tier's words: 58 px with its padding (.tband-h in theme.css). */
-const LABEL_HEIGHT = 58;
-const FIT: FitSpec = { gap: 5, groupGap: 14, rowGap: 5, bandChrome: 2 * GLANCE.pad + 1, bandMin: LABEL_HEIGHT - 2 * GLANCE.pad, min: 36, max: 150 };
-/** Half the widest caption under a small cover. Nearer an edge of the covers' column than this, the caption lines up with its cover instead. */
+const FIT: WallSpec = { ratio: 0.82, maxWidth: 120, minBase: 30, minWidth: 16, tierGap: 14 };
+/** Half the widest caption under a cover. Nearer an edge of the wall than this, the caption lines up with its cover instead. */
 const CAPTION_HALF = 110;
+/** Covers narrower than this get the lighter shadow and selection ring (.tmini.sm in theme.css). */
+const SMALL = 60;
 
-const remembered = { lovedOnly: false, group: null as string | null, view: "glance" as View, open: null as string | null, room: { w: 0, h: 0 } };
+const remembered = { lovedOnly: false, group: null as string | null, open: null as string | null, room: { w: 0, h: 0 } };
 
 /**
- * Every rated work by tier, then completed-but-unrated: the RATINGS half of your COMPENDIUM. At a
- * glance by default; a tier opens to one row per medium group, where its covers can be reordered.
+ * Every rated work on one wall, where a cover's size is its rating, then completed-but-unrated: the
+ * RATINGS half of your COMPENDIUM. The whole wall fits the window. A tier's stars open it to one
+ * row per medium group, with titles, where its covers can be reordered.
  */
 export function TiersPage() {
 	const openWork = useOpenWork();
@@ -65,11 +57,10 @@ export function TiersPage() {
 	const { toast } = useUiActions();
 	const [lovedOnly, setLovedOnly] = useState(remembered.lovedOnly);
 	const [group, setGroup] = useState(remembered.group);
-	const [view, setView] = useState(remembered.view);
 	const [openId, setOpenId] = useState(remembered.open);
 	useEffect(() => {
-		Object.assign(remembered, { lovedOnly, group, view, open: openId });
-	}, [lovedOnly, group, view, openId]);
+		Object.assign(remembered, { lovedOnly, group, open: openId });
+	}, [lovedOnly, group, openId]);
 
 	const data = useQuery({ queryKey: ["tiers", lovedOnly], queryFn: () => api.tiers({ lovedOnly }), placeholderData: (p) => p });
 	const meta = useQuery({ queryKey: ["libraryMeta"], queryFn: () => api.getLibraryMeta({}) });
@@ -127,19 +118,19 @@ export function TiersPage() {
 		[qc, toast],
 	);
 
-	// The glance view: how tall a cover can be with every band still in the window, and each band's rows at that height.
+	// The wall: the biggest sizes at which every tier is still in the window, and each tier's rows at its size.
 	const page = useRef<HTMLDivElement>(null);
-	const bands = useRef<HTMLDivElement>(null);
-	const room = useRoom(page, bands, view === "glance");
-	const glance = useMemo(() => {
-		if (view !== "glance" || !room.w) return null;
-		const width = Math.max(60, room.w - GLANCE.label - GLANCE.colGap);
-		const items = shownSections.map((s) => s.groups.flatMap((g) => g.cards.map((c, i) => ({ aspect: isSquare(c.kind) ? 1 : 2 / 3, groupStart: i === 0 }))));
-		const height = fitCoverHeight(items, width, room.h, FIT);
-		return { width, rows: items.map((band) => bandRows(band, width, height, FIT)) };
-	}, [view, room, shownSections]);
+	const wallEl = useRef<HTMLDivElement>(null);
+	const room = useRoom(page, wallEl);
+	const wall = useMemo(() => {
+		if (!room.w) return null;
+		const width = Math.max(60, room.w - WALL.mark - WALL.colGap);
+		const tiers = shownSections.map((s) => ({ rating: s.rating, count: s.count }));
+		const sizes = fitWall(tiers, width, room.h, FIT);
+		return { width, tiers: tiers.map((t) => ({ size: sizeOf(sizes, t.rating), rows: tierRows(t.count, width, sizeOf(sizes, t.rating)) })) };
+	}, [room, shownSections]);
 
-	// Opening a tier is the zoom: its covers grow out of the band into full-size rows, and back.
+	// Opening a tier is the zoom: its covers grow out of the wall into full-size rows, and back.
 	const live = useRef({ openId, sections: shownSections });
 	live.current = { openId, sections: shownSections };
 	const select = sel.select;
@@ -151,7 +142,7 @@ export function TiersPage() {
 				flushSync(() => {
 					setOpenId(opening ? id : null);
 					// The selection goes into the tier being opened: the arrows start there, and no small
-					// cover in another band is left with its caption up.
+					// cover elsewhere on the wall is left with its caption up.
 					if (first) select(first.key);
 				});
 				if (opening) bringIntoView(id);
@@ -159,16 +150,8 @@ export function TiersPage() {
 		},
 		[select],
 	);
-	const pickView = (v: View) => {
-		if (v === view) return;
-		void viewTransition(() => {
-			flushSync(() => setView(v));
-			const content = contentEl();
-			if (content) content.scrollTop = 0;
-		}, "reflow");
-	};
 	// Esc closes the open tier, once Quick Look and any drag have had their turn with the key.
-	const openShown = view === "glance" && sections.some((s) => s.id === openId) ? openId : null;
+	const openShown = sections.some((s) => s.id === openId) ? openId : null;
 	const quickLookOpen = sel.quickLookOpen;
 	useEffect(() => {
 		if (!openShown) return;
@@ -187,23 +170,11 @@ export function TiersPage() {
 		"-",
 		...groups.map((g) => ({ value: g.id, label: g.name, on: group === g.id })),
 	];
-	const viewButton = (v: View, title: string) => (
-		<button type="button" title={title} aria-label={title} aria-pressed={view === v} onClick={() => pickView(v)}>
-			{ICONS[v]}
-		</button>
-	);
-
 	return (
 		<>
 			<PageChrome
 				title="Tiers"
 				subtitle={data.data ? `${rated} rated` : undefined}
-				tools={
-					<div className="seg">
-						{viewButton("glance", "At a Glance")}
-						{viewButton("full", "Full Size")}
-					</div>
-				}
 				scope={
 					<>
 						<button type="button" className={`toggle${lovedOnly ? " on" : ""}`} aria-pressed={lovedOnly} onClick={() => setLovedOnly(!lovedOnly)}>
@@ -222,74 +193,47 @@ export function TiersPage() {
 						{lovedOnly || group ? "No rated works match these filters." : "Rate something and it lands in its tier here."}
 					</div>
 				)}
-				{view === "glance" ? (
-					<div
-						ref={bands}
-						className="tbands"
-						style={{ "--tb-label": `${GLANCE.label}px`, "--tb-gap": `${GLANCE.colGap}px`, "--tb-pad": `${GLANCE.pad}px` } as CSSProperties}
-					>
-						{glance &&
-							shownSections.map((s, i) => (
-								<Band
-									key={s.id}
-									section={s}
-									rows={glance.rows[i] ?? []}
-									width={glance.width}
-									open={s.id === openId}
-									onToggle={toggle}
-									sel={sel}
-									onMove={move}
-								/>
-							))}
-					</div>
-				) : (
-					shownSections.map((s) => (
-						<section key={s.id} className="tier">
-							<h2 className="sh">
-								{s.rating !== null ? (
-									<>
-										<Stars className="stars-t" rating={s.rating} />
-										<em>{s.label}</em>
-									</>
-								) : (
-									"Unrated"
-								)}
-								<span>{s.rating === null ? `${s.count} finished, not rated` : s.count}</span>
-							</h2>
-							<TierRows section={s} sel={sel} onMove={move} />
-						</section>
-					))
-				)}
+				<div
+					ref={wallEl}
+					className="twall"
+					style={{ "--tb-mark": `${WALL.mark}px`, "--tb-gap": `${WALL.colGap}px`, "--tb-tier-gap": `${FIT.tierGap}px` } as CSSProperties}
+				>
+					{wall &&
+						shownSections.map((s, i) => {
+							const tier = wall.tiers[i];
+							return tier && <Band key={s.id} section={s} size={tier.size} rows={tier.rows} width={wall.width} open={s.id === openId} onToggle={toggle} sel={sel} onMove={move} />;
+						})}
+				</div>
 			</div>
 		</>
 	);
 }
 
 /**
- * The room the glance view has: how wide its bands are, and how far it is from the top of the first
- * band to the bottom of the window. Read again whenever the window or the page changes size.
+ * The room the wall has: how wide it is, and how far it is from its top to the bottom of the
+ * window. Read again whenever the window or the page changes size.
  */
-function useRoom(page: RefObject<HTMLDivElement | null>, bands: RefObject<HTMLDivElement | null>, on: boolean) {
+function useRoom(page: RefObject<HTMLDivElement | null>, wall: RefObject<HTMLDivElement | null>) {
 	const [room, setRoom] = useState(remembered.room);
 	useLayoutEffect(() => {
 		const content = contentEl();
 		const p = page.current;
-		const b = bands.current;
-		if (!on || !content || !p || !b) return;
+		const el = wall.current;
+		if (!content || !p || !el) return;
 		const read = () => {
-			if (!b.clientWidth) return;
-			const top = b.getBoundingClientRect().top - content.getBoundingClientRect().top + content.scrollTop;
+			if (!el.clientWidth) return;
+			const top = el.getBoundingClientRect().top - content.getBoundingClientRect().top + content.scrollTop;
 			const below = parseFloat(getComputedStyle(p).paddingBottom) || 0;
-			const next = { w: b.clientWidth, h: Math.floor(content.clientHeight - top - below) };
+			const next = { w: el.clientWidth, h: Math.floor(content.clientHeight - top - below) };
 			remembered.room = next;
 			setRoom((r) => (r.w === next.w && r.h === next.h ? r : next));
 		};
 		read();
 		const ro = new ResizeObserver(read);
 		ro.observe(content);
-		ro.observe(b);
+		ro.observe(el);
 		return () => ro.disconnect();
-	}, [on, page, bands]);
+	}, [page, wall]);
 	return room;
 }
 
@@ -304,9 +248,14 @@ function bringIntoView(id: string) {
 	else if (r.bottom > c.bottom) content.scrollTop += r.bottom - c.bottom;
 }
 
-/** One tier in the glance view: its stars and label on the left (click to open or close it), its covers small on the right. */
+/**
+ * One tier on the wall: its covers at its size, with its stars in the margin beside the first row.
+ * The stars are a button: they open the tier to full-size rows (its label and count in a heading
+ * over them), and close it again.
+ */
 function Band({
 	section,
+	size,
 	rows,
 	width,
 	open,
@@ -315,9 +264,10 @@ function Band({
 	onMove,
 }: {
 	section: Section;
+	size: TierSize;
 	/** The covers' rows, by index into the section's cards in group order (lib/tierFit.ts). */
 	rows: Placed[][];
-	/** How wide the covers' column is. */
+	/** How wide the covers' side of the wall is. */
 	width: number;
 	open: boolean;
 	onToggle: (id: string) => void;
@@ -325,9 +275,18 @@ function Band({
 	onMove: (m: Move) => void;
 }) {
 	const cards = useMemo(() => section.groups.flatMap((g) => g.cards), [section]);
+	const what = section.rating !== null ? `${section.label} · ${section.count}` : `${section.count} finished, not rated`;
 	return (
 		<section className={`tband${open ? " open" : ""}`} data-tier={section.id}>
-			<button type="button" className="tband-h" aria-expanded={open} title={open ? "Close (esc)" : "Open this tier"} onClick={() => onToggle(section.id)}>
+			<button
+				type="button"
+				className="tband-h"
+				aria-expanded={open}
+				title={open ? "Close (esc)" : what}
+				// On the wall the stars sit level with the middle of the tier's first row.
+				style={open ? undefined : { height: size.height }}
+				onClick={() => onToggle(section.id)}
+			>
 				<svg className="tband-chev" viewBox="0 0 8 8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
 					<path d="M2.5 1 5.5 4 2.5 7" />
 				</svg>
@@ -353,12 +312,12 @@ function Band({
 			) : (
 				<div className="tband-c">
 					{rows.map((row, i) => (
-						<div key={i} className="tband-r" style={{ marginTop: i ? FIT.rowGap : 0 }}>
+						<div key={i} className="tband-r" style={{ marginTop: i ? size.gap : 0 }}>
 							{row.map((p) => {
 								const c = cards[p.index];
 								if (!c) return null;
 								return (
-									<div key={c.key} className="tmini" data-edge={edge(p, width)} style={{ marginLeft: p.gapBefore }}>
+									<div key={c.key} className={`tmini${p.width < SMALL ? " sm" : ""}`} data-edge={edge(p, width)} style={{ marginLeft: p.gapBefore }}>
 										<CoverCard card={c} width={p.width} variant="wall" bind={sel.bind(c.key)} />
 									</div>
 								);
@@ -371,7 +330,7 @@ function Band({
 	);
 }
 
-/** Which way a small cover's caption has to lean so it stays over the covers: off the labels, inside the page. */
+/** Which way a cover's caption has to lean so it stays over the wall: off the stars' margin, inside the page. */
 function edge(p: Placed, width: number): "start" | "end" | undefined {
 	const centre = p.x + p.width / 2;
 	if (centre < CAPTION_HALF) return "start";
@@ -397,30 +356,6 @@ function TierRows({ section, sel, onMove }: { section: Section; sel: GridSelecti
 		</>
 	);
 }
-
-const ICONS: Record<View, ReactNode> = {
-	// Three bands, each a label and a run of small covers; then two covers with their titles.
-	glance: (
-		<svg viewBox="0 0 16 16" fill="currentColor">
-			{[2.25, 6.75, 11.25].map((y) => (
-				<g key={y}>
-					<rect x="1.5" y={y + 0.5} width="2.5" height="1.5" rx="0.75" opacity="0.55" />
-					{[5.75, 9, 12.25].map((x) => (
-						<rect key={x} x={x} y={y} width="2.25" height="2.5" rx="0.6" />
-					))}
-				</g>
-			))}
-		</svg>
-	),
-	full: (
-		<svg viewBox="0 0 16 16" fill="currentColor">
-			<rect x="2" y="1.5" width="5" height="8.5" rx="1" />
-			<rect x="9" y="1.5" width="5" height="8.5" rx="1" />
-			<rect x="2" y="12" width="5" height="1.5" rx="0.75" />
-			<rect x="9" y="12" width="5" height="1.5" rx="0.75" />
-		</svg>
-	),
-};
 
 /** Applies moves to the tiers data the way the core does, so a move shows before the server answers. */
 function applyMoves(data: TiersData, moves: Move[]): TiersData {

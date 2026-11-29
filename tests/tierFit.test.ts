@@ -1,72 +1,101 @@
 import { describe, expect, test } from "bun:test";
-import { bandRows, fitCoverHeight, listHeight, type FitItem, type FitSpec } from "../src/ui/lib/tierFit";
+import { fitWall, sizeOf, tierRows, tierSizes, wallHeight, type WallSpec, type WallTier } from "../src/ui/lib/tierFit";
 
-// Tiers at a glance (src/ui/lib/tierFit.ts): bands of small covers sized so the whole list fits.
+// The Tiers wall (src/ui/lib/tierFit.ts): one wall of covers where a cover's size is its rating.
 
-const SPEC: FitSpec = { gap: 5, groupGap: 14, rowGap: 5, bandChrome: 15, bandMin: 0, min: 36, max: 150 };
-const POSTER = 2 / 3;
+const SPEC: WallSpec = { ratio: 0.82, maxWidth: 120, minBase: 30, minWidth: 16, tierGap: 14 };
+const tier = (rating: number | null, count: number): WallTier => ({ rating, count });
 
-/** A band made of medium groups, each a run of posters (or squares). */
-const band = (groups: number[], aspect = POSTER): FitItem[] =>
-	groups.flatMap((n) => Array.from({ length: n }, (_, i) => ({ aspect, groupStart: i === 0 })));
+/** Roughly this library: seven tiers, most of it at four stars. */
+const LIBRARY = [tier(10, 17), tier(9, 32), tier(8, 42), tier(7, 25), tier(6, 11), tier(5, 5), tier(4, 1)];
 
-describe("tiers at a glance", () => {
-	test("a band wraps into rows that never run past its width", () => {
-		const rows = bandRows(band([30]), 400, 60, SPEC);
-		// 60 tall is 40 wide; with 5 between, nine fit in 400 (9 × 40 + 8 × 5 = 400) and a tenth doesn't.
-		expect(rows.map((r) => r.length)).toEqual([9, 9, 9, 3]);
-		for (const row of rows) {
-			const last = row[row.length - 1]!;
-			expect(last.x + last.width).toBeLessThanOrEqual(400);
-			expect(row[0]!.x).toBe(0);
+describe("tiers wall", () => {
+	test("every half star down is a smaller cover with more to a row", () => {
+		const sizes = tierSizes(70, 920, SPEC);
+		for (let rating = 9; rating >= 1; rating--) {
+			expect(sizes[rating]!.width).toBeLessThan(sizes[rating + 1]!.width);
+			expect(sizes[rating]!.cols).toBeGreaterThan(sizes[rating + 1]!.cols);
 		}
+		// A five-star cover is about the width asked for, and its row is a poster's height.
+		expect(sizes[10]!.width).toBeGreaterThanOrEqual(70);
+		expect(sizes[10]!.width).toBeLessThan(80);
+		expect(sizes[10]!.height).toBe(Math.round(sizes[10]!.width * 1.5));
+	});
+
+	test("the steps are even: each tier is about the ratio of the one above", () => {
+		const sizes = tierSizes(70, 920, SPEC);
+		for (let rating = 9; rating >= 6; rating--) {
+			const step = sizes[rating]!.width / sizes[rating + 1]!.width;
+			expect(step).toBeGreaterThan(0.78);
+			expect(step).toBeLessThan(0.9);
+		}
+	});
+
+	test("the lowest ratings still step down once the smallest size is reached", () => {
+		const sizes = tierSizes(30, 920, SPEC);
+		const widths = sizes.slice(1).map((s) => s.width);
+		expect(new Set(widths).size).toBe(widths.length);
+		expect(Math.min(...widths)).toBeGreaterThan(8);
+	});
+
+	test("full rows reach both edges; the last row keeps the plain gap", () => {
+		const size = tierSizes(70, 920, SPEC)[9]!;
+		const rows = tierRows(size.cols * 2 + 3, 920, size);
+		expect(rows.map((r) => r.length)).toEqual([size.cols, size.cols, 3]);
+		for (const row of rows.slice(0, -1)) {
+			const last = row[row.length - 1]!;
+			expect(row[0]!.x).toBe(0);
+			expect(last.x + last.width).toBe(920);
+			// The spare px mean one more in some gaps, never less than the plain gap.
+			for (const p of row.slice(1)) expect([0, 1]).toContain(p.gapBefore - size.gap);
+		}
+		expect(rows[2]!.map((p) => p.gapBefore)).toEqual([0, size.gap, size.gap]);
 		// Every cover is placed once, in order.
-		expect(rows.flat().map((p) => p.index)).toEqual([...Array(30).keys()]);
+		expect(rows.flat().map((p) => p.index)).toEqual([...Array(size.cols * 2 + 3).keys()]);
 	});
 
-	test("a new medium group gets the wider gap, except at the start of a row", () => {
-		const rows = bandRows(band([3, 2, 4]), 500, 60, SPEC);
-		expect(rows).toHaveLength(1);
-		expect(rows[0]!.map((p) => p.gapBefore)).toEqual([0, 5, 5, 14, 5, 14, 5, 5, 5]);
-
-		// Nine fill a row exactly, so the second group starts the next row and needs no gap.
-		const wrapped = bandRows(band([9, 2]), 400, 60, SPEC);
-		expect(wrapped.map((r) => r.length)).toEqual([9, 2]);
-		expect(wrapped[1]![0]).toMatchObject({ gapBefore: 0, x: 0 });
+	test("a tier is drawn a little smaller when that pulls a straggler off a row of its own", () => {
+		const plain = tierSizes(70, 920, SPEC);
+		// One more cover than fills a row: at the plain size it gets a row to itself.
+		const count = plain[10]!.cols + 1;
+		expect(tierRows(count, 920, plain[10]!)).toHaveLength(2);
+		const tuned = tierSizes(70, 920, SPEC, [tier(10, count)]);
+		expect(tierRows(count, 920, tuned[10]!)).toHaveLength(1);
+		expect(tuned[10]!.width).toBeLessThan(plain[10]!.width);
+		expect(tuned[10]!.width).toBeGreaterThan(plain[10]!.width * 0.85);
+		// The tier below steps down from the smaller one, so the step between them stays.
+		expect(tuned[9]!.width).toBeLessThan(plain[9]!.width);
+		expect(tuned[9]!.width / tuned[10]!.width).toBeLessThan(0.9);
+		// A last row that's half full is no straggler: the size stays.
+		expect(tierSizes(70, 920, SPEC, [tier(10, Math.round(plain[10]!.cols * 1.5))])[10]).toEqual(plain[10]!);
 	});
 
-	test("a square cover is as wide as it is tall", () => {
-		const [row] = bandRows([...band([1]), ...band([1], 1)], 400, 60, SPEC);
-		expect(row!.map((p) => p.width)).toEqual([40, 60]);
+	test("the wall's height is each tier's rows and gaps, plus the space between tiers", () => {
+		const sizes = tierSizes(70, 920, SPEC);
+		const a = sizes[10]!;
+		const b = sizes[8]!;
+		// One full row and half of another at five stars; a single row at four.
+		const tiers = [tier(10, Math.round(a.cols * 1.5)), tier(8, 3)];
+		expect(wallHeight(tiers, sizes, SPEC)).toBe(2 * a.height + a.gap + SPEC.tierGap + b.height);
 	});
 
-	test("a cover wider than the band still gets a row", () => {
-		expect(bandRows(band([2]), 20, 60, SPEC).map((r) => r.length)).toEqual([1, 1]);
+	test("unrated works are drawn at the three-star size", () => {
+		const sizes = tierSizes(70, 920, SPEC);
+		expect(sizeOf(sizes, null)).toBe(sizes[6]!);
 	});
 
-	test("the list's height is its rows, the gaps between them, and each band's own padding", () => {
-		// 30 posters in 400 make four rows of 60; five in the second band make one.
-		expect(listHeight([band([30]), band([5])], 400, 60, SPEC)).toBe(4 * 60 + 3 * 5 + 15 + 60 + 15);
+	test("the wall chosen fits, with five stars well over twice the width of two", () => {
+		const sizes = fitWall(LIBRARY, 920, 640, SPEC);
+		expect(wallHeight(LIBRARY, sizes, SPEC)).toBeLessThanOrEqual(640);
+		expect(sizes[10]!.width).toBeGreaterThan(sizes[4]!.width * 2);
+		expect(sizes[10]!.width).toBeGreaterThan(40);
 	});
 
-	test("a band is never counted shorter than its label", () => {
-		// One row of 36 would be 36 + 15; the label needs 44 beside the covers, so it's 44 + 15.
-		expect(listHeight([band([4])], 400, 36, { ...SPEC, bandMin: 44 })).toBe(44 + 15);
-		expect(listHeight([band([4])], 400, 60, { ...SPEC, bandMin: 44 })).toBe(60 + 15);
-	});
-
-	test("the chosen height fits, and one step taller would not", () => {
-		const bands = [band([10, 7]), band([20, 12]), band([25, 17]), band([15, 10]), band([11]), band([5]), band([1])];
-		const h = fitCoverHeight(bands, 770, 640, SPEC);
-		expect(h % 3).toBe(0);
-		expect(h).toBeGreaterThan(SPEC.min);
-		expect(listHeight(bands, 770, h, SPEC)).toBeLessThanOrEqual(640);
-		expect(listHeight(bands, 770, h + 3, SPEC)).toBeGreaterThan(640);
-	});
-
-	test("a small library gets the largest covers, a huge one the smallest", () => {
-		expect(fitCoverHeight([band([3]), band([2])], 900, 700, SPEC)).toBe(150);
-		const huge = Array.from({ length: 9 }, () => band([400]));
-		expect(fitCoverHeight(huge, 900, 700, SPEC)).toBe(36);
+	test("a small library gets the biggest covers, a huge one the smallest and a scroll", () => {
+		expect(fitWall([tier(10, 3), tier(8, 2)], 920, 700, SPEC)[10]!.width).toBeGreaterThanOrEqual(120);
+		const huge = Array.from({ length: 9 }, (_, i) => tier(10 - i, 400));
+		const sizes = fitWall(huge, 920, 700, SPEC);
+		expect(sizes[10]!.width).toBeLessThan(36);
+		expect(wallHeight(huge, sizes, SPEC)).toBeGreaterThan(700);
 	});
 });
