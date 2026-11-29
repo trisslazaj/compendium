@@ -1355,7 +1355,8 @@ textarea,
 
 	/* --- tiers ---------------------------------------------------------------------- */
 
-	.tier {
+	/* The section, not the cover cards inside it: those are .card.tier, and took this margin too. */
+	section.tier {
 		margin-bottom: 34px;
 	}
 	.tier .sh .stars-t {
@@ -1384,6 +1385,156 @@ textarea,
 		flex-wrap: wrap;
 		align-items: flex-end;
 		gap: 16px;
+	}
+
+	/* Tiers at a glance (routes/Tiers.tsx): one band per tier, its stars and label on the left and
+	   its covers small on the right, sized by lib/tierFit.ts so the whole list fits the window. The
+	   column width and paddings arrive as --tb-* from Tiers.tsx, where the fit sums the same numbers.
+	   The label is a button: it opens the band into the tier at full size (.trow rows), and closes it. */
+	.tband {
+		display: grid;
+		grid-template-columns: var(--tb-label) minmax(0, 1fr);
+		column-gap: var(--tb-gap);
+		align-items: start;
+		border-top: 1px solid var(--color-line);
+	}
+	.tband:first-child {
+		border-top-color: transparent;
+	}
+	.tband-h {
+		display: grid;
+		grid-template-columns: 8px minmax(0, 1fr);
+		column-gap: 7px;
+		align-items: center;
+		margin: 3px 0 0 -8px;
+		padding: 4px 8px 5px;
+		border-radius: 7px;
+		text-align: left;
+		transition: background-color 150ms;
+	}
+	.tband-h:hover {
+		background: var(--color-fill);
+	}
+	.tband-chev {
+		width: 8px;
+		height: 8px;
+		color: var(--color-text-3);
+		transition: rotate 200ms var(--ease-mac);
+	}
+	.tband-h[aria-expanded="true"] .tband-chev {
+		rotate: 90deg;
+	}
+	.tband-top {
+		display: flex;
+		align-items: baseline;
+		gap: 7px;
+		min-width: 0;
+	}
+	.tband-top .stars-t {
+		font: 500 13px/16px var(--font-sans);
+		color: var(--color-accent);
+		letter-spacing: 0.04em;
+	}
+	.tband-un {
+		font: 600 13.5px/16px var(--font-serif);
+	}
+	.tband-n {
+		font: 400 11.5px/16px var(--font-sans);
+		color: var(--color-text-3);
+		font-variant-numeric: tabular-nums;
+	}
+	.tband-h > .tband-n {
+		grid-column: 2;
+		overflow: hidden;
+		line-height: 15px;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
+	/* The tier's own words: two lines at most (Tiers.tsx counts on that: LABEL_HEIGHT). */
+	.tband-h > em {
+		display: -webkit-box;
+		grid-column: 2;
+		overflow: hidden;
+		font: italic 500 12px/15px var(--font-serif);
+		color: var(--color-text-2);
+		-webkit-line-clamp: 2;
+		-webkit-box-orient: vertical;
+	}
+	.tband-c {
+		min-width: 0;
+		padding: var(--tb-pad) 0;
+	}
+	.tband-r {
+		display: flex;
+		align-items: flex-end;
+	}
+	.tmini {
+		position: relative;
+		flex: none;
+	}
+	.tmini:has(> .card[aria-selected="true"]) {
+		z-index: 2;
+	}
+	/* Small covers: a flatter shadow at rest, and a ring in proportion when one is selected. */
+	.tmini .cover {
+		box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+	}
+	.tmini .card[aria-selected="true"] .cover {
+		transform: translateY(-2px);
+		box-shadow:
+			0 0 0 2px var(--color-win),
+			0 0 0 4px var(--color-accent),
+			0 12px 22px -10px color-mix(in srgb, var(--c, #000) 85%, transparent),
+			0 4px 10px color-mix(in srgb, var(--color-shadow) 65%, transparent);
+	}
+	.tmini[data-edge="start"] .wall-cap {
+		left: 0;
+		translate: none;
+	}
+	.tmini[data-edge="end"] .wall-cap {
+		left: auto;
+		right: 0;
+		translate: none;
+	}
+	/* An open band: the label becomes the tier's heading, with its rows under it. */
+	.tband.open {
+		display: block;
+		padding-bottom: 22px;
+	}
+	.tband.open .tband-h {
+		display: flex;
+		align-items: baseline;
+		gap: 9px;
+		margin: 9px 0 7px -8px;
+		padding: 5px 10px 6px 8px;
+	}
+	.tband.open .tband-chev {
+		align-self: center;
+	}
+	.tband.open .tband-top {
+		display: contents;
+	}
+	.tband.open .stars-t {
+		order: 1;
+		font-size: 16px;
+		line-height: 1.2;
+	}
+	.tband.open .tband-un {
+		order: 1;
+		font-size: 21px;
+		line-height: 1.2;
+	}
+	.tband.open .tband-h > em {
+		display: block;
+		order: 2;
+		overflow: visible;
+		font: italic 500 21px/1.2 var(--font-serif);
+		color: var(--color-text);
+	}
+	.tband.open .tband-n {
+		order: 3;
+		font-size: 12px;
+		line-height: 1.2;
 	}
 
 	/* --- stats (routes/Stats.tsx, routes/stats/*) ---------------------------------------
