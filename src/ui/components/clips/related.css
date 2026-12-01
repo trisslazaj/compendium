@@ -1,6 +1,7 @@
 /*
   Notes related to each other, wherever that shows outside the map: the composer's "Relate to…" and
-  its chips, the list of notes it opens, and "2 related" on a wall card's foot. Kept beside its
+  its chips, the list of notes it opens, the related notes under a wall card's foot, the thread that
+  relates two cards by hand (useLinking.tsx), and "2 related" on the work page. Kept beside its
   components (related.tsx, NotePicker.tsx) rather than in theme.css; it uses the same tokens.
 */
 
@@ -82,7 +83,7 @@
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
-/* On a wall card's foot: "2 related". It opens the note on the map. */
+/* On the work page, a note's foot: "2 related". It opens the note on the map. */
 .clip-related {
 	display: inline-flex;
 	align-items: center;
@@ -92,4 +93,169 @@
 }
 .clip-related:hover {
 	color: var(--color-accent);
+}
+
+/* --- on the wall ---------------------------------------------------------------------------------
+   Under a card's foot: the notes it's related to, each by its first words, in the notes' own serif. */
+.clip-foot:has(+ .clip-rel) {
+	padding-bottom: 9px;
+}
+.clip-rel {
+	display: flex;
+	flex-direction: column;
+	margin: 0 10px 8px;
+	padding-top: 6px;
+	border-top: 0.5px solid var(--color-line);
+}
+.clip-rel-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	min-width: 0;
+	height: 25px;
+	padding: 0 6px;
+	border-radius: 6px;
+	font: 13px/1.3 var(--font-serif);
+	text-align: left;
+	color: var(--color-text-2);
+}
+.clip-rel-row > span {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.clip-rel-row .rel-glyph {
+	color: var(--color-text-3);
+	transition: color 150ms;
+}
+.clip-rel-row:hover {
+	color: var(--color-text);
+	background: var(--color-fill);
+}
+.clip-rel-row:hover .rel-glyph {
+	color: var(--color-accent);
+}
+.clip-rel-row.more {
+	font: 11.5px/1.3 var(--font-sans);
+	color: var(--color-text-3);
+}
+
+/* What a card offers when pointed at, in its foot between the works and the date: show it on the
+   map, relate it to another note. The room is always kept, so nothing shifts when they appear. */
+.clip-acts {
+	display: flex;
+	flex: none;
+	gap: 2px;
+	margin: -1px -4px -1px 0;
+	opacity: 0;
+	transition: opacity 150ms;
+}
+.clip:hover .clip-acts,
+.clip:focus-within .clip-acts,
+.clip.link-from .clip-acts {
+	opacity: 1;
+}
+.clip-act {
+	display: grid;
+	place-items: center;
+	width: 24px;
+	height: 23px;
+	border-radius: 6px;
+	color: var(--color-text-3);
+}
+.clip-act .rel-glyph {
+	width: 12px;
+	height: 12px;
+}
+.clip-act:hover {
+	color: var(--color-text);
+	background: var(--color-fill);
+}
+.clip.link-from .clip-act:last-child {
+	color: var(--color-accent);
+}
+
+/* The card a related note's line points at; the note you jumped to, and the two just tied. */
+.clip.peek,
+.clip.link-over,
+.clip.link-from {
+	box-shadow: inset 0 0 0 0.5px var(--color-line), 0 0 0 2px var(--color-accent);
+}
+.clip.link-over {
+	box-shadow: inset 0 0 0 0.5px var(--color-line), 0 0 0 2px var(--color-accent), 0 0 0 6px color-mix(in srgb, var(--color-accent) 28%, transparent);
+}
+.clip.flash {
+	animation: clip-flash 1200ms var(--ease-mac);
+}
+@keyframes clip-flash {
+	from {
+		box-shadow: inset 0 0 0 0.5px var(--color-line), 0 0 0 2px var(--color-accent), 0 0 0 2px color-mix(in srgb, var(--color-accent) 45%, transparent);
+	}
+	45% {
+		box-shadow: inset 0 0 0 0.5px var(--color-line), 0 0 0 2px var(--color-accent), 0 0 0 12px transparent;
+	}
+	to {
+		box-shadow: inset 0 0 0 0.5px var(--color-line), 0 0 0 2px transparent, 0 0 0 12px transparent;
+	}
+}
+
+/* Relating by hand: the thread from a card to the pointer, over the whole window, and the word
+   that travels with it. While it's out, every other note is something to tie it to. */
+.link-thread {
+	position: fixed;
+	inset: 0;
+	z-index: 80;
+	width: 100%;
+	height: 100%;
+	overflow: visible;
+	pointer-events: none;
+}
+.link-thread path {
+	fill: none;
+	stroke: var(--color-accent);
+	stroke-width: 2px;
+	stroke-linecap: round;
+	stroke-dasharray: 1 6;
+}
+.link-thread circle {
+	fill: var(--color-accent);
+}
+.link-thread .tied path {
+	stroke-dasharray: none;
+}
+.link-tip {
+	position: fixed;
+	top: 0;
+	left: 0;
+	z-index: 81;
+	padding: 3px 8px;
+	border-radius: 6px;
+	font-size: 11.5px;
+	white-space: nowrap;
+	color: var(--color-text);
+	background: var(--color-menu);
+	backdrop-filter: blur(16px);
+	-webkit-backdrop-filter: blur(16px);
+	box-shadow: 0 0 0 0.5px var(--color-line), 0 4px 12px rgb(0 0 0 / 0.25);
+	pointer-events: none;
+	visibility: hidden;
+}
+.commonplace.linking {
+	user-select: none;
+	-webkit-user-select: none;
+}
+.commonplace.linking .clip-words {
+	user-select: none;
+	-webkit-user-select: none;
+}
+.commonplace.linking .clip:not(.link-from),
+.commonplace.linking .clip:not(.link-from) * {
+	cursor: copy;
+}
+@media (prefers-reduced-motion: reduce) {
+	.clip.flash {
+		animation-duration: 1ms;
+	}
 }

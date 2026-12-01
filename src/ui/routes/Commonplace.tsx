@@ -11,16 +11,20 @@ import { Lightbox } from "../components/clips/Lightbox";
 import { NoteMap } from "../components/clips/map/NoteMap";
 import { commonplaceFor, commonplaceMapFor } from "../components/clips/route";
 import { useClipActions } from "../components/clips/useClipActions";
+import { flashCard, useLinking } from "../components/clips/useLinking";
 import { Wall } from "../components/clips/Wall";
 import { CLIP_KEYS } from "../lib/clips";
 import { isSquare } from "../lib/kinds";
 import { contentEl } from "../lib/motion";
+import { useUiActions } from "../state";
 import { useOpenWork } from "../lib/selection";
 
 // The Commonplace (docs/SPEC.md, "Commonplace"): anything worth keeping, as one kind of note. At the
 // top, a field that's always ready (type, paste, drop a picture, @ a work, ⌘↩). Under it, the wall:
 // every note newest first, your entries' notes and "what it changed" among them, a page at a time
-// as you scroll. A note of yours is edited where it sits; an entry's text opens its work.
+// as you scroll. A note of yours is edited where it sits; an entry's text opens its work. A note
+// lists the notes it's related to under its foot, and any two notes can be related from here: the
+// button on a card's corner lets out a thread, and the next note clicked is tied to it.
 // /commonplace?work=<id> keeps the notes on one work (the work page links here).
 //
 // The same notes have a second view, the map (Wall | Map in the toolbar, /commonplace?view=map): laid
@@ -42,6 +46,7 @@ export function CommonplacePage(): ReactNode {
 	const navigate = useNavigate();
 	const openWork = useOpenWork();
 	const actions = useClipActions();
+	const { toast } = useUiActions();
 	const workId: string | null = useRouterState({ select: (s) => searchParam(s.location.search, "work") });
 	const onMap: boolean = useRouterState({ select: (s) => searchParam(s.location.search, "view") === "map" });
 	/** The note the map opens on (a card's "2 related"). */
@@ -141,6 +146,29 @@ export function CommonplacePage(): ReactNode {
 	const edit = useCallback((clip: ClipView) => setEditing(clip.id), []);
 	const open = useCallback((id: string) => void openWork(id), [openWork]);
 	const showOnMap = useCallback((clip: ClipView) => void navigate(commonplaceMapFor(clip.id)), [navigate]);
+	// A related note is a click away: on the wall when it's there (it may be further down than has
+	// loaded, or hidden by the search), else on the map.
+	const jump = useCallback(
+		(id: string) => {
+			const cell = document.querySelector<HTMLElement>(`[data-cell="${CSS.escape(id)}"]`);
+			if (!cell) return void navigate(commonplaceMapFor(id));
+			cell.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+			flashCard(id);
+		},
+		[navigate],
+	);
+	const peek = useCallback((id: string | null) => {
+		document.querySelectorAll(".clip.peek").forEach((el) => el.classList.remove("peek"));
+		if (id) document.querySelector(`[data-cell="${CSS.escape(id)}"] .clip`)?.classList.add("peek");
+	}, []);
+	const linking = useLinking(async (from, to) => {
+		if (from.related.some((r) => r.id === to)) {
+			toast("Those two are already related.");
+			return false;
+		}
+		return actions.relate(from.id, to);
+	});
+	const relate = linking.begin;
 	const remove = actions.remove;
 	const link = actions.openLink;
 
@@ -166,7 +194,7 @@ export function CommonplacePage(): ReactNode {
 				/>
 			</div>
 		) : (
-			<ClipCard clip={clip} onEdit={edit} onOpenWork={open} onPicture={setBig} onDelete={remove} onLink={link} onRelated={showOnMap} />
+			<ClipCard clip={clip} onEdit={edit} onOpenWork={open} onPicture={setBig} onDelete={remove} onLink={link} onRelated={showOnMap} onRelate={relate} onJump={jump} onPeek={peek} />
 		);
 
 	const loaded = wall.data !== undefined;
@@ -271,6 +299,7 @@ export function CommonplacePage(): ReactNode {
 				</div>
 			)}
 			{big && <Lightbox image={big} onClose={() => setBig(null)} />}
+			{linking.overlay}
 		</>
 	);
 }

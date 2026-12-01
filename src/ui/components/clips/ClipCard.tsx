@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import type { ClipView, ClipWork } from "../../../shared/rpc";
 import { clipImageSrc } from "../../lib/clips";
 import { relDay } from "../../lib/format";
@@ -7,12 +7,15 @@ import { Cover } from "../Cover";
 import { ClipText } from "./ClipText";
 import { XIcon } from "./Composer";
 import { isShortNote, MAX_PICTURE_RATIO } from "./layout";
-import { ENTRY_LABEL, RelatedGlyph } from "./related";
+import { ENTRY_LABEL, MapGlyph, RelatedGlyph, RelatedLines } from "./related";
 
 // One note on the wall: its picture at its own shape, its words, and a quiet footer with the works
 // it's attached to (tiny cover, title, where you were) and when. An entry's note or "what it changed"
 // looks the same, says so in a word in the footer, and opens its work instead of editing. A note
-// related to others says how many, and that opens it on the map.
+// related to others lists them under its foot, each by its first words; a click goes to that note.
+// Pointing at a card shows what can be done with it: in its foot, relate it to another note (a
+// click, then a click on the other note; or drag from the button to it) and show it on the map; top
+// right, delete it.
 
 export { ENTRY_LABEL };
 
@@ -24,6 +27,9 @@ export const ClipCard = memo(function ClipCard({
 	onDelete,
 	onLink,
 	onRelated,
+	onRelate,
+	onJump,
+	onPeek,
 }: {
 	clip: ClipView;
 	/** Click on a note of yours: edit it in place. */
@@ -32,8 +38,14 @@ export const ClipCard = memo(function ClipCard({
 	onPicture: (image: NonNullable<ClipView["image"]>) => void;
 	onDelete: (clip: ClipView) => void;
 	onLink: (clipId: string, url: string) => void;
-	/** Click on "2 related": show this note on the map, among the ones it's related to. */
+	/** Show this note on the map, among the ones it's related to. */
 	onRelated?: (clip: ClipView) => void;
+	/** Start relating this note to another: pressed on its button (with the pointer event), or chosen from the keyboard (null). */
+	onRelate?: (clip: ClipView, e: ReactPointerEvent | null) => void;
+	/** Click on one of the notes it's related to: go to that note. */
+	onJump?: (id: string) => void;
+	/** Pointing at one of them: show which card it is (null when the pointer leaves). */
+	onPeek?: (id: string | null) => void;
 }) {
 	const own = clip.source === "clip";
 	const activate = () => {
@@ -75,7 +87,47 @@ export const ClipCard = memo(function ClipCard({
 				</button>
 			)}
 			{clip.body && <ClipText text={clip.body} lines={short ? undefined : 14} className={`clip-body serif${short ? " short" : ""}`} onLink={(url) => onLink(clip.id, url)} />}
-			<ClipFooter clip={clip} onOpenWork={onOpenWork} onRelated={onRelated} />
+			<ClipFooter
+				clip={clip}
+				onOpenWork={onOpenWork}
+				actions={
+					<>
+						{onRelated && clip.related.length > 0 && (
+							<button
+								type="button"
+								className="clip-act"
+								title="Show on the map"
+								aria-label="Show on the map"
+								onClick={(e) => {
+									e.stopPropagation();
+									onRelated(clip);
+								}}
+							>
+								<MapGlyph />
+							</button>
+						)}
+						{onRelate && (
+							<button
+								type="button"
+								className="clip-act"
+								title="Relate to another note"
+								aria-label="Relate to another note"
+								onPointerDown={(e) => {
+									if (e.button === 0) onRelate(clip, e);
+								}}
+								onClick={(e) => {
+									e.stopPropagation();
+									// From the keyboard there was no press.
+									if (e.detail === 0) onRelate(clip, null);
+								}}
+							>
+								<RelatedGlyph />
+							</button>
+						)}
+					</>
+				}
+			/>
+			{onJump && <RelatedLines clip={clip} onJump={onJump} onPeek={onPeek} onMap={onRelated} />}
 			{own && (
 				<button
 					type="button"
@@ -94,18 +146,11 @@ export const ClipCard = memo(function ClipCard({
 	);
 });
 
-/** The works a note is attached to (at most three, then "+2"), how many notes it's related to, the entry label, and the date. */
-export function ClipFooter({
-	clip,
-	onOpenWork,
-	hideWorkId,
-	onRelated,
-}: {
-	clip: ClipView;
-	onOpenWork: (workId: string) => void;
-	hideWorkId?: string;
-	onRelated?: (clip: ClipView) => void;
-}) {
+/**
+ * The works a note is attached to (at most three, then "+2"), the entry label, and the date. Between
+ * them, what the card offers when pointed at (relate it, show it on the map).
+ */
+export function ClipFooter({ clip, onOpenWork, hideWorkId, actions }: { clip: ClipView; onOpenWork: (workId: string) => void; hideWorkId?: string; actions?: ReactNode }) {
 	const works = clip.works.filter((w) => w.workId !== hideWorkId);
 	const shown = works.slice(0, 3);
 	const label = clip.source === "clip" ? null : ENTRY_LABEL[clip.source];
@@ -116,21 +161,8 @@ export function ClipFooter({
 					<WorkLine key={w.workId} work={w} onOpen={onOpenWork} />
 				))}
 				{works.length > shown.length && <span className="clip-more-works">+{works.length - shown.length} more</span>}
-{clip.related.length > 0 && (
-	<button
-		type="button"
-		className="clip-related"
-		title={`Related to:\n${clip.related.map((r) => `· ${r.excerpt || "A picture"}`).join("\n")}\n\nShow on the map`}
-		onClick={(e) => {
-			e.stopPropagation();
-			onRelated?.(clip);
-		}}
-	>
-		<RelatedGlyph />
-		{clip.related.length} related
-	</button>
-)}
 			</div>
+			{actions && <div className="clip-acts">{actions}</div>}
 			{/* Your notes say when; an entry's text says what it is instead (its date is the entry's). */}
 			<span className="clip-when">{label ?? relDay(clip.createdAt)}</span>
 		</footer>

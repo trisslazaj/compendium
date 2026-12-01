@@ -9,8 +9,9 @@
 	inset: 0;
 	overflow: hidden;
 	--nmap-gap: 12px;
-	/* A card is solid (lines run under it): the wall's panel colour, flattened onto the window's. */
-	--nmap-card: color-mix(in srgb, var(--color-text) 4.5%, var(--color-win));
+	/* A card is solid (it stands out from the ground it's moved over): the wall's panel colour, a
+	   touch lighter, flattened onto the window's. */
+	--nmap-card: color-mix(in srgb, var(--color-text) 6%, var(--color-win));
 }
 html.light .nmap {
 	--nmap-card: #fff;
@@ -51,7 +52,9 @@ html.light .nmap {
 	transform-origin: 0 0;
 }
 
-/* --- lines: every one is a relation you made ----------------------------------------------------- */
+/* --- threads: every one is a relation you made ---------------------------------------------------
+   A thread runs from the edge of one card to the edge of the other, hanging a little, with a small
+   knot at each end. It keeps its weight on screen however far out the map is. */
 
 .nmap-lines,
 .nmap-band {
@@ -69,36 +72,90 @@ html.light .nmap {
 	width: 100%;
 	height: 100%;
 }
-.nmap-lines line {
-	stroke: var(--color-text-3);
-	stroke-width: 1.25px;
-	stroke-linecap: round;
-	vector-effect: non-scaling-stroke;
-	opacity: 0.7;
-	transition: stroke 150ms, opacity 150ms;
+.nmap-lines g {
+	--thread: color-mix(in srgb, var(--color-text-2) 78%, var(--color-win));
 	animation: nmap-line-in 260ms 300ms both;
 }
-.nmap-lines line.lit {
-	stroke: var(--color-accent);
-	stroke-width: 1.75px;
-	opacity: 1;
-}
-.nmap-lines line.dim {
-	opacity: 0.2;
-}
-.nmap-band line {
-	stroke: var(--color-accent);
-	stroke-width: 1.75px;
+.nmap-lines path {
+	fill: none;
+	stroke: var(--thread);
+	stroke-width: 1.5px;
 	stroke-linecap: round;
-	stroke-dasharray: 1 5;
+	vector-effect: non-scaling-stroke;
+	transition: stroke 150ms, stroke-width 150ms;
+}
+.nmap-lines circle {
+	fill: var(--thread);
+	transition: fill 150ms;
+}
+.nmap-lines g.lit {
+	--thread: var(--color-accent);
+}
+.nmap-lines g.lit path,
+.nmap-lines g.hot path {
+	stroke-width: 2px;
+}
+.nmap-lines g.hot {
+	--thread: var(--color-text);
+}
+.nmap-lines g.dim {
+	opacity: 0.25;
+}
+/* The one just tied arrives a moment after its cards have come together. */
+.nmap-lines g.fresh {
+	animation: nmap-line-in 420ms 380ms both;
+}
+.nmap-band path {
+	fill: none;
+	stroke: var(--color-accent);
+	stroke-width: 2px;
+	stroke-linecap: round;
+	stroke-dasharray: 1 6;
+}
+.nmap-band circle {
+	fill: var(--color-accent);
+}
+.nmap-band .tied path {
+	stroke-dasharray: none;
 }
 @keyframes nmap-line-in {
 	from {
 		opacity: 0;
 	}
 }
+/* Cuts the thread it sits on: there while the pointer is near that thread. */
+.nmap-cut {
+	position: absolute;
+	top: -11px;
+	left: -11px;
+	display: grid;
+	place-items: center;
+	width: 22px;
+	height: 22px;
+	border-radius: 11px;
+	color: var(--color-text-2);
+	background: var(--color-menu);
+	backdrop-filter: blur(12px);
+	-webkit-backdrop-filter: blur(12px);
+	box-shadow: 0 0 0 0.5px var(--color-line), 0 2px 6px rgb(0 0 0 / 0.28);
+	cursor: default;
+	animation: nmap-cut-in 120ms ease-out;
+}
+.nmap-cut:hover {
+	color: var(--color-danger);
+}
+.nmap-cut svg {
+	width: 8px;
+	height: 8px;
+}
+@keyframes nmap-cut-in {
+	from {
+		opacity: 0;
+	}
+}
 
-/* --- a note: an index card ----------------------------------------------------------------------- */
+/* --- a note: a card as big as what it says -------------------------------------------------------
+   Its width is set on it (four sizes, by how much there is to read); its height is its words'. */
 
 .ncard {
 	position: absolute;
@@ -106,18 +163,23 @@ html.light .nmap {
 	left: 0;
 	display: flex;
 	flex-direction: column;
-	width: 212px;
-	height: 132px;
 	overflow: hidden;
 	border-radius: 9px;
 	background: var(--nmap-card);
-	box-shadow: inset 0 0 0 0.5px var(--color-line), 0 1px 3px rgb(0 0 0 / 0.14);
+	box-shadow: inset 0 0 0 0.5px var(--color-line), 0 1px 3px rgb(0 0 0 / 0.16);
 	cursor: default;
 	outline: none;
+	transition: opacity 200ms, box-shadow 150ms;
+}
+.nmap-layer.settled .ncard {
 	transition: transform 420ms var(--ease-mac), opacity 200ms, box-shadow 150ms;
 }
 .ncard:hover {
-	box-shadow: inset 0 0 0 0.5px var(--color-cover-edge), 0 2px 8px rgb(0 0 0 / 0.2);
+	box-shadow: inset 0 0 0 0.5px var(--color-cover-edge), 0 3px 10px rgb(0 0 0 / 0.24);
+}
+/* Related to the note you're on. */
+.ncard.kin {
+	box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--color-accent) 62%, transparent), 0 1px 3px rgb(0 0 0 / 0.16);
 }
 .ncard.sel,
 .ncard:focus-visible {
@@ -129,29 +191,47 @@ html.light .nmap {
 .ncard.from {
 	box-shadow: 0 0 0 2px var(--color-accent), 0 6px 18px rgb(0 0 0 / 0.3);
 }
-.ncard.drop {
+.ncard.drop,
+.nmap-stage.picking .ncard:not(.sel):hover {
 	box-shadow: 0 0 0 2px var(--color-accent), 0 0 0 6px color-mix(in srgb, var(--color-accent) 28%, transparent);
 }
-.nmap-stage.relating .ncard:not(.from) {
+.nmap-stage.relating .ncard:not(.from),
+.nmap-stage.picking .ncard:not(.sel) {
 	cursor: copy;
+}
+/* The two just tied: one ring out from each. */
+.ncard.tied::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	border-radius: inherit;
+	pointer-events: none;
+	animation: nmap-tied 900ms 420ms var(--ease-mac) both;
+}
+@keyframes nmap-tied {
+	from {
+		box-shadow: 0 0 0 2px var(--color-accent), 0 0 0 2px color-mix(in srgb, var(--color-accent) 45%, transparent);
+	}
+	to {
+		box-shadow: 0 0 0 2px transparent, 0 0 0 14px transparent;
+	}
+}
+.ncard.tied {
+	overflow: visible;
 }
 .ncard-pic {
 	display: block;
 	flex: none;
 	width: 100%;
-	height: 62px;
+	border-radius: 9px 9px 0 0;
 	object-fit: cover;
 	object-position: top;
 	background: var(--color-fill);
 }
-.ncard.only .ncard-pic {
-	flex: 1;
-	height: auto;
-	min-height: 0;
+.ncard.only .ncard-pic:last-child {
+	border-radius: 9px;
 }
 .ncard-body {
-	flex: 1;
-	min-height: 0;
 	margin: 0;
 	padding: 11px 13px 0;
 	overflow: hidden;
@@ -160,18 +240,16 @@ html.light .nmap {
 	white-space: pre-line;
 	overflow-wrap: anywhere;
 	color: var(--color-text);
-	/* Whole lines only: five without a picture, two under one. */
+	/* Whole lines only, as many as the card's size allows (set on it). */
 	display: -webkit-box;
 	-webkit-box-orient: vertical;
-	-webkit-line-clamp: 5;
-	line-clamp: 5;
-	max-height: 96px;
 }
-.ncard.pic .ncard-body {
-	padding-top: 7px;
-	-webkit-line-clamp: 2;
-	line-clamp: 2;
-	max-height: 41px;
+.ncard-pic + .ncard-body {
+	padding-top: 8px;
+}
+.ncard.big .ncard-body {
+	font-size: 15.5px;
+	line-height: 20px;
 }
 .ncard.why .ncard-body {
 	font-style: italic;
@@ -181,14 +259,14 @@ html.light .nmap {
 	flex: none;
 	align-items: center;
 	gap: 6px;
-	height: 26px;
-	margin-top: auto;
+	height: 27px;
+	margin-top: 4px;
 	padding: 0 12px 3px 13px;
 	font-size: 10.5px;
 	color: var(--color-text-3);
 }
 .ncard.only .ncard-foot {
-	height: 24px;
+	margin-top: 0;
 	padding-bottom: 0;
 }
 .ncard-work {
@@ -206,22 +284,6 @@ html.light .nmap {
 	margin-left: auto;
 	padding-left: 6px;
 	white-space: nowrap;
-}
-
-/* The heading over the notes related to nothing. It's on the map, so it grows and shrinks with it. */
-.nmap-shelf {
-	position: absolute;
-	top: 0;
-	left: 0;
-	font: 500 17px/1.2 var(--font-serif);
-	white-space: nowrap;
-	color: var(--color-text-2);
-	transition: transform 420ms var(--ease-mac);
-}
-.nmap-shelf span {
-	margin-left: 5px;
-	font: 400 12px/1 var(--font-sans, inherit);
-	color: var(--color-text-3);
 }
 
 /* --- what floats over the map -------------------------------------------------------------------- */
@@ -497,6 +559,11 @@ html.light .nmap {
 	margin-left: -8px;
 	color: var(--color-accent);
 }
+.nc-pick {
+	margin: 7px 0 0;
+	font-size: 11.5px;
+	color: var(--color-text-3);
+}
 .nc-actions {
 	display: flex;
 	gap: 8px;
@@ -525,12 +592,13 @@ html.light .nmap {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.ncard,
-	.nmap-shelf {
+	.nmap-layer.settled .ncard {
 		transition: opacity 200ms, box-shadow 150ms;
 	}
-	.nmap-lines line,
-	.nmap-card {
+	.nmap-lines g,
+	.nmap-card,
+	.nmap-cut,
+	.ncard.tied::after {
 		animation: none;
 	}
 }

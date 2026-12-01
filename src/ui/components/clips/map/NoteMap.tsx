@@ -15,19 +15,22 @@ import { Lightbox } from "../Lightbox";
 import { NotePicker } from "../NotePicker";
 import { ENTRY_LABEL, RelatedGlyph, relatedMeta, relatedTitle } from "../related";
 import { useClipActions } from "../useClipActions";
-import { ease, fitBounds, lerpCamera, minZoom, toScreen, zoomAt, type Bounds, type Camera } from "./camera";
-import { CARD_H, CARD_W, fold, layoutNoteMap, nearestInDirection, type Dir } from "./layout";
+import { ease, fitBounds, lerpCamera, minZoom, toMap, toScreen, zoomAt, type Bounds, type Camera } from "./camera";
+import { distanceToThread, edgePoint, fold, guessHeight, hang, layoutNoteMap, nearestInDirection, noteShape, threadBetween, type Box, type Dir, type NoteShape, type Thread } from "./layout";
 import "./notemap.css";
 
-// The Commonplace's map (docs/SPEC.md, "Commonplace", The map): the same notes as the wall, laid out
-// by what you've related. Every line is one you drew. Notes you've related make threads; the rest
-// wait in a grid underneath. Drag one note onto another to relate them; click one to read it, see
-// what it's related to and change that. Search and the work filter don't move anything: they keep
-// the matching notes lit and dim the rest.
+// The Commonplace's map (docs/SPEC.md, "Commonplace", The map): the same notes as the wall, gathered
+// into one cluster by what you've related. Every thread is one you tied. Notes you've related sit
+// together in the middle; the rest are packed around them. A card is as big as what it says. Drag
+// one note onto another to relate them; click one to read it, see what it's related to and change
+// that; point at a thread to cut it. Search and the work filter don't move anything: they keep the
+// matching notes lit and dim the rest.
 //
 // Cards are ordinary elements in one layer that the camera moves and scales, so text stays text
-// (sharp, selectable by assistive tech) and a card looks like the wall's. Only the camera is kept
-// out of React state: panning and pinching write the layer's transform directly.
+// (sharp, selectable by assistive tech) and a card looks like the wall's. Each is measured once it's
+// drawn (its height follows its words), and the map is laid out from those sizes before it paints.
+// Only the camera is kept out of React state: panning and pinching write the layer's transform
+// directly.
 
 const EMPTY: ClipView[] = [];
 const DIRS: Record<string, Dir> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
@@ -37,6 +40,11 @@ const PAD = 44;
 
 /** Where you were, kept while the app is open: the camera (for the same notes and relations) and the selection. */
 const remembered = { cam: null as Camera | null, sig: "", selected: null as string | null };
+/** Card heights measured on any visit, by note: coming back, the map is laid out right in its first frame. */
+const measured = new Map<string, number>();
+/** How near the pointer comes to a thread to pick it out, and how far it can stray before letting go (screen pixels). */
+const THREAD_NEAR = 9;
+const THREAD_FAR = 30;
 
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -71,7 +79,15 @@ export function NoteMap({
 		}
 		return out;
 	}, [map.data, index]);
-	const layout = useMemo(() => layoutNoteMap(notes.length, pairs), [notes.length, pairs]);
+	// A card is as wide as its words ask (noteShape) and as tall as it turns out, measured below.
+	const shapes = useMemo(() => notes.map(noteShape), [notes]);
+	const [heights, setHeights] = useState<ReadonlyMap<string, number>>(() => new Map(measured));
+	const sizes = useMemo(() => notes.map((n, i) => ({ w: shapes[i]!.width, h: heights.get(n.id) ?? guessHeight(n, shapes[i]!) })), [notes, shapes, heights]);
+	const layout = useMemo(() => layoutNoteMap(sizes, pairs), [sizes, pairs]);
+	const threads = useMemo(() => {
+		const box = (i: number): Box => ({ x: layout.x[i]!, y: layout.y[i]!, w: layout.w[i]!, h: layout.h[i]! });
+		return pairs.map(([a, b]) => ({ a, b, ...threadBetween(box(a), box(b)) }));
+	}, [pairs, layout]);
 	const sig = `${notes.length}:${pairs.map((p) => p.join("-")).join(",")}`;
 
 	const [selectedId, setSelectedId] = useState<string | null>(focusNote ?? remembered.selected);
@@ -81,6 +97,12 @@ export function NoteMap({
 	const [hoverId, setHoverId] = useState<string | null>(null);
 	const [dragFrom, setDragFrom] = useState<string | null>(null);
 	const [dropOn, setDropOn] = useState<string | null>(null);
+	/** The thread under the pointer, and where its scissors sit on screen. */
+	const [hot, setHot] = useState<{ a: string; b: string; sx: number; sy: number } | null>(null);
+	/** The relation just made ("a|b"): its thread and its two cards show it for a moment. */
+	const [fresh, setFresh] = useState<string | null>(null);
+	/** Cards glide to a new place only once the map has been on screen for a frame. */
+	const [settled, setSettled] = useState(false);
 	const [big, setBig] = useState<NonNullable<ClipView["image"]> | null>(null);
 	const selected = selectedId ? (index.get(selectedId) ?? -1) : -1;
 	const note = selected >= 0 ? notes[selected]! : null;
@@ -111,16 +133,45 @@ export function NoteMap({
 	// --- the camera ---
 	const stage = useRef<HTMLDivElement>(null);
 	const layer = useRef<HTMLDivElement>(null);
-	const band = useRef<SVGLineElement>(null);
+	const band = useRef<SVGGElement>(null);
 	const view = useRef({ cam: { x: 0, y: 0, k: 1 } as Camera, w: 0, h: 0, raf: 0, ready: false });
-	const live = useRef({ layout, notes, index, cardOpen: false });
+	const live = useRef({ layout, notes, index, threads, cardOpen: false, picking: null as string | null, hot: false });
 	const cardOpen = note !== null || composing;
-	live.current = { layout, notes, index, cardOpen };
+	live.current = { layout, notes, index, threads, cardOpen, picking: relating && note ? note.id : null, hot: hot !== null };
 
 	const apply = useCallback(() => {
 		const { cam, w, h } = view.current;
 		if (layer.current) layer.current.style.transform = `translate(${w / 2 - cam.x * cam.k}px, ${h / 2 - cam.y * cam.k}px) scale(${cam.k})`;
+		// The scissors are placed on screen: when the map moves under them, they go.
+		if (live.current.hot) setHot(null);
 	}, []);
+
+	// Every card's height, read before the map paints; one that changed lays the map out again, still
+	// before paint. (A card's height depends only on its note, so this runs when the notes change.)
+	useLayoutEffect(() => {
+		const el = layer.current;
+		if (!el) return;
+		let next: Map<string, number> | null = null;
+		for (const card of el.querySelectorAll<HTMLElement>("[data-note]")) {
+			const id = card.dataset.note!;
+			const h = card.offsetHeight;
+			if (!h) continue;
+			measured.set(id, h);
+			if (heights.get(id) !== h) (next ??= new Map(heights)).set(id, h);
+		}
+		if (next) setHeights(next);
+	}, [notes, heights]);
+	useEffect(() => {
+		if (!notes.length) return;
+		let inner = 0;
+		const outer = requestAnimationFrame(() => {
+			inner = requestAnimationFrame(() => setSettled(true));
+		});
+		return () => {
+			cancelAnimationFrame(outer);
+			cancelAnimationFrame(inner);
+		};
+	}, [notes.length > 0]);
 	const stopFly = useCallback(() => {
 		cancelAnimationFrame(view.current.raf);
 	}, []);
@@ -148,22 +199,21 @@ export function NoteMap({
 	const inset = () => (live.current.cardOpen ? CARD_INSET : 0);
 	const fitK = () => fitBounds(live.current.layout.bounds, view.current.w, view.current.h, PAD).k;
 
-	/** The camera the map opens on: the threads if there are any, else the top of the grid at a size you can read. */
+	/** The camera the map opens on: all of it while that's still readable, else the threads, else its middle (the newest notes). */
 	const home = useCallback((): Camera => {
 		const { w, h } = view.current;
 		const l = live.current.layout;
+		const whole = fitBounds(l.bounds, w, h, PAD, 1, 0, inset());
+		if (whole.k >= 0.45) return whole;
 		if (l.threads.length) {
 			const box = l.threads.reduce<Bounds>(
 				(b, t) => ({ minX: Math.min(b.minX, t.bounds.minX), minY: Math.min(b.minY, t.bounds.minY), maxX: Math.max(b.maxX, t.bounds.maxX), maxY: Math.max(b.maxY, t.bounds.maxY) }),
 				{ minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity },
 			);
-			return fitBounds(box, w, h, PAD + 16, 1, 0, inset());
+			return fitBounds(box, w, h, PAD + 40, 0.9, 0, inset());
 		}
-		const whole = fitBounds(l.bounds, w, h, PAD, 1, 0, inset());
-		const wide = Math.min(1, (w - 2 * PAD - inset()) / Math.max(1, l.bounds.maxX - l.bounds.minX));
-		if (whole.k >= wide - 0.001) return whole;
-		// Too tall to show whole at that size: its top, the newest notes, clear of New Note.
-		return { k: wide, x: (l.bounds.minX + l.bounds.maxX) / 2 + inset() / (2 * wide), y: l.bounds.minY + (h / 2 - PAD - 12) / wide };
+		const k = 0.66;
+		return { k, x: (l.bounds.minX + l.bounds.maxX) / 2 + inset() / (2 * k), y: (l.bounds.minY + l.bounds.maxY) / 2 };
 	}, []);
 
 	/** Frames these notes (leaving the open card's width free), no closer than maxK and no further out than they need. */
@@ -172,10 +222,10 @@ export function NoteMap({
 			const l = live.current.layout;
 			const b = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
 			for (const i of indices) {
-				b.minX = Math.min(b.minX, l.x[i]! - CARD_W / 2);
-				b.maxX = Math.max(b.maxX, l.x[i]! + CARD_W / 2);
-				b.minY = Math.min(b.minY, l.y[i]! - CARD_H / 2);
-				b.maxY = Math.max(b.maxY, l.y[i]! + CARD_H / 2);
+				b.minX = Math.min(b.minX, l.x[i]! - l.w[i]! / 2);
+				b.maxX = Math.max(b.maxX, l.x[i]! + l.w[i]! / 2);
+				b.minY = Math.min(b.minY, l.y[i]! - l.h[i]! / 2);
+				b.maxY = Math.max(b.maxY, l.y[i]! + l.h[i]! / 2);
 			}
 			if (b.minX === Infinity) return;
 			fly(fitBounds(b, view.current.w, view.current.h, PAD + 28, maxK, 0, inset()));
@@ -192,8 +242,8 @@ export function NoteMap({
 			const k = Math.max(v.cam.k, 0.6);
 			const cam = { ...v.cam, k };
 			const [sx, sy] = toScreen(cam, v.w, v.h, l.x[i]!, l.y[i]!);
-			const halfW = (CARD_W / 2) * k + 24;
-			const halfH = (CARD_H / 2) * k + 24;
+			const halfW = (l.w[i]! / 2) * k + 24;
+			const halfH = (l.h[i]! / 2) * k + 24;
 			const right = v.w - inset();
 			let dx = 0;
 			let dy = 0;
@@ -281,11 +331,19 @@ export function NoteMap({
 			const a = live.current.notes[live.current.index.get(from) ?? -1];
 			if (a?.related.some((r) => r.id === to)) return toast("Those two are already related.");
 			pending.current = { id: from, how: "thread" };
-			if (await actions.relate(from, to)) setSelectedId(from);
-			else pending.current = null;
+			if (await actions.relate(from, to)) {
+				setSelectedId(from);
+				setRelating(false);
+				setFresh([from, to].sort().join("|"));
+			} else pending.current = null;
 		},
 		[actions, toast],
 	);
+	useEffect(() => {
+		if (!fresh) return;
+		const t = setTimeout(() => setFresh(null), 1600);
+		return () => clearTimeout(t);
+	}, [fresh]);
 
 	const open = useCallback(
 		(id: string) => {
@@ -308,7 +366,7 @@ export function NoteMap({
 		const el = stage.current;
 		if (!el) return;
 		const v = view.current;
-		type Down = { id: number; x: number; y: number; cam: Camera; note: string | null; moved: boolean };
+		type Down = { id: number; x: number; y: number; cam: Camera; note: string | null; moved: boolean; pick: string | null };
 		let down: Down | null = null;
 		let gesture: { k: number; x: number; y: number } | null = null;
 		let lastTap = { id: "", at: 0 };
@@ -329,27 +387,72 @@ export function NoteMap({
 			setDropOn(null);
 		};
 
-		// Relating: a line from the note you picked up to the pointer, and the note under it lights.
+		/** A card as it is on screen right now. */
+		const onScreen = (i: number): Box => {
+			const l = live.current.layout;
+			const [x, y] = toScreen(v.cam, v.w, v.h, l.x[i]!, l.y[i]!);
+			return { x, y, w: l.w[i]! * v.cam.k, h: l.h[i]! * v.cam.k };
+		};
+		// Relating: a thread from the note you picked up to the pointer. Over another note it ties
+		// itself to that note's edge, and the note lights.
 		let at = { x: 0, y: 0, clientX: 0, clientY: 0 };
 		const track = () => {
 			if (!down?.note) return;
 			const i = live.current.index.get(down.note);
 			if (i === undefined) return;
-			const [sx, sy] = toScreen(v.cam, v.w, v.h, live.current.layout.x[i]!, live.current.layout.y[i]!);
-			const line = band.current;
-			if (line) {
-				line.setAttribute("x1", String(sx));
-				line.setAttribute("y1", String(sy));
-				line.setAttribute("x2", String(at.x));
-				line.setAttribute("y2", String(at.y));
-				line.setAttribute("visibility", "visible");
-			}
 			const hit = noteAt(document.elementFromPoint(at.clientX, at.clientY));
 			const target = hit && hit !== down.note ? hit : null;
+			const j = target ? live.current.index.get(target) : undefined;
+			const from = onScreen(i);
+			const t = j !== undefined ? threadBetween(from, onScreen(j)) : hang(...edgePoint(from, at.x, at.y), at.x, at.y);
+			const g = band.current;
+			if (g) {
+				const [path, start, end] = g.children as unknown as [SVGPathElement, SVGCircleElement, SVGCircleElement];
+				path.setAttribute("d", t.d);
+				start.setAttribute("cx", String(t.x1));
+				start.setAttribute("cy", String(t.y1));
+				end.setAttribute("cx", String(t.x2));
+				end.setAttribute("cy", String(t.y2));
+				g.setAttribute("class", j !== undefined ? "tied" : "");
+				g.setAttribute("visibility", "visible");
+			}
 			if (target !== over) {
 				over = target;
 				setDropOn(target);
 			}
+		};
+		// Pointing at a thread picks it out and shows its scissors, halfway along. It stays picked
+		// while the pointer is anywhere near it or them, so they can be reached.
+		let picked: (Thread & { a: number; b: number }) | null = null;
+		const pickThread = (e: PointerEvent) => {
+			const target = e.target as Element | null;
+			if (target?.closest?.("[data-ui]")) return;
+			const [sx, sy] = local(e);
+			const [mx, my] = toMap(v.cam, v.w, v.h, sx, sy);
+			let next: typeof picked = null;
+			if (!noteAt(target)) {
+				if (picked && live.current.threads.includes(picked) && (distanceToThread(picked, mx, my) < THREAD_FAR / v.cam.k || Math.hypot(mx - picked.mx, my - picked.my) < THREAD_FAR / v.cam.k)) next = picked;
+				else {
+					let best = THREAD_NEAR / v.cam.k;
+					for (const t of live.current.threads) {
+						if (mx < Math.min(t.x1, t.x2) - best || mx > Math.max(t.x1, t.x2) + best || my < Math.min(t.y1, t.y2, t.cy) - best || my > Math.max(t.y1, t.y2, t.cy) + best) continue;
+						const d = distanceToThread(t, mx, my);
+						if (d < best) {
+							best = d;
+							next = t;
+						}
+					}
+				}
+			}
+			if (next === picked) return;
+			picked = next;
+			if (!next) return setHot(null);
+			const [hx, hy] = toScreen(v.cam, v.w, v.h, next.mx, next.my);
+			setHot({ a: live.current.notes[next.a]!.id, b: live.current.notes[next.b]!.id, sx: hx, sy: hy });
+		};
+		const onLeave = () => {
+			picked = null;
+			if (live.current.hot) setHot(null);
 		};
 		// Held near an edge, the map slides under the pointer, so a note can be carried to one that's off screen.
 		const EDGE = 56;
@@ -369,14 +472,19 @@ export function NoteMap({
 		};
 
 		const onDown = (e: PointerEvent) => {
-			if (e.button !== 0) return;
+			// The scissors are a button of their own.
+			if (e.button !== 0 || (e.target as Element | null)?.closest?.("[data-ui]")) return;
 			const [x, y] = local(e);
-			down = { id: e.pointerId, x, y, cam: v.cam, note: noteAt(e.target), moved: false };
+			// "Relate to…" is open in the card: a click on a note answers it. Read now, since the
+			// click takes the keyboard from the list, which closes it.
+			down = { id: e.pointerId, x, y, cam: v.cam, note: noteAt(e.target), moved: false, pick: live.current.picking };
 			el.setPointerCapture(e.pointerId);
 			stopFly();
+			onLeave();
 		};
 		const onMove = (e: PointerEvent) => {
-			if (!down || e.pointerId !== down.id) return;
+			if (!down) return pickThread(e);
+			if (e.pointerId !== down.id) return;
 			const [x, y] = local(e);
 			if (!down.moved && Math.hypot(x - down.x, y - down.y) < 5) return;
 			if (!down.moved) {
@@ -405,6 +513,7 @@ export function NoteMap({
 				return;
 			}
 			if (!d.note) return handlers.current.select(null);
+			if (d.pick && d.pick !== d.note) return void handlers.current.relate(d.pick, d.note);
 			// A second click on the same note soon after opens it.
 			const now = performance.now();
 			if (lastTap.id === d.note && now - lastTap.at < 400) {
@@ -457,6 +566,7 @@ export function NoteMap({
 		el.addEventListener("pointermove", onMove);
 		el.addEventListener("pointerup", onUp);
 		el.addEventListener("pointercancel", onCancel);
+		el.addEventListener("pointerleave", onLeave);
 		el.addEventListener("wheel", onWheel, { passive: false });
 		el.addEventListener("gesturestart", onGestureStart);
 		el.addEventListener("gesturechange", onGestureChange);
@@ -466,6 +576,7 @@ export function NoteMap({
 			el.removeEventListener("pointermove", onMove);
 			el.removeEventListener("pointerup", onUp);
 			el.removeEventListener("pointercancel", onCancel);
+			el.removeEventListener("pointerleave", onLeave);
 			el.removeEventListener("wheel", onWheel);
 			el.removeEventListener("gesturestart", onGestureStart);
 			el.removeEventListener("gesturechange", onGestureChange);
@@ -501,6 +612,9 @@ export function NoteMap({
 		} else if (e.key === "Escape" && (note || composing)) {
 			e.preventDefault();
 			select(null);
+			// The card that was clicked keeps the keyboard, and a key pressed since would ring it.
+			const active = document.activeElement;
+			if (active instanceof HTMLElement && active.matches(".ncard")) active.blur();
 		}
 	});
 
@@ -523,42 +637,45 @@ export function NoteMap({
 		);
 	}
 
-	const litLine = (a: number, b: number) => {
+	// What the selected note and the one under the pointer are related to: their threads and those
+	// notes show it.
+	const kin = new Set<string>();
+	for (const id of [selectedId, hoverId, dragFrom]) for (const r of (id ? notes[index.get(id) ?? -1] : undefined)?.related ?? []) kin.add(r.id);
+	const threadClass = (a: number, b: number) => {
 		const ia = notes[a]!.id;
 		const ib = notes[b]!.id;
-		return ia === selectedId || ib === selectedId || ia === hoverId || ib === hoverId;
+		const pair = [ia, ib].sort().join("|");
+		if (hot && [hot.a, hot.b].sort().join("|") === pair) return "hot";
+		if (pair === fresh) return "lit fresh";
+		if (ia === selectedId || ib === selectedId || ia === hoverId || ib === hoverId) return "lit";
+		return lit && !lit.has(a) && !lit.has(b) ? "dim" : "";
 	};
 	const hint = pairs.length === 0 && notes.length > 1 ? "Drag one note onto another to relate them." : null;
 
 	return (
 		<div className="nmap">
-			<div className="nmap-stage" ref={stage}>
-				<div className="nmap-layer" ref={layer}>
+			<div className={`nmap-stage${relating && note ? " picking" : ""}`} ref={stage}>
+				<div className={`nmap-layer${settled ? " settled" : ""}`} ref={layer}>
 					<svg className="nmap-lines" aria-hidden="true">
-						{pairs.map(([a, b]) => (
-							<line
-								// Keyed by where it runs, so a line that moved fades in once the cards have.
-								key={`${notes[a]!.id}|${notes[b]!.id}|${layout.x[a]},${layout.y[a]},${layout.x[b]},${layout.y[b]}`}
-								x1={layout.x[a]}
-								y1={layout.y[a]}
-								x2={layout.x[b]}
-								y2={layout.y[b]}
-								className={`${litLine(a, b) ? "lit" : ""}${lit && !lit.has(a) && !lit.has(b) ? " dim" : ""}`}
-							/>
+						{threads.map((t) => (
+							// Keyed by where it runs, so a thread that moved fades in once the cards have.
+							<g key={`${notes[t.a]!.id}|${notes[t.b]!.id}|${t.d}`} className={threadClass(t.a, t.b)}>
+								<path d={t.d} />
+								<circle cx={t.x1} cy={t.y1} r="2.75" />
+								<circle cx={t.x2} cy={t.y2} r="2.75" />
+							</g>
 						))}
 					</svg>
-					{layout.shelf && layout.threads.length > 0 && (
-						<div className="nmap-shelf" style={{ transform: `translate(${layout.shelf.bounds.minX}px, ${layout.shelf.bounds.minY - 44}px)` }}>
-							On their own <span>{layout.shelf.count}</span>
-						</div>
-					)}
 					{notes.map((n, i) => (
 						<MapCard
 							key={n.id}
 							note={n}
-							x={layout.x[i]!}
-							y={layout.y[i]!}
+							shape={shapes[i]!}
+							left={layout.x[i]! - layout.w[i]! / 2}
+							top={layout.y[i]! - layout.h[i]! / 2}
 							selected={n.id === selectedId}
+							kin={kin.has(n.id)}
+							tied={fresh !== null && fresh.split("|").includes(n.id)}
 							dim={lit !== null && !lit.has(i)}
 							dragging={n.id === dragFrom}
 							drop={n.id === dropOn}
@@ -569,8 +686,28 @@ export function NoteMap({
 					))}
 				</div>
 				<svg className="nmap-band" aria-hidden="true">
-					<line ref={band} visibility="hidden" />
+					<g ref={band} visibility="hidden">
+						<path />
+						<circle r="3" />
+						<circle r="3" />
+					</g>
 				</svg>
+				{hot && (
+					<button
+						type="button"
+						data-ui
+						className="nmap-cut"
+						style={{ transform: `translate(${hot.sx}px, ${hot.sy}px)` }}
+						title="No longer related"
+						aria-label="These two are no longer related"
+						onClick={() => {
+							setHot(null);
+							void actions.unrelate(hot.a, hot.b);
+						}}
+					>
+						<XIcon />
+					</button>
+				)}
 			</div>
 
 			<div className="nmap-tl">
@@ -698,6 +835,7 @@ export function NoteMap({
 												Relate to…
 											</button>
 										)}
+										{relating && <p className="nc-pick">Or click a note on the map.</p>}
 									</div>
 								</div>
 							</div>
@@ -742,15 +880,18 @@ export function NoteMap({
 }
 
 /**
- * A note on the map: an index card, every one the same size. Its picture (filling the card when it
- * has no words), its first lines in the serif, and a quiet foot: the work it's on, or when it was
- * written, and what it is when it's an entry's text.
+ * A note on the map: a card as big as what it says. Its picture at its own shape, its words in the
+ * serif (a few words are set larger), and a quiet foot: the work it's on, or when it was written,
+ * and what it is when it's an entry's text.
  */
 const MapCard = memo(function MapCard({
 	note,
-	x,
-	y,
+	shape,
+	left,
+	top,
 	selected,
+	kin,
+	tied,
 	dim,
 	dragging,
 	drop,
@@ -759,9 +900,15 @@ const MapCard = memo(function MapCard({
 	onOpenKey,
 }: {
 	note: ClipView;
-	x: number;
-	y: number;
+	shape: NoteShape;
+	/** The card's top left corner on the map. */
+	left: number;
+	top: number;
 	selected: boolean;
+	/** Related to the note that's selected or under the pointer. */
+	kin: boolean;
+	/** One end of the relation just made. */
+	tied: boolean;
 	dim: boolean;
 	dragging: boolean;
 	drop: boolean;
@@ -771,7 +918,7 @@ const MapCard = memo(function MapCard({
 }) {
 	const work = note.works[0];
 	const label = note.source === "clip" ? null : ENTRY_LABEL[note.source];
-	const shape = note.image ? (note.body ? " pic" : " pic only") : "";
+	const flags = [shape.big && "big", note.image && !note.body && "only", note.source === "entry_why" && "why", selected && "sel", kin && "kin", tied && "tied", dim && "dim", dragging && "from", drop && "drop"];
 	return (
 		<div
 			data-note={note.id}
@@ -779,8 +926,8 @@ const MapCard = memo(function MapCard({
 			tabIndex={0}
 			aria-pressed={selected}
 			aria-label={`${label ? `${label}: ` : ""}${note.body ? note.body.slice(0, 120) : "A picture"}${work ? `, on ${work.title}` : ""}${note.related.length ? `, related to ${note.related.length}` : ""}`}
-			className={`ncard${shape}${note.source === "entry_why" ? " why" : ""}${selected ? " sel" : ""}${dim ? " dim" : ""}${dragging ? " from" : ""}${drop ? " drop" : ""}`}
-			style={{ transform: `translate(${x - CARD_W / 2}px, ${y - CARD_H / 2}px)` }}
+			className={["ncard", ...flags.filter(Boolean)].join(" ")}
+			style={{ width: shape.width, transform: `translate(${left}px, ${top}px)` }}
 			onPointerEnter={() => onHover(note.id)}
 			onPointerLeave={() => onHover(null)}
 			onKeyDown={(e) => {
@@ -795,8 +942,12 @@ const MapCard = memo(function MapCard({
 				}
 			}}
 		>
-			{note.image && <img className="ncard-pic" src={clipImageSrc(note.image)} alt="" loading="lazy" decoding="async" draggable={false} />}
-			{note.body && <p className="ncard-body serif">{note.body.length > 320 ? `${note.body.slice(0, 320)}…` : note.body}</p>}
+			{note.image && <img className="ncard-pic" style={{ height: shape.picture }} src={clipImageSrc(note.image)} alt="" loading="lazy" decoding="async" draggable={false} />}
+			{note.body && (
+				<p className="ncard-body serif" style={{ WebkitLineClamp: shape.lines }}>
+					{note.body.length > 640 ? `${note.body.slice(0, 640)}…` : note.body}
+				</p>
+			)}
 			{(note.body || work) && (
 				<div className="ncard-foot">
 					{work ? (

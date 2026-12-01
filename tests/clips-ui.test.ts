@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, mock, test } from "bun:test";
-import { CARD_H, CARD_W, fold, layoutNoteMap, nearestInDirection, SHELF_COLUMNS, type NoteMapLayout } from "../src/ui/components/clips/map/layout";
+import { CARD_WIDTHS, distanceToThread, edgePoint, fold, guessHeight, hang, layoutNoteMap, nearestInDirection, noteShape, threadBetween, type NoteMapLayout, type Size } from "../src/ui/components/clips/map/layout";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -171,11 +171,15 @@ describe("opening a link from a note", () => {
 // --- the map: where notes sit (src/ui/components/clips/map/layout.ts) -------------------------------
 
 describe("the map's layout", () => {
-	const GAP = 26;
+	const GAP = 24;
+	const same = (n: number): Size[] => Array.from({ length: n }, () => ({ w: 204, h: 112 }));
+	/** Cards of every width, and heights from a couple of words to a long note. */
+	const mixed = (n: number): Size[] => Array.from({ length: n }, (_, i) => ({ w: CARD_WIDTHS[i % 4]!, h: 64 + ((i * 53) % 170) }));
 	/** Whether any two cards come closer than the gap the layout promises. */
 	const crowded = (l: NoteMapLayout) => {
 		for (let i = 0; i < l.x.length; i++)
-			for (let j = i + 1; j < l.x.length; j++) if (Math.abs(l.x[i]! - l.x[j]!) < CARD_W + GAP - 1 && Math.abs(l.y[i]! - l.y[j]!) < CARD_H + GAP - 1) return [i, j];
+			for (let j = i + 1; j < l.x.length; j++)
+				if (Math.abs(l.x[i]! - l.x[j]!) < (l.w[i]! + l.w[j]!) / 2 + GAP - 1 && Math.abs(l.y[i]! - l.y[j]!) < (l.h[i]! + l.h[j]!) / 2 + GAP - 1) return [i, j];
 		return null;
 	};
 	/** Whether two relations' lines cross (lines that share a note don't count). */
@@ -191,40 +195,75 @@ describe("the map's layout", () => {
 			}
 		return n;
 	};
+	/** Notes on their own whose card a relation's line (centre to centre) runs through. */
+	const underALine = (l: NoteMapLayout, pairs: [number, number][]) => {
+		const hit: number[] = [];
+		for (let i = 0; i < l.x.length; i++) {
+			if (l.thread[i] !== -1) continue;
+			for (const [a, b] of pairs)
+				for (let s = 0; s <= 40; s++) {
+					const x = l.x[a]! + ((l.x[b]! - l.x[a]!) * s) / 40;
+					const y = l.y[a]! + ((l.y[b]! - l.y[a]!) * s) / 40;
+					if (Math.abs(x - l.x[i]!) < l.w[i]! / 2 && Math.abs(y - l.y[i]!) < l.h[i]! / 2) hit.push(i);
+				}
+		}
+		return [...new Set(hit)];
+	};
 
-	test("notes related to nothing are a grid six wide, in the wall's order, with no threads", () => {
-		const l = layoutNoteMap(14, []);
-		expect(l.threads).toEqual([]);
-		expect(l.thread.every((t) => t === -1)).toBe(true);
-		expect(l.shelf?.count).toBe(14);
-		expect(SHELF_COLUMNS).toBe(6);
-		// Rows of six, left to right, top to bottom.
-		expect(l.y.slice(0, 6).every((y) => y === l.y[0])).toBe(true);
-		expect(l.x[1]! - l.x[0]!).toBe(CARD_W + GAP);
-		expect(l.x[6]).toBe(l.x[0]!);
-		expect(l.y[6]! - l.y[0]!).toBe(CARD_H + GAP);
-		expect(l.y[12]! - l.y[6]!).toBe(CARD_H + GAP);
-		// Centred on x = 0, starting at y = 0.
-		expect(l.bounds.minX).toBe(-l.bounds.maxX);
-		expect(l.bounds.minY).toBe(0);
-		expect(crowded(l)).toBeNull();
+	test("a card is as wide as what its note says: four widths, a few words set larger, a picture at its own shape", () => {
+		expect(noteShape({ body: "own it", image: null })).toEqual({ width: 168, big: true, picture: 0, lines: 3 });
+		expect(noteShape({ body: "x".repeat(80), image: null })).toMatchObject({ width: 204, big: false });
+		expect(noteShape({ body: "x".repeat(200), image: null }).width).toBe(240);
+		expect(noteShape({ body: "x".repeat(900), image: null })).toMatchObject({ width: 276, lines: 11 });
+		// A short list isn't a few words: each line break counts as most of a line.
+		expect(noteShape({ body: "one\ntwo\nthree", image: null })).toMatchObject({ width: 204, big: false });
+		// A picture keeps its shape, within reason; with words under it the card is a little wider.
+		expect(noteShape({ body: "", image: { width: 800, height: 600 } })).toMatchObject({ width: 204, picture: 153 });
+		expect(noteShape({ body: "a caption", image: { width: 400, height: 4000 } })).toMatchObject({ width: 240, picture: 276, lines: 3 });
+		expect(noteShape({ body: "", image: { width: 4000, height: 400 } }).picture).toBe(102);
+		// The guess at a height grows with the words and stops at the lines the card shows.
+		const long = noteShape({ body: "x".repeat(900), image: null });
+		const short = noteShape({ body: "own it", image: null });
+		expect(guessHeight({ body: "own it" }, short)).toBeLessThan(guessHeight({ body: "x".repeat(300) }, long));
+		expect(guessHeight({ body: "x".repeat(900) }, long)).toBe(guessHeight({ body: "x".repeat(9000) }, long));
 	});
 
-	test("two related notes sit side by side, above the rest, which close up", () => {
-		const l = layoutNoteMap(8, [[2, 5]]);
+	test("notes related to nothing gather round the middle in the wall's order, the newest nearest, wider than tall", () => {
+		const l = layoutNoteMap(mixed(40), []);
+		expect(l.threads).toEqual([]);
+		expect(l.thread.every((t) => t === -1)).toBe(true);
+		expect(l.loose).toBe(40);
+		expect([l.x[0], l.y[0]]).toEqual([0, 0]);
+		const far = (i: number) => Math.hypot(l.x[i]! / 1.55, l.y[i]!);
+		const mean = (from: number, to: number) => l.x.slice(from, to).reduce((sum, _, k) => sum + far(from + k), 0) / (to - from);
+		expect(mean(0, 10)).toBeLessThan(mean(30, 40));
+		expect(l.bounds.maxX - l.bounds.minX).toBeGreaterThan(l.bounds.maxY - l.bounds.minY);
+		expect([l.w, l.h]).toEqual([mixed(40).map((s) => s.w), mixed(40).map((s) => s.h)]);
+		expect(crowded(l)).toBeNull();
+		expect(layoutNoteMap([], []).bounds).toEqual({ minX: -300, minY: -200, maxX: 300, maxY: 200 });
+	});
+
+	test("two related notes sit side by side in the middle with room for their thread; the rest keep clear of it", () => {
+		const l = layoutNoteMap(mixed(12), [[2, 5]]);
 		expect(l.threads.map((t) => t.members)).toEqual([[2, 5]]);
-		expect(l.thread).toEqual([-1, -1, 0, -1, -1, 0, -1, -1]);
+		expect(l.thread).toEqual([-1, -1, 0, -1, -1, 0, -1, -1, -1, -1, -1, -1]);
+		expect(l.loose).toBe(10);
 		expect(l.y[2]).toBe(l.y[5]!);
-		expect(Math.abs(l.x[5]! - l.x[2]!)).toBeGreaterThan(CARD_W + GAP);
-		expect(l.shelf?.count).toBe(6);
-		expect(l.threads[0]!.bounds.maxY).toBeLessThan(l.shelf!.bounds.minY);
-		// The grid has no holes where they were: notes 0, 1, 3 are its first three.
-		expect([l.x[1]! - l.x[0]!, l.x[3]! - l.x[1]!]).toEqual([CARD_W + GAP, CARD_W + GAP]);
+		expect(l.x[5]! - l.w[5]! / 2 - (l.x[2]! + l.w[2]! / 2)).toBe(58);
+		// The thread is what the middle is: its box straddles (0, 0).
+		const b = l.threads[0]!.bounds;
+		expect(b.minX < 0 && b.maxX > 0 && b.minY < 0 && b.maxY > 0).toBe(true);
+		// A note on its own stays further from a thread's cards than from another note on its own.
+		for (let i = 0; i < 12; i++) {
+			if (l.thread[i] !== -1) continue;
+			for (const m of [2, 5]) expect(Math.abs(l.x[i]! - l.x[m]!) >= (l.w[i]! + l.w[m]!) / 2 + 50 || Math.abs(l.y[i]! - l.y[m]!) >= (l.h[i]! + l.h[m]!) / 2 + 50).toBe(true);
+		}
+		expect(underALine(l, [[2, 5]])).toEqual([]);
 		expect(crowded(l)).toBeNull();
 	});
 
 	test("threads are the groups relations join, the biggest first; a pair said twice, or with itself, is once or nothing", () => {
-		const l = layoutNoteMap(10, [
+		const l = layoutNoteMap(same(10), [
 			[8, 9],
 			[0, 1],
 			[1, 2],
@@ -239,31 +278,63 @@ describe("the map's layout", () => {
 			[0, 1, 2],
 			[8, 9],
 		]);
-		expect(l.shelf?.count).toBe(1);
+		expect(l.loose).toBe(1);
 		expect(l.thread[3]).toBe(-1);
 		expect(crowded(l)).toBeNull();
 	});
 
-	test("a thread that's a tree is drawn with no line crossing another; nothing ever overlaps; the same input lands the same", () => {
+	test("a thread that's a tree is drawn with no line crossing another; nothing ever overlaps or sits on a line; the same input lands the same", () => {
 		const trees: [number, number][][] = [
 			// A chain, a star, and a tree with branches of branches.
 			[[0, 1], [1, 2], [2, 3], [3, 4]],
 			[[0, 1], [0, 2], [0, 3], [0, 4], [0, 5], [0, 6]],
 			[[0, 1], [0, 2], [0, 3], [0, 4], [3, 5], [1, 6], [6, 7], [6, 8], [2, 9]],
 		];
-		for (const pairs of trees) {
-			const l = layoutNoteMap(12, pairs);
-			expect(crossings(l, pairs)).toBe(0);
-			expect(crowded(l)).toBeNull();
-			expect(layoutNoteMap(12, pairs)).toEqual(l);
-		}
+		for (const sizes of [same(16), mixed(16)])
+			for (const pairs of trees) {
+				const l = layoutNoteMap(sizes, pairs);
+				expect(crossings(l, pairs)).toBe(0);
+				expect(crowded(l)).toBeNull();
+				expect(underALine(l, pairs)).toEqual([]);
+				expect(layoutNoteMap(sizes, pairs)).toEqual(l);
+			}
 		// A chain of three is a row.
-		const row = layoutNoteMap(3, [[0, 1], [1, 2]]);
+		const row = layoutNoteMap(same(3), [[0, 1], [1, 2]]);
 		expect(new Set(row.y).size).toBe(1);
 		// Loops and a crowd: still nothing overlapping.
 		const pairs: [number, number][] = [];
 		for (let i = 0; i < 120; i++) pairs.push([(i * 37) % 200, (i * 101 + 7) % 200]);
-		expect(crowded(layoutNoteMap(200, pairs))).toBeNull();
+		expect(crowded(layoutNoteMap(mixed(200), pairs))).toBeNull();
+	});
+
+	test("a thread runs from the edge of one card to the edge of the other, hanging more the further across it goes", () => {
+		const a = { x: 0, y: 0, w: 200, h: 100 };
+		// Straight out of the middle of a side; out through a corner when the other card is that way.
+		expect(edgePoint(a, 500, 0)).toEqual([100, 0]);
+		expect(edgePoint(a, 0, -400)).toEqual([0, -50]);
+		expect(edgePoint(a, 400, 200)).toEqual([100, 50]);
+		expect(edgePoint(a, 500, 0, 10)).toEqual([110, 0]);
+		// A point inside the card is where the line stops; the centre itself goes nowhere.
+		expect(edgePoint(a, 20, 10)).toEqual([20, 10]);
+		expect(edgePoint(a, 0, 0)).toEqual([0, 0]);
+
+		const across = threadBetween(a, { x: 500, y: 0, w: 200, h: 100 });
+		expect([across.x1, across.y1, across.x2, across.y2]).toEqual([100, 0, 400, 0]);
+		expect(across.cy).toBe(26); // 11% of 300 across, never more than 26
+		expect([across.mx, across.my]).toEqual([250, 13]);
+		expect(across.d).toBe("M100 0Q250 26 400 0");
+		const near = hang(0, 0, 100, 0);
+		expect(near.cy).toBeCloseTo(11);
+		// One card over the other: the thread is plumb.
+		const down = threadBetween(a, { x: 0, y: 400, w: 200, h: 100 });
+		expect([down.x1, down.y1, down.x2, down.y2, down.cx, down.cy]).toEqual([0, 50, 0, 350, 0, 200]);
+
+		// How far the pointer is from one: nothing at its middle and its ends, the plain distance beside it.
+		expect(distanceToThread(across, across.mx, across.my)).toBeLessThan(0.5);
+		expect(distanceToThread(across, 100, 0)).toBe(0);
+		expect(distanceToThread(across, 250, 113)).toBeCloseTo(100, 0);
+		expect(distanceToThread(across, 600, 0)).toBe(200);
+		expect(distanceToThread(down, 30, 200)).toBe(30);
 	});
 
 	test("the arrows hop to the nearest note that way, a related one counting as nearer", () => {

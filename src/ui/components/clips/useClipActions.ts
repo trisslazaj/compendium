@@ -99,14 +99,24 @@ export function useClipActions() {
 		[refresh, toast],
 	);
 
-	/** Takes a relation away. Relating them again is one step, so there's no Undo. */
+	/** Takes a relation away at once; the notice offers Undo (a thread on the map is cut with one click). */
 	const unrelate = useCallback(
 		async (a: string, b: string) => {
 			const r = await api.unrelateClips({ a, b });
-			if (!r.ok) toast(r.error, "error");
+			if (!r.ok) return toast(r.error, "error");
 			refresh();
+			notify("No longer related.", {
+				action: {
+					label: "Undo",
+					run: async () => {
+						const back = await api.relateClips({ a, b });
+						if (!back.ok) toast(back.error, "error");
+						refresh();
+					},
+				},
+			});
 		},
-		[refresh, toast],
+		[refresh, notify, toast],
 	);
 
 	return useMemo(() => ({ create, update, remove, relate, unrelate, openLink }), [create, update, remove, relate, unrelate, openLink]);
