@@ -8,11 +8,14 @@ import { previewSrc } from "../components/Cover";
 // refreshes all of them:
 //   ["clips", "wall", { workId, query }]   api.listClips, as an infinite query (pageParam → before)
 //   ["clips", "work", workId]              api.clipsForWork, the work page's notes
-// A new view that draws notes (the Map's connections, say) keys its queries under "clips" too, or
-// adds its own key to CLIP_REFRESH_KEYS.
+//   ["clips", "map"]                       api.getClipMap, the Commonplace's map: every note and relation
+//   ["clips", "pick", query]               the "Relate to…" list (components/clips/NotePicker.tsx)
+// A new view that draws notes keys its queries under "clips" too, or adds its own key to
+// CLIP_REFRESH_KEYS.
 //
 // WHO REFRESHES WHAT.
-// - After createClip, updateClip, deleteClip or undoDeleteClip: useRefreshClips().
+// - After createClip, updateClip, deleteClip, undoDeleteClip, relateClips or unrelateClips:
+//   useRefreshClips().
 // - Entry changes refresh "clips" as well (it's in ENTRY_QUERY_KEYS, lib/mutations.ts): the wall
 //   shows every entry's note and "what it changed", and a deleted entry takes them with it.
 // - A work's title or cover changing shows on its notes: the views that change works already refresh
@@ -22,6 +25,7 @@ export const CLIP_KEYS = {
 	all: ["clips"] as const,
 	wall: (filter: { workId: string | null; query: string }) => ["clips", "wall", filter] as const,
 	work: (workId: string) => ["clips", "work", workId] as const,
+map: ["clips", "map"] as const,
 };
 
 /** Query keys refreshed after a note changes. */

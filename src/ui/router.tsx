@@ -11,7 +11,6 @@ import { ImportPage } from "./routes/Import";
 import { ReviewPage } from "./routes/Review";
 import { RoughlyWhenPage } from "./routes/RoughlyWhen";
 import { LibraryPage } from "./routes/Library";
-import { MapPage } from "./routes/Map";
 import { PickPage } from "./routes/Pick";
 import { SettingsPage } from "./routes/Settings";
 import { StatsPage } from "./routes/Stats";
@@ -30,7 +29,6 @@ const routeTree = rootRoute.addChildren([
 	route("/library", LibraryPage),
 	route("/tiers", TiersPage),
 	route("/commonplace", CommonplacePage),
-	route("/map", MapPage),
 	route("/browse", BrowsePage),
 	route("/pick", PickPage),
 	route("/stats", StatsPage),

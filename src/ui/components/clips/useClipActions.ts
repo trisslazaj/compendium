@@ -4,8 +4,8 @@ import { api } from "../../rpc";
 import { useUiActions } from "../../state";
 import { useRefreshClips } from "../../lib/clips";
 
-// What every view that shows notes does with them (the wall, the work page, Home): save, change,
-// delete with Undo in the notice, and open a link from a note's words. Each refreshes every view
+// What every view that shows notes does with them (the wall, the map, the work page): save, change,
+// delete with Undo in the notice, relate two notes or take that away, and open a link from a note's words. Each refreshes every view
 // that shows notes (lib/clips.ts). Refusals ("That picture is over 15 MB.") show as an error notice.
 
 /** What a composer hands over to be saved. */
@@ -15,6 +15,8 @@ export interface ClipDraft {
 	/** A new picture; undefined keeps the old one. */
 	image?: ClipImageInput;
 	removeImage?: boolean;
+	/** The notes it's related to (ClipView.id of each); undefined where the composer has no such field. */
+	relatedIds?: string[];
 }
 
 export function useClipActions() {
@@ -23,7 +25,7 @@ export function useClipActions() {
 
 	const create = useCallback(
 		async (d: ClipDraft): Promise<ClipView | null> => {
-			const r = await api.createClip({ body: d.body, workIds: d.workIds, image: d.image ?? null });
+			const r = await api.createClip({ body: d.body, workIds: d.workIds, image: d.image ?? null, ...(d.relatedIds ? { relatedIds: d.relatedIds } : {}) });
 			if (!r.ok) {
 				toast(r.error, "error");
 				return null;
@@ -36,7 +38,14 @@ export function useClipActions() {
 
 	const update = useCallback(
 		async (id: string, d: ClipDraft): Promise<boolean> => {
-			const r = await api.updateClip({ id, body: d.body, workIds: d.workIds, ...(d.image ? { image: d.image } : {}), ...(d.removeImage ? { removeImage: true } : {}) });
+			const r = await api.updateClip({
+	id,
+	body: d.body,
+	workIds: d.workIds,
+	...(d.image ? { image: d.image } : {}),
+	...(d.removeImage ? { removeImage: true } : {}),
+	...(d.relatedIds ? { relatedIds: d.relatedIds } : {}),
+});
 			if (!r.ok) {
 				toast(r.error, "error");
 				return false;
@@ -76,5 +85,29 @@ export function useClipActions() {
 		[toast],
 	);
 
-	return useMemo(() => ({ create, update, remove, openLink }), [create, update, remove, openLink]);
+	/** Relates two notes (ClipView.id of each). True once it's done. */
+	const relate = useCallback(
+		async (a: string, b: string): Promise<boolean> => {
+			const r = await api.relateClips({ a, b });
+			if (!r.ok) {
+				toast(r.error, "error");
+				return false;
+			}
+			refresh();
+			return true;
+		},
+		[refresh, toast],
+	);
+
+	/** Takes a relation away. Relating them again is one step, so there's no Undo. */
+	const unrelate = useCallback(
+		async (a: string, b: string) => {
+			const r = await api.unrelateClips({ a, b });
+			if (!r.ok) toast(r.error, "error");
+			refresh();
+		},
+		[refresh, toast],
+	);
+
+	return useMemo(() => ({ create, update, remove, relate, unrelate, openLink }), [create, update, remove, relate, unrelate, openLink]);
 }

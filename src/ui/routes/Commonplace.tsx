@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import type { ClipView } from "../../shared/rpc";
@@ -8,7 +8,8 @@ import { Cover } from "../components/Cover";
 import { ClipCard } from "../components/clips/ClipCard";
 import { Composer, XIcon, type ComposerHandle, type PickedWork } from "../components/clips/Composer";
 import { Lightbox } from "../components/clips/Lightbox";
-import { commonplaceFor } from "../components/clips/route";
+import { NoteMap } from "../components/clips/map/NoteMap";
+import { commonplaceFor, commonplaceMapFor } from "../components/clips/route";
 import { useClipActions } from "../components/clips/useClipActions";
 import { Wall } from "../components/clips/Wall";
 import { CLIP_KEYS } from "../lib/clips";
@@ -21,22 +22,31 @@ import { useOpenWork } from "../lib/selection";
 // every note newest first, your entries' notes and "what it changed" among them, a page at a time
 // as you scroll. A note of yours is edited where it sits; an entry's text opens its work.
 // /commonplace?work=<id> keeps the notes on one work (the work page links here).
+//
+// The same notes have a second view, the map (Wall | Map in the toolbar, /commonplace?view=map): laid
+// out by what you've related to what (components/clips/map/NoteMap.tsx). The search and the work
+// filter carry over; there they light notes instead of hiding the rest.
 
 /** The search, remembered while the app is open, like the Library's filters. */
 const remembered = { q: "" };
 
 const PLACEHOLDER = "Something worth keeping…";
 
-export function CommonplacePage() {
+/** The page's address says which notes and which view: ?work=<id>, ?view=map, ?note=<id> (the note the map opens on). */
+const searchParam = (search: unknown, name: string): string | null => {
+	const v = (search as Record<string, unknown>)[name];
+	return typeof v === "string" && v ? v : null;
+};
+
+export function CommonplacePage(): ReactNode {
 	const navigate = useNavigate();
 	const openWork = useOpenWork();
 	const actions = useClipActions();
-	const workId = useRouterState({
-		select: (s) => {
-			const w = (s.location.search as Record<string, unknown>).work;
-			return typeof w === "string" && w ? w : null;
-		},
-	});
+	const workId: string | null = useRouterState({ select: (s) => searchParam(s.location.search, "work") });
+	const onMap: boolean = useRouterState({ select: (s) => searchParam(s.location.search, "view") === "map" });
+	/** The note the map opens on (a card's "2 related"). */
+	const focusNote: string | null = useRouterState({ select: (s) => searchParam(s.location.search, "note") });
+	const setView = (map: boolean) => void navigate({ to: "/commonplace", search: { ...(workId ? { work: workId } : {}), ...(map ? { view: "map" } : {}) } });
 	const [q, setQ] = useState(remembered.q);
 	const [query, setQuery] = useState(remembered.q.trim());
 	useEffect(() => {
@@ -52,6 +62,7 @@ export function CommonplacePage() {
 		initialPageParam: null as string | null,
 		getNextPageParam: (last) => last.next,
 		placeholderData: keepPreviousData,
+		enabled: !onMap,
 	});
 	const items = useMemo(() => wall.data?.pages.flatMap((p) => p.items) ?? [], [wall.data]);
 
@@ -94,6 +105,7 @@ export function CommonplacePage() {
 		const drop = (e: DragEvent) => {
 			if (!hasFiles(e)) return;
 			e.preventDefault();
+			// On the map there's no field waiting: a dropped file just isn't opened by the window.
 			const file = Array.from(e.dataTransfer?.files ?? []).find((f) => !f.type || f.type.startsWith("image/"));
 			if (file) composer.current?.addPicture(file);
 			composer.current?.focus();
@@ -128,6 +140,7 @@ export function CommonplacePage() {
 
 	const edit = useCallback((clip: ClipView) => setEditing(clip.id), []);
 	const open = useCallback((id: string) => void openWork(id), [openWork]);
+	const showOnMap = useCallback((clip: ClipView) => void navigate(commonplaceMapFor(clip.id)), [navigate]);
 	const remove = actions.remove;
 	const link = actions.openLink;
 
@@ -137,8 +150,9 @@ export function CommonplacePage() {
 				<Composer
 					variant="edit"
 					autoFocus
+					selfId={clip.id}
 					placeholder={PLACEHOLDER}
-					initial={{ body: clip.body, works: clip.works, image: clip.image }}
+					initial={{ body: clip.body, works: clip.works, image: clip.image, related: clip.related }}
 					onSave={async (d) => {
 						const ok = await actions.update(clip.id, d);
 						if (ok) setEditing(null);
@@ -152,7 +166,7 @@ export function CommonplacePage() {
 				/>
 			</div>
 		) : (
-			<ClipCard clip={clip} onEdit={edit} onOpenWork={open} onPicture={setBig} onDelete={remove} onLink={link} />
+			<ClipCard clip={clip} onEdit={edit} onOpenWork={open} onPicture={setBig} onDelete={remove} onLink={link} onRelated={showOnMap} />
 		);
 
 	const loaded = wall.data !== undefined;
@@ -163,30 +177,40 @@ export function CommonplacePage() {
 			<PageChrome
 				title="Commonplace"
 				tools={
-					<label className="search">
-						<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6">
-							<circle cx="7" cy="7" r="4.8" />
-							<path d="m10.6 10.6 3.4 3.4" strokeLinecap="round" />
-						</svg>
-						<input
-							value={q}
-							onChange={(e) => setQ(e.target.value)}
-							onKeyDown={(e) => {
-								if (e.key === "Escape") {
-									if (q) setQ("");
-									e.currentTarget.blur();
-									e.preventDefault();
-								}
-								if (e.key === "Enter") {
-									e.preventDefault();
-									e.currentTarget.blur();
-								}
-							}}
-							placeholder="Search notes"
-							autoComplete="off"
-							spellCheck={false}
-						/>
-					</label>
+					<>
+						<div className="seg" role="group" aria-label="View">
+							<button type="button" aria-pressed={!onMap} title="Every note, newest first" onClick={() => setView(false)}>
+								Wall
+							</button>
+							<button type="button" aria-pressed={onMap} title="Notes by what you've related them to" onClick={() => setView(true)}>
+								Map
+							</button>
+						</div>
+						<label className="search">
+							<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6">
+								<circle cx="7" cy="7" r="4.8" />
+								<path d="m10.6 10.6 3.4 3.4" strokeLinecap="round" />
+							</svg>
+							<input
+								value={q}
+								onChange={(e) => setQ(e.target.value)}
+								onKeyDown={(e) => {
+									if (e.key === "Escape") {
+										if (q) setQ("");
+										e.currentTarget.blur();
+										e.preventDefault();
+									}
+									if (e.key === "Enter") {
+										e.preventDefault();
+										e.currentTarget.blur();
+									}
+								}}
+								placeholder="Search notes"
+								autoComplete="off"
+								spellCheck={false}
+							/>
+						</label>
+					</>
 				}
 				scope={
 					workId ? (
@@ -197,7 +221,7 @@ export function CommonplacePage() {
 								<button type="button" className="wchip-title" title={`Open ${title}`} onClick={() => open(workId)}>
 									{filterWork?.title ?? "…"}
 								</button>
-								<button type="button" title="Show every note" aria-label="Show every note" onClick={() => void navigate(commonplaceFor(null))}>
+								<button type="button" title="Show every note" aria-label="Show every note" onClick={() => void navigate(onMap ? { to: "/commonplace", search: { view: "map" } } : commonplaceFor(null))}>
 									<XIcon />
 								</button>
 							</span>
@@ -205,43 +229,47 @@ export function CommonplacePage() {
 					) : undefined
 				}
 			/>
-			<div className="page commonplace">
-				<Composer
-					key={`composer|${workId ?? ""}|${filterWork ? "w" : ""}`}
-					ref={composer}
-					variant="wall"
-					autoFocus
-					placeholder={PLACEHOLDER}
-					initial={filterWork ? { body: "", works: [filterWork], image: null } : undefined}
-					onSave={save}
-				/>
+			{onMap ? (
+				<NoteMap workId={workId} query={query} focusNote={focusNote} filterWork={filterWork} onOpenWork={open} />
+			) : (
+				<div className="page commonplace">
+					<Composer
+						key={`composer|${workId ?? ""}|${filterWork ? "w" : ""}`}
+						ref={composer}
+						variant="wall"
+						autoFocus
+						placeholder={PLACEHOLDER}
+						initial={filterWork ? { body: "", works: [filterWork], image: null } : undefined}
+						onSave={save}
+					/>
 
-				{wall.error ? <p className="text-danger">{String(wall.error)}</p> : null}
-				{loaded && items.length === 0 && (
-					<div className="wall-empty">
-						{query ? (
-							<>
-								<b>Nothing found</b>No note says “{query}”.
-							</>
-						) : workId ? (
-							<>
-								<b>No notes on {title} yet</b>Write one above and it stays with {title}.
-							</>
-						) : (
-							<>
-								<b>Nothing kept yet</b>A quote, a thought, a picture or a link: type it above, or paste it.
-								<br />
-								Your take on things you log, and what they changed, show up here too.
-							</>
-						)}
+					{wall.error ? <p className="text-danger">{String(wall.error)}</p> : null}
+					{loaded && items.length === 0 && (
+						<div className="wall-empty">
+							{query ? (
+								<>
+									<b>Nothing found</b>No note says “{query}”.
+								</>
+							) : workId ? (
+								<>
+									<b>No notes on {title} yet</b>Write one above and it stays with {title}.
+								</>
+							) : (
+								<>
+									<b>Nothing kept yet</b>A quote, a thought, a picture or a link: type it above, or paste it.
+									<br />
+									Your take on things you log, and what they changed, show up here too.
+								</>
+							)}
+						</div>
+					)}
+
+					<Wall key={`wall|${workId ?? ""}|${query}`} items={items} render={render} raised={editing} entering={entering} />
+					<div ref={sentinel} className="wall-end">
+						{isFetchingNextPage ? "Loading…" : null}
 					</div>
-				)}
-
-				<Wall key={`wall|${workId ?? ""}|${query}`} items={items} render={render} raised={editing} entering={entering} />
-				<div ref={sentinel} className="wall-end">
-					{isFetchingNextPage ? "Loading…" : null}
 				</div>
-			</div>
+			)}
 			{big && <Lightbox image={big} onClose={() => setBig(null)} />}
 		</>
 	);

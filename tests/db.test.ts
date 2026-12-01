@@ -93,15 +93,16 @@ describe("migrations", () => {
 		expect(r).toEqual({
 			from: 0,
 			to: LATEST_SCHEMA_VERSION,
-			applied: ["001_init", "002_defaults", "003_work_details", "004_open_kinds", "005_tier_rank", "006_commonplace"],
+			applied: ["001_init", "002_defaults", "003_work_details", "004_open_kinds", "005_tier_rank", "006_commonplace", "007_clip_relations"],
 		});
-		expect(LATEST_SCHEMA_VERSION).toBe(6);
+		expect(LATEST_SCHEMA_VERSION).toBe(7);
 		expect((db.query("PRAGMA table_info(entries)").all() as { name: string; type: string }[]).find((c) => c.name === "tier_rank")).toMatchObject({ type: "REAL" });
 		const tables = (db.query("SELECT name FROM sqlite_master WHERE type IN ('table') ORDER BY name").all() as { name: string }[])
 			.map((t) => t.name)
 			.filter((n) => !n.startsWith("works_fts_") && !n.startsWith("clips_fts_") && !n.startsWith("sqlite_"));
 		expect(tables).toEqual([
 			"api_cache",
+			"clip_relations",
 			"clip_works",
 			"clips",
 			"clips_fts",
@@ -123,7 +124,7 @@ describe("migrations", () => {
 		const triggers = (db.query("SELECT name FROM sqlite_master WHERE type = 'trigger' ORDER BY name").all() as { name: string }[]).map(
 			(t) => t.name,
 		);
-		expect(triggers).toEqual(["clips_fts_ad", "clips_fts_ai", "clips_fts_au", "works_fts_ad", "works_fts_ai", "works_fts_au"]);
+		expect(triggers).toEqual(["clip_relations_clip_ad", "clip_relations_entry_ad", "clips_fts_ad", "clips_fts_ai", "clips_fts_au", "works_fts_ad", "works_fts_ai", "works_fts_au"]);
 	});
 
 	test("running again is a no-op", () => {
@@ -167,16 +168,16 @@ describe("migrations", () => {
 			const db = openDatabase(join(dir, "compendium.db"));
 			migrate(db);
 			insertWork(db);
-			// Pretend 006 is new: undo it and forget it, so the next migrate() has something to apply.
-			db.exec("DROP TABLE clip_works; DROP TABLE clips_fts; DROP TABLE clips;");
-			db.exec("DELETE FROM schema_version WHERE version = 6");
+			// Pretend 007 is new: undo it and forget it, so the next migrate() has something to apply.
+			db.exec("DROP TRIGGER clip_relations_clip_ad; DROP TRIGGER clip_relations_entry_ad; DROP TABLE clip_relations;");
+			db.exec("DELETE FROM schema_version WHERE version = 7");
 			let snap: string | null = null;
 			migrate(db, { beforeMigrating: (from) => (snap = snapshotDatabase(db, join(dir, "snapshots"), `before-v${from}`)) });
 			expect(snap).not.toBeNull();
 			// Open the snapshot read-only: a snapshot must never be modified.
 			const copy = new Database(snap!, { readonly: true });
 			expect((copy.query("SELECT COUNT(*) AS n FROM works").get() as { n: number }).n).toBe(1);
-			expect((copy.query("SELECT MAX(version) AS v FROM schema_version").get() as { v: number }).v).toBe(5);
+			expect((copy.query("SELECT MAX(version) AS v FROM schema_version").get() as { v: number }).v).toBe(6);
 			copy.close();
 			for (let i = 0; i < 6; i++) {
 				snapshotDatabase(db, join(dir, "snapshots"), `t${i}`);
@@ -184,7 +185,7 @@ describe("migrations", () => {
 			}
 			const left = readdirSync(join(dir, "snapshots")).sort();
 			expect(left.length).toBe(5);
-			expect(left.some((f) => f.includes("before-v5"))).toBe(false); // the oldest went first
+			expect(left.some((f) => f.includes("before-v6"))).toBe(false); // the oldest went first
 			expect(left.some((f) => f.includes("-t5"))).toBe(true); // the newest stayed
 			db.close();
 		} finally {

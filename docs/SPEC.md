@@ -1,8 +1,8 @@
 # Compendium — Spec
 
-Revision 10 · Nov 29, 2026 · trisslazaj · v1 plus kinds as data, presets, fuzzy dates, Export Everything, the Commonplace's notes, Pick, Where to Find and Tiers as one wall
+Revision 11 · Dec 1, 2026 · trisslazaj · v1 plus kinds as data, presets, fuzzy dates, Export Everything, the Commonplace's notes and their map, Pick, Where to Find and Tiers as one wall
 
-Revision 2 folds in a research pass over the Nov 5 draft. Tauri plugin source was read, keyless APIs were called live, image encoding was tested in a real WebKit view on the target Mac, and the whole spec was reviewed for gaps. **Items marked [Open] are undecided.** See [Open decisions](#open-decisions). [Changes from the Nov 5 draft](#changes-from-the-nov-5-draft) lists what moved and why. Revision 3 records the decisions made after that review: the app identifier, one group for light and web novels, one entry per work, a lossless COMPENDIUM export, and the native-layer language constraint. Revision 4 replaces Tauri with Electrobun, so the whole app is TypeScript, after a hands-on test; see [Platform layer](#platform-layer). Revision 5 keeps the toolchain inside the repo folder, makes the repo private until v1, and adds moving to a new Mac (see [Moving to a new Mac](#moving-to-a-new-mac)). Revision 6 settles the visual direction (decision 7): clean and Mac-native, with a clickable reference in `docs/design/`, and the doorway app icon in `assets/icon/`. Revision 7 brings the spec in line with the code after four more commits. The app is now meant to work for anyone who clones it (see [Goals](#goals) and [Non-goals](#non-goals)): kinds are data and you can add your own, a new library picks a preset, and tier labels, medium groups, abbreviations and palette prefixes are edited in Settings. It also adds the work page's related sections, a Diary page, drag to rank inside a tier, dates that can be just a year or a month with a "Roughly when?" pass, Export Everything with restore from a ZIP or JSON, a packaging script, and [Dev and stable builds](#dev-and-stable-builds). Promises the code doesn't keep yet are marked **[Not built yet]** instead of being removed. The Home view and Stats as a year in covers, proposed in `docs/design/`, are built, so this revision describes them as adopted. Revision 8 adds the Commonplace: notes (a quote, a thought, a pasted picture, a link) attached to any number of works, with their data (migration 006), core calls, backups and two new sidebar views, Commonplace and Map, whose screens are **[Not built yet]**; the views move to ⌘1–⌘9 and Settings to ⌘,. Revision 9 adds [Pick](#pick) (one work to start, chosen from your own ratings, on ⌘0) and Where to Find (search links by kind, on the work page and on Pick, edited in Settings). Revision 10 redraws [Tiers](#tiers) as one wall that fits the window, where a cover's size is its rating; a tier opens to full size in place.
+Revision 2 folds in a research pass over the Nov 5 draft. Tauri plugin source was read, keyless APIs were called live, image encoding was tested in a real WebKit view on the target Mac, and the whole spec was reviewed for gaps. **Items marked [Open] are undecided.** See [Open decisions](#open-decisions). [Changes from the Nov 5 draft](#changes-from-the-nov-5-draft) lists what moved and why. Revision 3 records the decisions made after that review: the app identifier, one group for light and web novels, one entry per work, a lossless COMPENDIUM export, and the native-layer language constraint. Revision 4 replaces Tauri with Electrobun, so the whole app is TypeScript, after a hands-on test; see [Platform layer](#platform-layer). Revision 5 keeps the toolchain inside the repo folder, makes the repo private until v1, and adds moving to a new Mac (see [Moving to a new Mac](#moving-to-a-new-mac)). Revision 6 settles the visual direction (decision 7): clean and Mac-native, with a clickable reference in `docs/design/`, and the doorway app icon in `assets/icon/`. Revision 7 brings the spec in line with the code after four more commits. The app is now meant to work for anyone who clones it (see [Goals](#goals) and [Non-goals](#non-goals)): kinds are data and you can add your own, a new library picks a preset, and tier labels, medium groups, abbreviations and palette prefixes are edited in Settings. It also adds the work page's related sections, a Diary page, drag to rank inside a tier, dates that can be just a year or a month with a "Roughly when?" pass, Export Everything with restore from a ZIP or JSON, a packaging script, and [Dev and stable builds](#dev-and-stable-builds). Promises the code doesn't keep yet are marked **[Not built yet]** instead of being removed. The Home view and Stats as a year in covers, proposed in `docs/design/`, are built, so this revision describes them as adopted. Revision 8 adds the Commonplace: notes (a quote, a thought, a pasted picture, a link) attached to any number of works, with their data (migration 006), core calls, backups and two new sidebar views, Commonplace and Map, whose screens are **[Not built yet]**; the views move to ⌘1–⌘9 and Settings to ⌘,. Revision 9 adds [Pick](#pick) (one work to start, chosen from your own ratings, on ⌘0) and Where to Find (search links by kind, on the work page and on Pick, edited in Settings). Revision 10 redraws [Tiers](#tiers) as one wall that fits the window, where a cover's size is its rating; a tier opens to full size in place. Revision 11 folds the Map into the [Commonplace](#commonplace): notes can be related to each other (migration 007), the Commonplace gets a second view, the map, which draws your notes and only the lines you made between them, and the computed graph of works (with its sidebar view, `/map`, `graph.ts` and `getGraph`) is gone. The views are ⌘1 to ⌘9 down the sidebar again: Browse is ⌘5 and Pick ⌘6.
 
 ## Overview
 
@@ -52,7 +52,7 @@ The UI talks only to `src/core`, through those typed calls. Electron is out beca
 | UI | React 19 + TypeScript + Vite | Runs in the window. Vite builds it into the app's views. |
 | Styling | Tailwind v4 | Design tokens live in one CSS file (`src/ui/theme.css`, `@theme` block). Tailwind v4 has no config file. |
 | Server state | TanStack Query v5 | Wraps every RPC call: caching, loading states, retries |
-| Routing | TanStack Router | Typed routes for Home, Library, Tiers, Commonplace, Map, Browse, Stats, Review, Import, Settings, Diary, Roughly when?, Work and the catalogue page |
+| Routing | TanStack Router | Typed routes for Home, Library, Tiers, Commonplace, Browse, Pick, Stats, Review, Import, Settings, Diary, Roughly when?, Work and the catalogue page |
 | Lists | Hand-rolled (no package) | The Library's wall lays its covers out itself (`src/ui/lib/wall.ts`) and draws only the rows within a screen of the view, so thousands of entries stay light; the list draws every row |
 | Database | SQLite via `bun:sqlite` | macOS's built-in SQLite (3.51 on macOS 26), with FTS5, JSON and math functions. Synchronous, one connection, real transactions. |
 | Migrations | Numbered .sql files run by a TypeScript runner on startup | Files in `src/core/db/migrations/`. A `schema_version` table tracks what has run, and each file runs in one transaction. |
@@ -107,12 +107,11 @@ This section is for anyone proposing UI or visual design. Everything outside it 
 
 **Screens.**
 
-- **Shell:** a left sidebar with ten views (Home, Library, Tiers, Commonplace, Map, Browse, Stats, Review, Import, Settings). Between Import and Settings, a Hotkeys item (or `?`) opens a small card over the current view with the app's keys and a command bar cheat sheet; it isn't a view. The Cmd+K palette and a quiet status line for rate limiting and offline state work from every view.
+- **Shell:** a left sidebar with ten views (Home, Library, Tiers, Commonplace, Browse, Pick, Stats, Review, Import, Settings). Between Import and Settings, a Hotkeys item (or `?`) opens a small card over the current view with the app's keys and a command bar cheat sheet; it isn't a view. The Cmd+K palette and a quiet status line for rate limiting and offline state work from every view.
 - **Home:** a banner for what you're into right now, the Continue shelf, the Lately diary with a link to the full Diary, and the Up Next shelf. An empty library gets a welcome instead (see [Home](#home)).
 - **Library:** status tabs with counts, an All Media popup, a sort popup, and a wall of covers: rows of uncaptioned covers edge to edge (posters 2:3, albums and square custom kinds 1:1), in three sizes, with the title only on the selected cover; the biggest size brings titles back. A list view shares the same sort.
 - **Tiers:** one section per half-star tier with its label. Inside each, one row per medium group, in your own order (drag to rank). A final Unrated section.
-- **Commonplace:** an always-ready field to keep a note (words, a pasted picture, @ to attach works), over a wall of notes, newest first, your entries' notes and "what it changed" among them; see [Commonplace](#commonplace).
-- **Map:** the library as a graph of covers and what ties them, in named clusters, with connections worth a look; see [Map](#map).
+- **Commonplace:** an always-ready field to keep a note (words, a pasted picture, @ to attach works, "Relate to…" to point it at other notes), over a wall of notes, newest first, your entries' notes and "what it changed" among them. A second view, the map, lays the same notes out by what you've related to what; see [Commonplace](#commonplace).
 - **Diary and Roughly when?:** two pages with no sidebar item. The Diary is the whole history, day by day. Roughly when? gives undated finished entries a year or a month.
 - **Cmd+K palette (the command bar):** empty, it is only the field. Typing shows the actions that fit the first word, or, once none does, search results ("In your library", then each source); a search never changes anything. A command shows as chips (action, title, amount) with a line under the field saying exactly what ↩ will do.
 - **Work detail:** a large cover and metadata. The entry panel holds status, progress stepper, rating with label, ♥, provisional, the "why" field, note, owned and dates. A "Start reread" action for completed entries. Below come the related strip and a history timeline. The page exists both for works in your library and for search hits that aren't.
@@ -425,6 +424,26 @@ CREATE INDEX clip_works_work ON clip_works(work_id);
 - **Deleting.** Deleting a work drops its links; the note stays, unattached. Deleting a note deletes its picture; Undo (the last delete only) puts the row, its links, their stamps and the picture back exactly. Removing an entry from your library keeps the work, so the notes attached to it keep their links (and the command bar's Undo of that delete has nothing of theirs to restore).
 - **Entry texts.** Every entry's note and "what it changed" also show on the wall as read-only items, read live from `entries`, never copied into `clips`. Each has the entry's work as its one work, and is dated by the entry's latest `note` or `why` event (else its `updated_at`).
 - **Search.** Clip bodies through `clips_fts`, falling back to LIKE under 3 characters, as for works; the entry texts with LIKE.
+
+Migration `007_clip_relations.sql` lets notes point at each other (see [Commonplace](#commonplace), Related notes).
+
+```sql
+CREATE TABLE clip_relations (
+  a          TEXT NOT NULL,                 -- a wall item's id, as ClipView.id: a clip's id,
+  b          TEXT NOT NULL,                 -- or 'entry_note:<entryId>' / 'entry_why:<entryId>'
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (a, b),
+  CHECK (a < b)
+);
+CREATE INDEX clip_relations_b ON clip_relations(b);
+-- Two triggers: a deleted clip, or a deleted entry, takes its relations with it.
+```
+
+- **A pair, no direction.** A relation says two notes belong together; it isn't a link from one to the other. One row per pair, its ends stored in order (`a < b`), so a pair can't be kept twice, and each note lists the other (`ClipView.related`). It's optional: a note with none stands on its own.
+- **Any two things on the wall.** An entry's note and "what it changed" are on the wall too and relate like any note, to yours and to each other. They aren't rows in `clips`, so the ends are wall item ids in plain text, not foreign keys; the triggers and `src/core/clips.ts` keep them honest. Relating refuses a note that isn't there, and a note with itself.
+- **Shown only while both ends are on the wall.** An entry's text that's emptied hides the relations it has, and they're back if the text is. A deleted note's relations go with it, and Undo brings them back (except one to a note deleted since).
+- **Not a change to either note.** Relating or unrelating moves neither note's `updated_at`.
+- **Rows keep their order** (rowid): the order you related things in, which is the order a note lists them.
 
 **Status meanings.** These map one-to-one to your COMPENDIUM sections.
 
@@ -880,7 +899,7 @@ Anything in your library is stored on disk and works offline. Only search and br
 
 ## Screens and interactions
 
-The app has eleven views in a left sidebar (Home, Library, Tiers, Commonplace, Map, Browse, Stats, Review and Import on ⌘1 to ⌘9, Pick, between Browse and Stats, on ⌘0 so the others keep their numbers, and Settings on ⌘,), two pages without a sidebar item (Diary, reached from Home, and Roughly when?, reached from Stats and Import), a work detail page, a catalogue page for search and browse hits, and a Cmd+K palette that works from anywhere. The sidebar's Hotkeys item, between Import and Settings, opens the Hotkeys overlay (see [Keyboard](#keyboard)) instead of a view. The command bar records anything from the keyboard; a few keys move around; everything else is a click.
+The app has ten views in a left sidebar (Home, Library, Tiers, Commonplace, Browse, Pick, Stats, Review and Import on ⌘1 to ⌘9, in that order, and Settings on ⌘,), two pages without a sidebar item (Diary, reached from Home, and Roughly when?, reached from Stats and Import), a work detail page, a catalogue page for search and browse hits, and a Cmd+K palette that works from anywhere. The sidebar's Hotkeys item, between Import and Settings, opens the Hotkeys overlay (see [Keyboard](#keyboard)) instead of a view. The command bar records anything from the keyboard; a few keys move around; everything else is a click.
 
 ### Home
 
@@ -934,7 +953,7 @@ Home is now the first view (see [Home](#home)); the heading keeps its old name s
 
 ### Quick Look
 
-Space on a selected cover (in the Library, Home, Tiers, Stats, Browse and the Map) opens a frosted panel over the page: the cover, kind and year, title, creator, a few facts (progress, updated, genres, finished), the synopsis. ← → move the selection and the panel follows, ↩ or a double-click opens the work page, Space, Esc or a click outside closes. It opens only when asked, so it doesn't break the no-modals rule. Code: `src/ui/components/QuickLook.tsx`, driven by `src/ui/lib/selection.ts`.
+Space on a selected cover (in the Library, Home, Tiers, Stats and Browse) opens a frosted panel over the page: the cover, kind and year, title, creator, a few facts (progress, updated, genres, finished), the synopsis. ← → move the selection and the panel follows, ↩ or a double-click opens the work page, Space, Esc or a click outside closes. It opens only when asked, so it doesn't break the no-modals rule. Code: `src/ui/components/QuickLook.tsx`, driven by `src/ui/lib/selection.ts`.
 
 - **One row of edits**, for a work in your library: status (a popup of the eight statuses), the stars and ♥, the work page's own controls, saved through the same entry update (`useEntryActions`), so history is written the same way. Nothing else is editable here. The card behind updates while the panel stays open; in the Library the wall holds still until it closes (an edited card keeps its place even if it no longer belongs on the tab), then moves. Where a card does leave the page (Home's shelves), the panel stays on its work.
   - **Finishing** something whose rating was provisional asks in the notice, "Finished Dune. Keep the rating?", with Change, which puts the focus on the panel's stars; no dialog opens.
@@ -942,7 +961,7 @@ Space on a selected cover (in the Library, Home, Tiers, Stats, Browse and the Ma
   - **Clearing** a rating is the work page's way too: Clear next to the stars on hover, or 0 on focused stars.
   - A work that isn't in your library has no row.
 - **Keys:** no new ones. Tab moves through status, stars and ♥ and stays in the panel while it's open; a focused button keeps Space and ↩ for itself. Focus goes back where it was when the panel closes.
-- **Motion,** like a Mac's Quick Look, from every cover grid (the Map's panel just fades in): opening (240 ms), the cover zooms out of its card into the panel, drawn over everything, while the panel and a light veil fade in; closing (200 ms) plays it backwards and the cover lands on its card. The card's selection ring stays out of the zoom and eases back in once the cover has landed. A card that isn't on screen has nothing to zoom from or back to, so the panel just fades. ↩ from Quick Look morphs the panel's cover straight into the work page's. A reflow that would start while Quick Look is opening or closing waits for it. None of it under Reduce Motion. The panel's top stays put a little above the middle, so a longer synopsis, or an edit that adds a line, grows it downwards.
+- **Motion,** like a Mac's Quick Look, from every cover grid: opening (240 ms), the cover zooms out of its card into the panel, drawn over everything, while the panel and a light veil fade in; closing (200 ms) plays it backwards and the cover lands on its card. The card's selection ring stays out of the zoom and eases back in once the cover has landed. A card that isn't on screen has nothing to zoom from or back to, so the panel just fades. ↩ from Quick Look morphs the panel's cover straight into the work page's. A reflow that would start while Quick Look is opening or closing waits for it. None of it under Reduce Motion. The panel's top stays put a little above the middle, so a longer synopsis, or an edit that adds a line, grows it downwards.
 
 ### Tiers
 
@@ -960,51 +979,35 @@ Space on a selected cover (in the Library, Home, Tiers, Stats, Browse and the Ma
 
 ### Commonplace
 
-`/commonplace` (⌘4). The data is migration 006 (see [Data model](#data-model)); the logic is `src/core/clips.ts`; the screen is `src/ui/routes/Commonplace.tsx` with its parts in `src/ui/components/clips/`.
+`/commonplace` (⌘4). The data is migrations 006 and 007 (see [Data model](#data-model)); the logic is `src/core/clips.ts`; the screen is `src/ui/routes/Commonplace.tsx` with its parts in `src/ui/components/clips/` (the map's in `clips/map/`). It has two views of the same notes, switched by **Wall | Map** in the toolbar: the wall, for writing and reading back, and the map (`/commonplace?view=map`), for seeing how notes relate. The search and the work filter carry over from one to the other.
 
 - **What it's for:** a place to drop anything worth keeping, a quote, a thought, a pasted picture such as a manga panel, a link. It's one kind of thing, a note, with no types to choose, no title and no tags. Adding and reading back are the whole point, so both are one step.
-- **The composer:** at the top, one borderless field that's always ready (it has the focus when the page opens): "Something worth keeping…". Type, paste text, paste a picture (⌘V) or drop a picture file anywhere on the page; ⌘↩ or Save keeps it, the field clears, and the note rises in at the top of the wall. Under the field, a quiet line says "@ attaches a work · paste or drop a picture".
+- **The composer:** at the top, one borderless field that's always ready (it has the focus when the page opens): "Something worth keeping…". Type, paste text, paste a picture (⌘V) or drop a picture file anywhere on the page; ⌘↩ or Save keeps it, the field clears, and the note rises in at the top of the wall. Under the field, a quiet line says "@ attaches a work · paste or drop a picture", with "Relate to…" and Save beside it.
 - **Attaching works:** optional. Typing `@` opens a small list over your library (a bare `@` shows what you touched last; after it, a title search, the library's own); ↑ ↓ and ↩ (or Tab) pick, Esc dismisses. The pick becomes a chip under the words (tiny cover, title, and where your entry is now: the stamp it will get), and the `@query` text goes. Any number of works; × on a chip detaches it.
-- **The wall:** every note, newest first, in columns (a masonry: each note goes in the shortest column, so the newest run along the top), loading more as you scroll. A note shows its picture at its own shape (sized before it loads, from the stored width and height; one taller than 1.6 times its width is cropped from the top), its words in the serif (a short one larger; a long one clamped to 14 lines with More), and a quiet footer: each work's tiny cover, title and stamp (three, then "+2 more"), and a relative date. Links in the words open in your browser; there are no previews.
+- **Related notes:** optional, like works. "Relate to…" (in the composer's bar, and in a note being changed) opens a small list of your other notes with its own field, since a note has no title to type after a sign: with nothing typed it offers the newest, and typing searches them (the wall's own search); ↑ ↓ and ↩ pick, Esc closes. Each row is the note's first words and, under them, what tells it apart ("Your take · Dune"). The pick becomes a chip beside the works' chips (the relation mark and the note's first words); × on a chip takes the relation away. Any number of notes. A relation has no direction: both notes show it. An entry's note and "what it changed" can be related too, from the map or from the other note. A note with no relations is simply on its own.
+- **The wall:** every note, newest first, in columns (a masonry: each note goes in the shortest column, so the newest run along the top), loading more as you scroll. A note shows its picture at its own shape (sized before it loads, from the stored width and height; one taller than 1.6 times its width is cropped from the top), its words in the serif (a short one larger; a long one clamped to 14 lines with More), and a quiet footer: each work's tiny cover, title and stamp (three, then "+2 more"), "2 related" when it's related to other notes (pointing at it lists them; clicking it opens the note on the map), and a relative date. Links in the words open in your browser; there are no previews.
 - **Your entries' texts:** every entry's note and "what it changed" are on the wall too, read live, so it isn't empty on the first day. They look like the rest; the footer says "Your take" or "What it changed" where a note has its date, and "what it changed" is in italic, as on the work page. They're read-only here: clicking one opens its work.
-- **Changing a note:** click it (or ↩ on it) and it becomes the composer in place: words, works, the picture (paste or drop a new one, × removes it). ⌘↩ or Save keeps it; Esc or Cancel puts it back. Delete is the × on the card while you point at it, and Delete while editing. There's no confirm: the notice says "Note deleted." with Undo (the last delete only).
+- **Changing a note:** click it (or ↩ on it) and it becomes the composer in place: words, works, related notes, the picture (paste or drop a new one, × removes it). ⌘↩ or Save keeps it; Esc or Cancel puts it back. Delete is the × on the card while you point at it, and Delete while editing. There's no confirm: the notice says "Note deleted." with Undo (the last delete only).
 - **Finding:** "Search notes" in the toolbar searches the words (`listClips`' query: notes through full-text search, entry texts with LIKE). `/commonplace?work=<id>` (the work page's "Open in Commonplace") keeps the wall to one work: the scope bar says "Notes on" with the work's chip and an × for everything again, and the composer starts with that work attached. Empty states say what to do: "Nothing kept yet", "Nothing found", "No notes on Dune yet".
 - **A picture, large:** click it. It opens over everything at its own size, up to the window; Esc, Space or a click closes it.
 - **No keys of its own:** ⌘↩, Esc, ↑ ↓ and ↩ in the picker are how the fields work. The wall isn't an arrow-key grid: its cards are in columns, not rows, so Tab moves through them (newest first) and ↩ opens one.
 - **Opening a link** goes through the core (`openClipLink`), which opens a URL only if it's really in that note's words (`src/shared/links.ts` reads links the same way on both sides), never any URL the window sends.
-- **Elsewhere:** a work's own notes on its page, in reading order (see [Work detail](#work-detail)). Home shows no notes.
+- **Elsewhere:** a work's own notes on its page, in reading order (see [Work detail](#work-detail)); a note there that's related to others says "2 related", which opens it on the map, and changing it there shows its chips. Home shows no notes.
 
-### Map
+**The map** (`/commonplace?view=map`; `src/ui/components/clips/map/`, one call `getClipMap`). The same notes, laid out by what you've related to what. **Every line is one you drew**: nothing is computed from genres, people or titles, so the map is exactly as tight as you've made it. (It replaces the earlier Map view, a graph of works tied by what the app could work out: same people, same story, shared themes. That read as loose, and it sat apart from the notes it was meant to be about.)
 
-`/map` (⌘5): your library as a node graph, a map of who you are with your media. Works are covers; what ties them are lines, each with a reason a person can read. It is built for reading, not as a hairball: ties are sparse and grouped, clusters sit apart with a name each, and detail comes in as you zoom. Nothing about it is written for one library: every tie, name and sentence is computed from yours.
-
-**The backlog stays off the map.** Only works you've started, finished or rated are on it (any status but backlog): a backlog work is never a node, a hub's member, in the tray, in Find, in a "worth a look" sentence or in any count, and ties that lead to one (a link, a series, a note, a shared creator) simply find nothing at that end. The rule lives in `buildGraph` itself (`onMap` in `src/core/graph.ts`), so it holds whatever is passed in; `readGraphInput` also skips the backlog in its query, only to do less work. Starting something puts it on the map.
-
-**A line is a claim.** Every line says two works are connected, so it must be a connection you'd nod at. Genres say where a work sits, not what it's tied to: they shape the regions and their names (through an invisible affinity, below) but are never drawn as a line, listed as a tie or used in a sentence.
-
-Code: `src/core/graph.ts` (the graph), `src/core/graphLayout.ts` (communities and layout), one call `getGraph`, drawn by `src/ui/routes/Map.tsx` and `src/ui/components/map/`.
-
-- **Ties**, strongest first. Each has a type, a strength and a reason:
-  - **Your notes:** a note attached to two works ("In a note together: “Paul and Darrow…”"), the one tie you draw by hand. A note on more than four works is a hub.
-  - **Same story:** a confirmed adaptation or sequel (`work_links`); a series (`series`, or a source's `series:` / `franchise:` tag, as Open Library files them); the same title in another medium ("Same story: the manga and the anime"); titles that read as one series ("Dune" and "Dune: Part Two", "Persona 4" and "Persona 5": a shared stem before a colon or without a trailing number, or a whole title of two words or more that starts a longer one; stems under four characters, like "It", never count).
-  - **Same people:** a shared creator, matched by name, role case ignored ("Both directed by Ridley Scott"). Strong for anyone who makes the work (director, author, artist, developer, studio, creator…), weak for a publisher, distributor, network, label or producer. Two names on nearly the same works become one ("Anthony Russo & Joe Russo"; "Capcom Development Division 1" folds into "Capcom"), and an author behind exactly a series is said on the series ("In Red Rising Saga, by Pierce Brown").
-  - **Shared themes:** specific themes in common, never genres. A theme is a tag that isn't a genre: genres don't count, nor does a tag that is or contains a genre word this library uses ("Fantasy", "Fantasy World", "Science fiction"), nor a namespaced tag ("form:novel"). Rarity is measured among works that carry any theme (a work whose source gives no tags can't share one): a theme is *rare* on at most 7% of them, *very rare* on at most 3.5% or on just the two works. A pair ties when it shares two rare themes, or one very rare theme and at least one more ("Share Past and Revenge", "Share Special Squads"); the reason names only the rare ones. Each work keeps its 3 best, none has more than 6, and works already tied another way get none. On a library whose sources give few tags this leaves very few lines, which is the honest result.
-- **Affinity** (never drawn): genres and tags together, each weighted by rarity (IDF: ln(works ÷ works with it)), a pair needing shared rarity of at least ln 12 and a score of 0.16; each work keeps its 2 best. It pulls alike works into the same region and helps name the regions, so a work with no lines still sits among works like it. It never makes a line, a row in a card or a sentence.
-- **Hubs:** a group of three or more (a creator, a series, a note on many works) is a small labelled dot with a spoke to each work, a star instead of a clique (8 Nolan films: 8 lines, not 28). Pairs are plain lines.
-- **Clusters:** Louvain communities over the ties shown by default and the affinity (weights: notes and same story 3, people 2 shared around a group, shared themes 2, affinity 1.2 × strength), split again past 60 works. Each is named by what it most distinctively shares: a series covering half of it, a creator behind a third of it, or genres and tags far commoner inside it than in the library ("Horror, Survival"), else its kind; no two clusters share a name. Under the name, what's in it ("18 games, 1 movie"). The name sits above its cluster, sliding sideways (up to half its width) to clear another cluster's covers. Works with no ties and no affinity sit on a shelf under the map, "Unlike anything else here yet".
-- **Layout:** computed in the core, deterministic (no randomness, fixed order), settled before the first paint, so the map looks the same every time it opens. Two levels: each community laid out on its own (springs along ties, repulsion, collision), then the communities as discs against each other (closer when more ties run between them, a little wider than tall), each disc turned so its outward ties face where they lead, and a last pass separates covers as rectangles, so nothing overlaps. Covers are sized by rating (unrated ones small and dimmer); ♥ is a small accent dot on the corner.
-- **Drawing** (canvas 2D): far out, works are dots in their cover colour and clusters carry quiet serif names; from zoom 0.42 the covers (thumbnails drawn once into a shared sheet; works with no cover get their placeholder colour, softly shaded, with the title once it's big enough); from zoom 1.25 titles. Lines are thin and quiet, each type its own weight: a note's tie in the accent, bowed a little; same story firmest; people lighter; shared themes faintest. Long lines draw quieter than short ones; shared themes between two clusters, and far out any tie between clusters except notes and same story, show only when lit.
-- **Moving around:** two-finger scroll pans, a pinch zooms (WebKit's gesture events and Chromium's ctrl+wheel both work), ⌘-scroll zooms with a mouse; dragging empty space pans, dragging a work nudges it (for the session; it keeps clear of the others). − / fit / + in the corner. The camera is remembered while the app is open.
-- **Hover** a work: its neighbourhood stays lit, through hubs (a Nolan film lights the Nolan hub and every Nolan film), the rest dims, and each tie's reason is written along its line; the hub's own label becomes the tie ("Directed by Christopher Nolan"). Hovering a line shows its reason.
-- **The canvas has the whole page.** Nothing docks beside it; everything else floats over it in the menus' frosted material, one corner each so nothing overlaps (down to a window about 1000 × 700): Worth a Look and the selection's card top right, the focus pill (or a small library's hint) top left, the legend bottom left, − / fit / + bottom right. When a card is open, fitting the map (and Focus, and flying to a sentence) leaves its width free.
-- **Click** selects and opens a compact card top right: cover, title, kind, year and status, stars with the tier label, Open and Focus, then the work's ties grouped by why (In Your Notes, Same Story, Same People, Shared Themes), hubs as headed groups, each row hopping to that work; a long list scrolls inside the card. With no ties it says so and names the region the work sits in. A hub's card lists its works; a line's card says why, and a note's line shows the note, with Open the Commonplace. The card closes with its × button, Esc, or a click on empty canvas, and the map pans so the selected work is never under it. Double-click or ↩ opens the work page.
-- **Focus** lays the selection's neighbourhood out on its own, one or two steps (up to 48 works): the work in the middle, what's tied to it on a ring grouped by type, and behind each, what's tied to that (a hub's other works first), with an animated move (420 ms, the app's easing; none under Reduce Motion). Esc or Show Everything goes back.
-- **Filters** hide without moving anything: medium groups (your own, as chips; click one to show only it, more to add) and the legend, whose rows are switches per tie type with counts (Same Publisher starts off). The legend folds down to its title ("Ties"); open by default, and remembered. Find on Map flies to a title.
-- **Worth a look:** collapsed by default to a small control top right showing its title and how many sentences ("Worth a Look 6"); it opens into a card and folds again, remembered across launches; with nothing to say it isn't shown at all. At most six sentences, one of each kind before any second, never two about the same thing, each lighting and flying to what it names. Each must be true and at least mildly useful, and none rests on genres or the backlog. In order of kind: a note tying works; a story finished on one side and not the other ("You finished Golden Son; Iron Gold, from the same series, is still in progress."; also on hold, caught up, waiting for a revisit, on hiatus); two versions of one story rated at least 1½ stars apart ("You rated Tokyo Ghoul ★★★★★ as a manga and ★★★ as an anime."); a creator you rate ★★★★ or more every time, three works or more ("You've rated every FromSoftware game ★★★★★ (all 3)."); a creator's odd one out, three or more rated, all ★★★★ and up but one at least a star lower ("You rate EA Digital Illusions CE’s games ★★★★ and up, except Battlefield Hardline (★★½)."); the same people in two media; an unlikely pair (shared rare themes across medium groups). Under them, one plain line: works, ties, groups, how many are unlike anything else.
-- **Keys:** no new ones. ← → ↑ ↓ hop to the nearest work that way (tied works count as nearer), ↩ opens, Space is Quick Look, Esc closes Quick Look, then leaves Focus, then clears the selection.
-- **Empty and small:** nothing on the map (no works, or only a backlog): "Nothing on your map yet", saying the backlog stays off it until you start something, with Search or Add. Under eight works, or nothing tied: a quiet line top left says the map fills in as the library grows.
-- **Refreshing:** the graph is cached under the `clips` query key, so entry and note changes refresh it.
-- **Scale:** at 2,000 works (2,400 nodes with hubs, about 3,700 ties) the core builds and lays out the map in about 0.7 s, and the window stays at 60 fps while panning, pinching and hovering (main-thread work per frame about 2–5 ms, under 11 ms at the 95th percentile, measured in Chromium); only what's on screen is drawn.
+- **A note is an index card**, every one the same size (212 × 132): its first lines in the serif (five; two under a picture; a picture alone fills the card), "what it changed" in italic as elsewhere, and a quiet foot with the first work's tiny cover and title ("+1" for more), or the date when it's on no work, and "Your take" or "What it changed" for an entry's text. The whole note is in its card when you select it.
+- **Threads and the rest.** Notes joined by relations make a thread. Each thread is laid out on its own: two notes side by side; more as a tree spread around the most related note, each branch given a slice of the circle as wide as it has ends (so a thread that's a tree has no crossing lines), then settled by a small simulation and separated as rectangles so nothing overlaps. Threads are packed in rows, the biggest first. Notes related to nothing wait underneath in a grid six wide, in the wall's order, under the heading "On their own" and their count (no heading when there are no threads yet). The layout is a pure function of the notes' order and the relations (`layout.ts`, `forces.ts`): no randomness, so the map looks the same every time, and 1,000 notes lay out in about 20 ms.
+- **It opens on your threads** (all of them framed, never closer than full size), or, before there are any, on the top of the grid at a size you can read, with one quiet line beside New Note: "Drag one note onto another to relate them." The camera and the selection are remembered while the app is open.
+- **Relating by hand:** drag one note onto another. A dotted line follows the pointer from the note you picked up, the note under it lights, and letting go relates them: both leave the grid, the thread is laid out again (cards slide to their places, 420 ms, the app's easing; none under Reduce Motion) and the map frames it. Held near an edge, the map slides under the pointer, so a note can be carried to one that's off screen. Dropping on nothing does nothing; two already related say so.
+- **Click** a note to select it: its lines turn the accent, and a card opens top right in the menus' frosted material with the whole note (its picture, which opens large; its words, links working; its works), then **Related**: each related note as a row (first words, and what tells it apart), a click hopping to it, × taking the relation away; and "Relate to…", the same list the composer opens. Under that, Edit for a note of yours (the composer, in the card: words, works, related notes, picture, Delete), or "Open Dune" for an entry's text, which is changed on its work's page. A second click on the note, or ↩, does the same. The card closes with its ×, Esc, or a click on empty map, and the map pans so the selected note is never under it.
+- **New Note** (top left) opens the composer in the card; saved, the note is on the map (in the thread of what it was related to, or on its own) and selected. A map kept to one work starts it attached to that work.
+- **Moving around:** two-finger scroll pans, a pinch zooms (WebKit's gesture events and Chromium's ctrl+wheel both work), ⌘-scroll zooms with a mouse; dragging empty map pans. − / fit / + bottom right. Hovering a note turns its lines the accent.
+- **Search and the work filter move nothing.** On the map, "Search notes" and `?work=<id>` keep the matching notes lit and dim the rest (matching by words, case and accents ignored), and the map flies to frame what's lit; clear the field and everything is lit again.
+- **Keys:** no new ones. ← → ↑ ↓ hop to the nearest note that way (a related one counts as nearer, so the arrows tend to walk along a thread; with nothing selected, the first press picks the newest note of the biggest thread), ↩ opens, Esc closes the card. Tab moves through the cards; Space selects.
+- **Drawing:** ordinary elements, not a canvas: the cards and an SVG of lines sit in one layer that the camera moves and scales, so text stays text. Lines are hairlines at any zoom, under the cards, centre to centre. Only the camera lives outside React state.
+- **Empty:** "Nothing kept yet", as on the wall.
+- **Refreshing:** cached under the `clips` query key, so every note and entry change refreshes it.
 
 ### Command palette (Cmd+K): search, and commands
 
@@ -1095,7 +1098,7 @@ The bar has two jobs, kept apart: **plain text searches**, and **everything that
 - **The reason** is one or two true sentences: "From Denis Villeneuve, who made Blade Runner 2049 (★★★★★)." (a creator whose other work you rated ★★★★ or more), "You rate Crime and Thriller highly." (genres above your average on three works or more), "You left off at Ch. 42.", "You gave it ★★★★½.", or, with nothing else to say, how long it has waited.
 - **The page:** Home's banner (cover, kind · year · length, title, creator and genres, the reason, two lines of synopsis) and four buttons: the primary one starts it and opens its page (Start Now; Pick It Back Up; Start Rewatch/Reread/Replay, which is the usual reread; Add to Backlog for something new), Another, Open and Where to Find. A line under it says how many fit.
 - **Another** never repeats until every fit has been shown, then starts over (never with the one you just had). Any change to an entry draws again.
-- **Keys:** none of its own; ⌘0 opens it.
+- **Keys:** none of its own; ⌘6 opens it.
 
 ### Where to Find
 
@@ -1144,7 +1147,7 @@ Laid out like macOS System Settings: headed groups of rows, edited in place, eac
 | Esc | Back, or close what's open (a focused field first, then an overlay, then back) |
 | ? | Hotkeys |
 | Cmd+Z | Undo the last command, in the command bar while its confirmation is up |
-| Cmd+1 to Cmd+9 | Home, Library, Tiers, Commonplace, Map, Browse, Stats, Review, Import |
+| Cmd+1 to Cmd+9 | Home, Library, Tiers, Commonplace, Browse, Pick, Stats, Review, Import |
 | Cmd+[ / Cmd+] | Back / forward |
 
 - Keys that are simply how a focused control works aren't counted: typing, Space and Tab to settle a segment, ↑ ↓ ↩ and Backspace in the command bar, ← → `0` ↩ Esc on focused stars, Cmd+Enter to leave a note, arrows in menus, Enter in fields and dialogs, the year field on Roughly when?. Cmd+N (File → Add Manually…) and Cmd+, (Compendium → Settings…, the standard Mac key) stay in the menu bar, unlisted.
@@ -1157,7 +1160,7 @@ Laid out like macOS System Settings: headed groups of rows, edited in place, eac
 - Cmd+K, Cmd+1–9 and Cmd+, are items in the app's menu bar, the standard Mac pattern. Electrobun menu shortcuts are a single key with ⌘ implied (`accelerator: "k"`):
   - View → Command Palette ⌘K
   - Compendium → Settings… ⌘,
-  - View → Home ⌘1, Library ⌘2, Tiers ⌘3, Commonplace ⌘4, Map ⌘5, Browse ⌘6, Stats ⌘7, Review ⌘8, Import ⌘9
+  - View → Home ⌘1, Library ⌘2, Tiers ⌘3, Commonplace ⌘4, Browse ⌘5, Pick ⌘6, Stats ⌘7, Review ⌘8, Import ⌘9
   - View → Back ⌘[, Forward ⌘]
   - File → Add Manually… ⌘N
 - Electrobun forwards menu clicks to the UI. In the spike, Cmd+1 didn't reach the page without a menu item.
@@ -1384,14 +1387,14 @@ The database file stays where it is. What leaves the app is a COMPENDIUM-format 
   - **File:** `compendium-backup-YYYY-MM-DD-HHmm.json` contains:
     - `{format_version, schema_version, app_version, exported_at}`
     - works (without `raw`, but with `cover_url` and `season_episodes`)
-    - `work_ids`, entries (with `tier_rank`), series, series members, links, link suggestions, events, notes (`clips` and `clip_works`, stamps included) and settings (custom kinds and the chosen preset included)
+    - `work_ids`, entries (with `tier_rank`), series, series members, links, link suggestions, events, notes (`clips`, `clip_works` with their stamps, and `clip_relations`) and settings (custom kinds and the chosen preset included)
     - never secrets: any setting whose name looks like a token, secret, password or API key is left out
   - **When:** on the first launch of each day, after each import commit, on quit, and from "Back Up Now".
   - **Where:** a backup folder you choose, such as iCloud Drive; until then, `backups/` in the data folder.
   - **Retention:** the newest backup of each of the last 30 days is kept.
   - **Manual covers:** covers of manual works are copied next to the backups in `covers-manual/`, since they can't be downloaded again.
   - **Pictures in notes:** copied next to the backups in `clips/`, for the same reason.
-  - **Format:** `format_version` is still 1. Migration 006 only added tables: an older app refuses a backup from a newer schema anyway, and a backup from before notes existed restores with none.
+  - **Format:** `format_version` is still 1. Migrations 006 and 007 only added tables: an older app refuses a backup from a newer schema anyway, and a backup from before notes existed restores with none.
   - **On quit:** a `before-quit` handler holds the quit, writes the backup, then lets the app close. In the spike this worked for Cmd+Q and for SIGTERM.
 - **Export Everything.** Settings → Data → Export Everything… writes one ZIP for moving the library:
   - `compendium-backup.json`: the full JSON backup, the same as a daily one.
@@ -1651,13 +1654,12 @@ compendium/
 │  ├─ core/                        # runs in Bun
 │  │  ├─ app.ts                    # createCore: implements CoreApi, registered as RPC handlers
 │  │  ├─ db/                       # open, transaction helper, migration runner (foreign-keys-off rebuilds), time, ULIDs
-│  │  │  └─ migrations/            # 001_init 002_defaults 003_work_details 004_open_kinds 005_tier_rank 006_commonplace
+│  │  │  └─ migrations/            # 001_init 002_defaults 003_work_details 004_open_kinds 005_tier_rank 006_commonplace 007_clip_relations
 │  │  ├─ works.ts entries.ts       # works and overrides; entries, events, automatic dates, tier ranks
 │  │  ├─ library.ts                # library cards, medium groups with "Other", tiers, moveInTier
 │  │  ├─ home.ts                   # Home shelves, Lately and the paged Diary
 │  │  ├─ stats.ts                  # Stats: getStats and the year part (statsPortrait.ts, statsWords.ts: the portrait, its words)
 │  │  ├─ relations.ts              # series, links, link suggestions, "more from"
-│  │  ├─ graph.ts graphLayout.ts   # the Map: ties and reasons, hubs, clusters and names, worth a look; Louvain and the layout
 │  │  ├─ roughlyWhen.ts            # undated finished entries and rough dates
 │  │  ├─ kinds.ts customKinds.ts   # zod vocabulary; custom kinds stored, saved, adopted
 │  │  ├─ settings.ts               # settings schemas and the Settings editors' checks
@@ -1670,7 +1672,7 @@ compendium/
 │  │  ├─ import/                   # compendium.ts letterboxd.ts backloggd.ts match.ts csv.ts service.ts seed.ts
 │  │  ├─ export/compendium.ts      # COMPENDIUM.md and entries.csv
 │  │  ├─ backup.ts                 # JSON backups, Export Everything, restore
-│  │  ├─ clips.ts imageHeader.ts   # the Commonplace's notes (clips) and the wall; a picture's type and size from its bytes
+│  │  ├─ clips.ts imageHeader.ts   # the Commonplace's notes (clips), their relations, the wall and the map; a picture's type and size from its bytes
 │  │  ├─ zip.ts                    # streaming ZIP writer and reader (no ZIP64)
 │  │  └─ secrets.ts                # Keychain via /usr/bin/security
 │  ├─ ui/                          # runs in the window
@@ -1678,7 +1680,7 @@ compendium/
 │  │  ├─ theme.css                 # design tokens (@theme)
 │  │  ├─ rpc.ts                    # typed RPC client
 │  │  ├─ router.tsx                # routes; nav.ts, state.tsx, queryClient.ts beside it
-│  │  ├─ routes/                   # Home Library Tiers Commonplace Map Browse Stats Review Import Settings Diary RoughlyWhen Work Catalogue
+│  │  ├─ routes/                   # Home Library Tiers Commonplace Browse Pick Stats Review Import Settings Diary RoughlyWhen Work Catalogue
 │  │  │  ├─ settings/              # one file per Settings section: Appearance Sources TierLabels Kinds Groups Prefixes Aliases StartAgain Data
 │  │  │  └─ work/                  # the work page's parts: Layout Hero EntryRow ProgressStepper Journal Sections Related SeriesDialog History AddRow
 │  │  ├─ components/               # Cover CoverCard Palette QuickLook RatingPicker StatusBar Welcome KeyHint FindOnSources WorkForm Dialog …
@@ -1744,9 +1746,6 @@ confirmLinkSuggestion(key) · dismissLinkSuggestion(key) · unlinkWorks({ workId
 listSeries() · addToSeries({ workId, series: { id } | { name }, position }) · removeFromSeries({ workId, seriesId })
 addWorkToLibrary({ workId, status })                    // a stored work you opened, such as a linked one
 
-// The Map (src/core/graph.ts); GraphView in src/shared/rpc.ts
-getGraph(): { nodes; edges; clusters; insights; notes; tray; counts; ms }   // laid out, deterministic
-
 // Import and review
 pickImportFile({ origin }) · startImport({ origin, text? | path? }) · getImportSession({ sessionId }) · listImportSessions()
 resolveImportItem({ itemId, choice }) · commitImport({ sessionId })
@@ -1764,7 +1763,9 @@ listRoughlyWhen() · setRoughDate({ entryId, finishedOn })   // "2019", "2019-03
 // The Commonplace's notes (src/core/clips.ts); ClipView in src/shared/rpc.ts
 listClips({ before?, limit?, workId?, query? }): { items; next }   // the wall, newest first, entries' notes and whys included
 clipsForWork({ workId })
-createClip({ body, image?, workIds }) · updateClip({ id, body?, workIds?, image?, removeImage? })   // image: { data }, base64 or a data: URL
+createClip({ body, image?, workIds, relatedIds? }) · updateClip({ id, body?, workIds?, image?, removeImage?, relatedIds? })   // image: { data }, base64 or a data: URL
+relateClips({ a, b }) · unrelateClips({ a, b })            // a pair of wall item ids, no direction; twice is once
+getClipMap(): { notes; relations }                         // the map: every wall item (each with its related notes) and each pair once
 deleteClip({ id }): { undo } · undoDeleteClip({ token })    // the last delete only
 openClipLink({ id, url })                                  // only a link that's in that note's words (src/shared/links.ts)
 

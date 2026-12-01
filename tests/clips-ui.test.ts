@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, mock, test } from "bun:test";
+import { CARD_H, CARD_W, fold, layoutNoteMap, nearestInDirection, SHELF_COLUMNS, type NoteMapLayout } from "../src/ui/components/clips/map/layout";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,7 +13,8 @@ import { insertManualWork } from "../src/core/works";
 import { findLinks, splitLinks } from "../src/shared/links";
 
 // The Commonplace's screens, the parts that are plain functions: the @ that attaches a work, the
-// wall's columns, how a link reads, and which links a note may open (the core checks every one).
+// wall's columns, how a link reads, which links a note may open (the core checks every one), and
+// where the map puts every note.
 
 // The UI modules import the RPC client, which opens a connection when it loads.
 mock.module("../src/ui/rpc", () => ({ api: {}, inApp: false, onMenu: () => () => {} }));
@@ -163,5 +165,118 @@ describe("opening a link from a note", () => {
 		}
 		expect(s.opened.length).toBe(3);
 		expect(linkInClip(s.db, s.clipId, "javascript:alert(1)")).toBeNull();
+	});
+});
+
+// --- the map: where notes sit (src/ui/components/clips/map/layout.ts) -------------------------------
+
+describe("the map's layout", () => {
+	const GAP = 26;
+	/** Whether any two cards come closer than the gap the layout promises. */
+	const crowded = (l: NoteMapLayout) => {
+		for (let i = 0; i < l.x.length; i++)
+			for (let j = i + 1; j < l.x.length; j++) if (Math.abs(l.x[i]! - l.x[j]!) < CARD_W + GAP - 1 && Math.abs(l.y[i]! - l.y[j]!) < CARD_H + GAP - 1) return [i, j];
+		return null;
+	};
+	/** Whether two relations' lines cross (lines that share a note don't count). */
+	const crossings = (l: NoteMapLayout, pairs: [number, number][]) => {
+		const side = (a: number, b: number, c: number) => Math.sign((l.x[b]! - l.x[a]!) * (l.y[c]! - l.y[a]!) - (l.y[b]! - l.y[a]!) * (l.x[c]! - l.x[a]!));
+		let n = 0;
+		for (let i = 0; i < pairs.length; i++)
+			for (let j = i + 1; j < pairs.length; j++) {
+				const [a, b] = pairs[i]!;
+				const [c, d] = pairs[j]!;
+				if (new Set([a, b, c, d]).size < 4) continue;
+				if (side(a, b, c) !== side(a, b, d) && side(c, d, a) !== side(c, d, b)) n++;
+			}
+		return n;
+	};
+
+	test("notes related to nothing are a grid six wide, in the wall's order, with no threads", () => {
+		const l = layoutNoteMap(14, []);
+		expect(l.threads).toEqual([]);
+		expect(l.thread.every((t) => t === -1)).toBe(true);
+		expect(l.shelf?.count).toBe(14);
+		expect(SHELF_COLUMNS).toBe(6);
+		// Rows of six, left to right, top to bottom.
+		expect(l.y.slice(0, 6).every((y) => y === l.y[0])).toBe(true);
+		expect(l.x[1]! - l.x[0]!).toBe(CARD_W + GAP);
+		expect(l.x[6]).toBe(l.x[0]!);
+		expect(l.y[6]! - l.y[0]!).toBe(CARD_H + GAP);
+		expect(l.y[12]! - l.y[6]!).toBe(CARD_H + GAP);
+		// Centred on x = 0, starting at y = 0.
+		expect(l.bounds.minX).toBe(-l.bounds.maxX);
+		expect(l.bounds.minY).toBe(0);
+		expect(crowded(l)).toBeNull();
+	});
+
+	test("two related notes sit side by side, above the rest, which close up", () => {
+		const l = layoutNoteMap(8, [[2, 5]]);
+		expect(l.threads.map((t) => t.members)).toEqual([[2, 5]]);
+		expect(l.thread).toEqual([-1, -1, 0, -1, -1, 0, -1, -1]);
+		expect(l.y[2]).toBe(l.y[5]!);
+		expect(Math.abs(l.x[5]! - l.x[2]!)).toBeGreaterThan(CARD_W + GAP);
+		expect(l.shelf?.count).toBe(6);
+		expect(l.threads[0]!.bounds.maxY).toBeLessThan(l.shelf!.bounds.minY);
+		// The grid has no holes where they were: notes 0, 1, 3 are its first three.
+		expect([l.x[1]! - l.x[0]!, l.x[3]! - l.x[1]!]).toEqual([CARD_W + GAP, CARD_W + GAP]);
+		expect(crowded(l)).toBeNull();
+	});
+
+	test("threads are the groups relations join, the biggest first; a pair said twice, or with itself, is once or nothing", () => {
+		const l = layoutNoteMap(10, [
+			[8, 9],
+			[0, 1],
+			[1, 2],
+			[2, 1],
+			[3, 3],
+			[4, 5],
+			[5, 6],
+			[6, 7],
+		]);
+		expect(l.threads.map((t) => t.members)).toEqual([
+			[4, 5, 6, 7],
+			[0, 1, 2],
+			[8, 9],
+		]);
+		expect(l.shelf?.count).toBe(1);
+		expect(l.thread[3]).toBe(-1);
+		expect(crowded(l)).toBeNull();
+	});
+
+	test("a thread that's a tree is drawn with no line crossing another; nothing ever overlaps; the same input lands the same", () => {
+		const trees: [number, number][][] = [
+			// A chain, a star, and a tree with branches of branches.
+			[[0, 1], [1, 2], [2, 3], [3, 4]],
+			[[0, 1], [0, 2], [0, 3], [0, 4], [0, 5], [0, 6]],
+			[[0, 1], [0, 2], [0, 3], [0, 4], [3, 5], [1, 6], [6, 7], [6, 8], [2, 9]],
+		];
+		for (const pairs of trees) {
+			const l = layoutNoteMap(12, pairs);
+			expect(crossings(l, pairs)).toBe(0);
+			expect(crowded(l)).toBeNull();
+			expect(layoutNoteMap(12, pairs)).toEqual(l);
+		}
+		// A chain of three is a row.
+		const row = layoutNoteMap(3, [[0, 1], [1, 2]]);
+		expect(new Set(row.y).size).toBe(1);
+		// Loops and a crowd: still nothing overlapping.
+		const pairs: [number, number][] = [];
+		for (let i = 0; i < 120; i++) pairs.push([(i * 37) % 200, (i * 101 + 7) % 200]);
+		expect(crowded(layoutNoteMap(200, pairs))).toBeNull();
+	});
+
+	test("the arrows hop to the nearest note that way, a related one counting as nearer", () => {
+		const xs = [0, 300, 0, 320, -300];
+		const ys = [0, 0, 200, 40, 0];
+		expect(nearestInDirection(xs, ys, 0, "right")).toBe(1);
+		expect(nearestInDirection(xs, ys, 0, "right", new Set([3]))).toBe(3);
+		expect(nearestInDirection(xs, ys, 0, "down")).toBe(2);
+		expect(nearestInDirection(xs, ys, 0, "left")).toBe(4);
+		expect(nearestInDirection(xs, ys, 0, "up")).toBe(-1);
+	});
+
+	test("matching what's typed ignores case and accents", () => {
+		expect(fold("Résumé of the ÉCLIPSE")).toBe("resume of the eclipse");
 	});
 });

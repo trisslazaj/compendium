@@ -28,7 +28,6 @@ import type { ImportOrigin } from "../shared/rpc";
 import { listRoughlyWhen, setRoughDate } from "./roughlyWhen";
 import { createCommands } from "./command";
 import { createClipService, linkInClip } from "./clips";
-import { getGraph } from "./graph"; // --- map ---
 
 /** OS actions the core asks the shell for, so the core stays independent of Electrobun. */
 export interface Shell {
@@ -481,6 +480,9 @@ export function createCore(deps: CoreDeps): CoreApi {
 		updateClip: (p) => clips.updateClip(p),
 		deleteClip: (p) => clips.deleteClip(p),
 		undoDeleteClip: (p) => clips.undoDeleteClip(p),
+relateClips: (p) => clips.relateClips(p),
+unrelateClips: (p) => clips.unrelateClips(p),
+getClipMap: (p) => clips.getClipMap(p),
 		// Only a link that's really in that note's words, never any URL the window sends.
 		async openClipLink(p) {
 			const { id, url } = z.object({ id: z.string().max(200), url: z.string().max(4000) }).parse(p);
@@ -490,8 +492,6 @@ export function createCore(deps: CoreDeps): CoreApi {
 			return { ok: true };
 		},
 
-		// --- map --- (src/core/graph.ts): the library as a graph, laid out, with connections worth a look.
-		getGraph: async () => getGraph(db),
 
 		// --- pick --- (src/core/pick.ts): one work to start, and why.
 		pick: async (p) => pick(db, p, { now: deps.clock }),

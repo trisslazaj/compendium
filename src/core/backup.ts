@@ -36,7 +36,8 @@ export interface BackupService extends Pick<CoreApi, "exportCompendium" | "backu
 /**
  * The backup file's own format. Still 1: a newer schema only adds tables and columns, which an older
  * app never reads (and it refuses a backup from a newer schema anyway), and older files restore here
- * with the tables they have. Clips (schema 6) added two tables and a clips/ folder, nothing more.
+ * with the tables they have. Clips (schema 6) added two tables and a clips/ folder, and their
+ * relations (schema 7) one more table, nothing more.
  */
 export const FORMAT_VERSION = 1;
 const KEEP_DAYS = 30;
@@ -44,7 +45,8 @@ const MAX_BACKUP_BYTES = 500 * 1024 * 1024;
 
 /**
  * Every table a backup holds, parents before children (insert order; delete runs in reverse). A
- * backup from before a table existed (clips before schema 6) simply has none of its rows.
+ * backup from before a table existed (clips before schema 6, their relations before schema 7) simply
+ * has none of its rows.
  */
 export const BACKUP_TABLES = [
 	"works",
@@ -57,6 +59,7 @@ export const BACKUP_TABLES = [
 	"link_suggestions",
 	"clips",
 	"clip_works",
+	"clip_relations",
 	"settings",
 ] as const;
 type Table = (typeof BACKUP_TABLES)[number];
@@ -98,6 +101,8 @@ export function snapshot(db: Db, appVersion: string, clock?: Clock): BackupFile 
 		clips: all("SELECT * FROM clips ORDER BY rowid"),
 		// In rowid order: the order a clip's works were attached in.
 		clip_works: all("SELECT * FROM clip_works ORDER BY rowid"),
+// In rowid order: the order notes were related in.
+clip_relations: all("SELECT * FROM clip_relations ORDER BY rowid"),
 		settings: all("SELECT * FROM settings ORDER BY key").filter((s) => !PRIVATE_SETTING.test(String(s.key))),
 	};
 }

@@ -7,13 +7,14 @@ import { Cover } from "../Cover";
 import { ClipText } from "./ClipText";
 import { XIcon } from "./Composer";
 import { isShortNote, MAX_PICTURE_RATIO } from "./layout";
+import { ENTRY_LABEL, RelatedGlyph } from "./related";
 
 // One note on the wall: its picture at its own shape, its words, and a quiet footer with the works
 // it's attached to (tiny cover, title, where you were) and when. An entry's note or "what it changed"
-// looks the same, says so in a word in the footer, and opens its work instead of editing.
+// looks the same, says so in a word in the footer, and opens its work instead of editing. A note
+// related to others says how many, and that opens it on the map.
 
-/** What an entry's text is called on the wall, in the footer. The work page labels them the same. */
-export const ENTRY_LABEL = { entry_note: "Your take", entry_why: "What it changed" } as const;
+export { ENTRY_LABEL };
 
 export const ClipCard = memo(function ClipCard({
 	clip,
@@ -22,6 +23,7 @@ export const ClipCard = memo(function ClipCard({
 	onPicture,
 	onDelete,
 	onLink,
+	onRelated,
 }: {
 	clip: ClipView;
 	/** Click on a note of yours: edit it in place. */
@@ -30,6 +32,8 @@ export const ClipCard = memo(function ClipCard({
 	onPicture: (image: NonNullable<ClipView["image"]>) => void;
 	onDelete: (clip: ClipView) => void;
 	onLink: (clipId: string, url: string) => void;
+	/** Click on "2 related": show this note on the map, among the ones it's related to. */
+	onRelated?: (clip: ClipView) => void;
 }) {
 	const own = clip.source === "clip";
 	const activate = () => {
@@ -71,7 +75,7 @@ export const ClipCard = memo(function ClipCard({
 				</button>
 			)}
 			{clip.body && <ClipText text={clip.body} lines={short ? undefined : 14} className={`clip-body serif${short ? " short" : ""}`} onLink={(url) => onLink(clip.id, url)} />}
-			<ClipFooter clip={clip} onOpenWork={onOpenWork} />
+			<ClipFooter clip={clip} onOpenWork={onOpenWork} onRelated={onRelated} />
 			{own && (
 				<button
 					type="button"
@@ -90,8 +94,18 @@ export const ClipCard = memo(function ClipCard({
 	);
 });
 
-/** The works a note is attached to (at most three, then "+2"), the entry label, and the date. */
-export function ClipFooter({ clip, onOpenWork, hideWorkId }: { clip: ClipView; onOpenWork: (workId: string) => void; hideWorkId?: string }) {
+/** The works a note is attached to (at most three, then "+2"), how many notes it's related to, the entry label, and the date. */
+export function ClipFooter({
+	clip,
+	onOpenWork,
+	hideWorkId,
+	onRelated,
+}: {
+	clip: ClipView;
+	onOpenWork: (workId: string) => void;
+	hideWorkId?: string;
+	onRelated?: (clip: ClipView) => void;
+}) {
 	const works = clip.works.filter((w) => w.workId !== hideWorkId);
 	const shown = works.slice(0, 3);
 	const label = clip.source === "clip" ? null : ENTRY_LABEL[clip.source];
@@ -102,6 +116,20 @@ export function ClipFooter({ clip, onOpenWork, hideWorkId }: { clip: ClipView; o
 					<WorkLine key={w.workId} work={w} onOpen={onOpenWork} />
 				))}
 				{works.length > shown.length && <span className="clip-more-works">+{works.length - shown.length} more</span>}
+{clip.related.length > 0 && (
+	<button
+		type="button"
+		className="clip-related"
+		title={`Related to:\n${clip.related.map((r) => `· ${r.excerpt || "A picture"}`).join("\n")}\n\nShow on the map`}
+		onClick={(e) => {
+			e.stopPropagation();
+			onRelated?.(clip);
+		}}
+	>
+		<RelatedGlyph />
+		{clip.related.length} related
+	</button>
+)}
 			</div>
 			{/* Your notes say when; an entry's text says what it is instead (its date is the entry's). */}
 			<span className="clip-when">{label ?? relDay(clip.createdAt)}</span>

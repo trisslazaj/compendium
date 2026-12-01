@@ -5,8 +5,9 @@ import { join } from "node:path";
 import { strToU8, zipSync } from "fflate";
 import { createCore, type Shell } from "../src/core/app";
 import { BACKUP_IN_ZIP, snapshot } from "../src/core/backup";
-import { CLIPS_DIR, clipsForWork, createClip, createClipService, deleteClip, getClip, listClips, restoreClip, updateClip } from "../src/core/clips";
+import { CLIPS_DIR, clipsForWork, createClip, createClipService, deleteClip, getClip, getClipMap, listClips, relateClips, restoreClip, unrelateClips, updateClip } from "../src/core/clips";
 import { createCommands } from "../src/core/command";
+import { excerptOf } from "../src/shared/excerpt";
 import { openDatabase, transaction, type Db } from "../src/core/db/database";
 import { migrate } from "../src/core/db/migrate";
 import * as entries from "../src/core/entries";
@@ -19,7 +20,8 @@ import type { CoreApi, Kind, Status, WorkInput } from "../src/shared/rpc";
 
 // The Commonplace's notes (clips in the code): migration 006, pictures read from their bytes, making,
 // changing, deleting and undoing notes, the wall with entry notes mixed in, a work's notes in reading
-// order, the command bar's delete, and notes in backups and Export Everything.
+// order, notes related to each other (migration 007) and the map of them, the command bar's delete,
+// and notes in backups and Export Everything.
 // Temp folders only.
 
 const dirs: string[] = [];
@@ -210,6 +212,7 @@ describe("making and changing notes", () => {
 			image: null,
 			works: [],
 			entryId: null,
+			related: [],
 			createdAt: new Date(2026, 10, 11, 9, 0).toISOString(),
 			updatedAt: new Date(2026, 10, 11, 9, 0).toISOString(),
 		});
@@ -449,6 +452,139 @@ describe("the wall", () => {
 	});
 });
 
+describe("notes related to each other", () => {
+	/** Two works with entries, Dune's with a note and a why, and three notes of your own. */
+	function related() {
+		const s = setup();
+		const dune = s.add("Dune", "book", "completed", { note: "Reread every few years", why: "It taught me patience" });
+		const rising = s.add("Red Rising", "book");
+		const fear = s.make({ body: "Fear is the mind-killer.", workIds: [dune.workId] });
+		const chains = s.make({ body: "Break the chains.", workIds: [rising.workId] });
+		const loose = s.make({ body: "A thought about nothing in particular" });
+		const take = `entry_note:${dune.entryId}`;
+		const why = `entry_why:${dune.entryId}`;
+		const relatedOf = (id: string) => (listClips(s.db, {}).items.find((i) => i.id === id)?.related ?? []).map((r) => r.id);
+		const pairs = () => s.db.query("SELECT a, b FROM clip_relations ORDER BY rowid").all() as { a: string; b: string }[];
+		return { ...s, dune, rising, fear, chains, loose, take, why, relatedOf, pairs };
+	}
+
+	test("a relation has no direction: each note lists the other, with enough to tell it apart", () => {
+		const r = related();
+		relateClips(r.ctx, r.fear, r.chains);
+		expect(getClip(r.db, r.fear)!.related).toEqual([{ id: r.chains, source: "clip", excerpt: "Break the chains.", image: null, workTitle: "Red Rising" }]);
+		expect(getClip(r.db, r.chains)!.related).toEqual([{ id: r.fear, source: "clip", excerpt: "Fear is the mind-killer.", image: null, workTitle: "Dune" }]);
+		expect(getClip(r.db, r.loose)!.related).toEqual([]);
+		// The work page's notes carry them too.
+		expect(clipsForWork(r.db, r.dune.workId).map((c) => c.related.map((x) => x.id))).toEqual([[r.chains]]);
+	});
+
+	test("twice is once, either way round; a note isn't related to itself, nor to one that isn't there", async () => {
+		const r = related();
+		relateClips(r.ctx, r.fear, r.chains);
+		relateClips(r.ctx, r.chains, r.fear);
+		expect(r.pairs()).toHaveLength(1);
+		expect(() => r.db.query("INSERT INTO clip_relations (a, b, created_at) VALUES ('z', 'a', 'now')").run()).toThrow("CHECK constraint failed");
+		expect(await r.service.relateClips({ a: r.fear, b: r.fear })).toEqual({ ok: false, error: "A note can't be related to itself." });
+		expect(await r.service.relateClips({ a: r.fear, b: "01JNOPE" })).toEqual({ ok: false, error: "One of those notes no longer exists." });
+		expect(await r.service.relateClips({ a: r.fear, b: "entry_note:nope" })).toEqual({ ok: false, error: "One of those notes no longer exists." });
+		// A work with an entry but no "what it changed" has no such note to relate.
+		expect(await r.service.relateClips({ a: r.fear, b: `entry_why:${r.rising.entryId}` })).toEqual({ ok: false, error: "One of those notes no longer exists." });
+		expect(await r.service.unrelateClips({ a: r.chains, b: r.fear })).toEqual({ ok: true });
+		expect(r.pairs()).toEqual([]);
+		expect(await r.service.unrelateClips({ a: r.chains, b: r.fear })).toEqual({ ok: true });
+	});
+
+	test("an entry's note and “what it changed” relate like any note, to yours and to each other", () => {
+		const r = related();
+		relateClips(r.ctx, r.take, r.chains);
+		relateClips(r.ctx, r.why, r.take);
+		expect(r.relatedOf(r.take)).toEqual([r.chains, r.why]);
+		expect(r.relatedOf(r.why)).toEqual([r.take]);
+		expect(getClip(r.db, r.chains)!.related).toEqual([{ id: r.take, source: "entry_note", excerpt: "Reread every few years", image: null, workTitle: "Dune" }]);
+	});
+
+	test("an emptied entry text hides its relations, and they're back with the text; a removed entry takes them", () => {
+		const r = related();
+		relateClips(r.ctx, r.take, r.chains);
+		relateClips(r.ctx, r.why, r.fear);
+		entries.updateEntry(r.entryCtx, r.dune.entryId, { note: null });
+		expect(r.relatedOf(r.chains)).toEqual([]);
+		expect(getClipMap(r.db).relations).toHaveLength(1);
+		expect(r.pairs()).toHaveLength(2);
+		entries.updateEntry(r.entryCtx, r.dune.entryId, { note: "Reread it again" });
+		expect(r.relatedOf(r.chains)).toEqual([r.take]);
+		entries.deleteEntry(r.db, r.dune.entryId);
+		expect(r.pairs()).toEqual([]);
+		expect(r.relatedOf(r.chains)).toEqual([]);
+		expect(r.relatedOf(r.fear)).toEqual([]);
+	});
+
+	test("the optional field: a note is made with relations, and saving it with a new list adds and takes away", () => {
+		const r = related();
+		const id = createClip(r.ctx, { body: "Both are about breaking free", workIds: [], relatedIds: [r.fear, r.chains, r.fear] });
+		expect(getClip(r.db, id)!.related.map((x) => x.id)).toEqual([r.fear, r.chains]);
+		const before = getClip(r.db, id)!.updatedAt;
+		r.clock.advance();
+		updateClip(r.ctx, { id, relatedIds: [r.chains, r.take, id] });
+		expect(getClip(r.db, id)!.related.map((x) => x.id)).toEqual([r.chains, r.take]);
+		expect(getClip(r.db, r.fear)!.related).toEqual([]);
+		// A relation is between two notes: it isn't a change to either.
+		expect(getClip(r.db, id)!.updatedAt).toBe(before);
+		// Saving without the field leaves them alone.
+		updateClip(r.ctx, { id, body: "Both are about breaking free." });
+		expect(getClip(r.db, id)!.related.map((x) => x.id)).toEqual([r.chains, r.take]);
+		// One that's hidden just now wasn't in the list the window showed, so saving that list keeps it.
+		entries.updateEntry(r.entryCtx, r.dune.entryId, { note: null });
+		updateClip(r.ctx, { id, relatedIds: getClip(r.db, id)!.related.map((x) => x.id) });
+		entries.updateEntry(r.entryCtx, r.dune.entryId, { note: "Back" });
+		expect(getClip(r.db, id)!.related.map((x) => x.id)).toEqual([r.chains, r.take]);
+		expect(() => createClip(r.ctx, { body: "x", workIds: [], relatedIds: ["01JNOPE"] })).toThrow("One of those notes no longer exists.");
+		expect(r.db.query("SELECT COUNT(*) AS n FROM clips WHERE body = 'x'").get()).toEqual({ n: 0 });
+	});
+
+	test("a deleted note takes its relations; Undo brings them back, but not one to a note gone since", () => {
+		const r = related();
+		relateClips(r.ctx, r.fear, r.chains);
+		relateClips(r.ctx, r.fear, r.take);
+		relateClips(r.ctx, r.loose, r.fear);
+		const before = r.pairs();
+		const snap = deleteClip(r.ctx, r.fear)!;
+		expect(snap.relations).toHaveLength(3);
+		expect(r.pairs()).toEqual([]);
+		expect(getClip(r.db, r.chains)!.related).toEqual([]);
+		restoreClip(r.ctx, snap);
+		expect(r.pairs()).toEqual(before);
+
+		const again = deleteClip(r.ctx, r.fear)!;
+		deleteClip(r.ctx, r.loose);
+		restoreClip(r.ctx, again);
+		expect(getClip(r.db, r.fear)!.related.map((x) => x.id)).toEqual([r.chains, r.take]);
+	});
+
+	test("the map is every note on the wall, newest first, and each relation once", () => {
+		const r = related();
+		expect(getClipMap(r.db).relations).toEqual([]);
+		relateClips(r.ctx, r.fear, r.chains);
+		relateClips(r.ctx, r.take, r.chains);
+		const map = getClipMap(r.db);
+		expect(map.notes.map((n) => n.id)).toEqual(listClips(r.db, {}).items.map((n) => n.id));
+		expect(map.notes).toHaveLength(5);
+		expect(map.relations.map(([a, b]) => [a, b].sort().join(" ")).sort()).toEqual([[r.fear, r.chains].sort().join(" "), [r.take, r.chains].sort().join(" ")].sort());
+		for (const [a, b] of map.relations) expect(a < b).toBe(true);
+		unrelateClips(r.db, r.chains, r.fear);
+		expect(getClipMap(r.db).relations).toHaveLength(1);
+	});
+
+	test("an excerpt is the first words on one line, cut at a word", () => {
+		expect(excerptOf("  Short\n\nand  sweet ")).toBe("Short and sweet");
+		const long = excerptOf("The mystery of life isn't a problem to solve, but a reality to experience. A process that cannot be understood by stopping it.");
+		expect(long.length).toBeLessThanOrEqual(91);
+		expect(long.endsWith("…")).toBe(true);
+		expect(long).toBe("The mystery of life isn't a problem to solve, but a reality to experience. A process that…");
+		expect(excerptOf("")).toBe("");
+	});
+});
+
 describe("a work's notes in reading order", () => {
 	test("no position first, then by season and place, then by date", () => {
 		const s = setup();
@@ -518,7 +654,7 @@ describe("notes in backups and Export Everything", () => {
 		return { db, dataDir, backupDir, core };
 	}
 
-	/** Two works, an entry with a note, a note on both works with a picture, and a note on nothing. */
+	/** Two works, an entry with a note, a note on both works with a picture, and a note on nothing, related to it. */
 	async function seed(lib: ReturnType<typeof library>) {
 		const ids = transaction(lib.db, () => {
 			const manga = insertManualWork(lib.db, { title: "Berserk", kind: "manga" });
@@ -530,12 +666,14 @@ describe("notes in backups and Export Everything", () => {
 		const withPicture = await lib.core.createClip({ body: "The Eclipse", workIds: [ids.manga, ids.anime], image: { data: b64(png) } });
 		const plain = await lib.core.createClip({ body: "Struggle", workIds: [] });
 		if (!withPicture.ok || !plain.ok) throw new Error("seed");
+if (!(await lib.core.relateClips({ a: plain.clip.id, b: withPicture.clip.id })).ok) throw new Error("seed");
 		return { ...ids, png, picture: withPicture.clip.image!.url.split("/").pop()! };
 	}
 
 	const rows = (db: Db) => ({
 		clips: db.query("SELECT * FROM clips ORDER BY rowid").all(),
 		clip_works: db.query("SELECT * FROM clip_works ORDER BY rowid").all(),
+clip_relations: db.query("SELECT * FROM clip_relations ORDER BY rowid").all(),
 	});
 
 	test("a JSON backup holds the notes and copies their pictures beside it; restoring brings both back", async () => {
@@ -547,6 +685,7 @@ describe("notes in backups and Export Everything", () => {
 		expect(file.clips.map((c: { body: string }) => c.body)).toEqual(["The Eclipse", "Struggle"]);
 		expect(file.clip_works).toHaveLength(2);
 		expect(file.clip_works[0].at_progress).toBe('{"season":null,"value":371,"unit":"chapter","text":null}');
+expect(file.clip_relations).toHaveLength(1);
 		expect(readdirSync(join(src.backupDir, CLIPS_DIR))).toEqual([seeded.picture]);
 
 		const dst = library();
@@ -595,7 +734,7 @@ describe("notes in backups and Export Everything", () => {
 		const dst = library();
 		await seed(dst);
 		expect(await dst.core.restoreBackup({ path })).toEqual({ ok: true });
-		expect(rows(dst.db)).toEqual({ clips: [], clip_works: [] });
+		expect(rows(dst.db)).toEqual({ clips: [], clip_works: [], clip_relations: [] });
 		expect((await dst.core.listClips({})).items).toEqual([]);
 		expect(dst.db.query("SELECT title FROM works").all()).toEqual([{ title: "Dune" }]);
 	});

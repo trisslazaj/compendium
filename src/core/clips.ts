@@ -9,16 +9,20 @@
 //   appdata://clips/<name>, like covers.
 // - The wall (listClips) also shows every entry's note and "what it changed", read live from
 //   entries, so it isn't empty on the first day. They're never copied into clips.
+// - Notes can be related to each other (clip_relations, migration 007): a pair, no direction, between
+//   any two things on the wall, an entry's texts included. It's optional. The Commonplace's map
+//   (getClipMap) is every note and every relation.
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z, ZodError } from "zod";
 import type { KindRegistry } from "../shared/kinds";
-import type { ClipPage, ClipSource, ClipView, ClipWork, CoreApi, Progress, Unit as UnitT } from "../shared/rpc";
+import type { ClipMap, ClipPage, ClipRelated, ClipSource, ClipView, ClipWork, CoreApi, Progress, Unit as UnitT } from "../shared/rpc";
 import { getKinds } from "./customKinds";
 import { transaction, type Db } from "./db/database";
 import { nowIso, type Clock } from "./db/time";
 import { ulid } from "./db/ulid";
 import { formatProgress } from "./entries";
+import { excerptOf } from "../shared/excerpt";
 import { findLinks } from "../shared/links";
 import { readImageHeader, type ImageHeader } from "./imageHeader";
 import { Unit } from "./kinds";
@@ -42,6 +46,7 @@ export const CLIPS_DIR = "clips";
 export const MAX_CLIP_IMAGE_BYTES = 15 * 1024 * 1024;
 const MAX_BODY = 50_000;
 const MAX_WORKS = 100;
+const MAX_RELATED = 50;
 const WALL_PAGE = 40;
 
 /** A picture's file name as this module makes it: a ULID and the type read from its bytes. Safe to join onto clips/. */
@@ -56,12 +61,14 @@ const Id = z.string().min(1).max(64);
 // 15 MB as base64 is 20 MB of text; a data: URL adds a short prefix.
 const ImageInputZ = z.object({ data: z.string().max(Math.ceil(MAX_CLIP_IMAGE_BYTES / 3) * 4 + 200) }).strict();
 const WorkIdsZ = z.array(Id).max(MAX_WORKS, `A note can be attached to at most ${MAX_WORKS} works.`);
+const RelatedIdsZ = z.array(Id).max(MAX_RELATED, `A note can be related to at most ${MAX_RELATED} others.`);
 
 const ClipInputZ = z
 	.object({
 		body: z.string().max(MAX_BODY, "That note is too long."),
 		image: ImageInputZ.nullable().optional(),
 		workIds: WorkIdsZ,
+		relatedIds: RelatedIdsZ.optional(),
 	})
 	.strict();
 
@@ -72,6 +79,7 @@ const ClipPatchZ = z
 		workIds: WorkIdsZ.optional(),
 		image: ImageInputZ.nullable().optional(),
 		removeImage: z.boolean().optional(),
+		relatedIds: RelatedIdsZ.optional(),
 	})
 	.strict();
 
@@ -198,9 +206,57 @@ function attach(db: Db, clipId: string, workIds: string[]) {
 	}
 }
 
+// --- relations -----------------------------------------------------------------------------------
+// A relation ties two things on the wall, each by its ClipView.id: a clip's own id, or
+// "entry_note:<entryId>" / "entry_why:<entryId>". One row per pair, its ends in order (migration 007).
+
+const ENTRY_ITEM = /^(entry_note|entry_why):(.+)$/;
+
+/** Whether this id is on the wall right now: a clip, or an entry's note or "what it changed" that has words. */
+function onWall(db: Db, id: string): boolean {
+	const m = ENTRY_ITEM.exec(id);
+	if (!m) return getClipRow(db, id) !== null;
+	const r = db.query(`SELECT ${m[1] === "entry_note" ? "note" : "why"} AS body FROM entries WHERE id = ?`).get(m[2]!) as { body: string | null } | null;
+	return Boolean(r?.body);
+}
+
+const inOrder = (x: string, y: string): [string, string] => (x < y ? [x, y] : [y, x]);
+
+/** Relates two notes. It has no direction, and doing it twice changes nothing. */
+export function relateClips(ctx: ClipsCtx, x: string, y: string): void {
+	if (x === y) throw new ClipError("A note can't be related to itself.");
+	if (!onWall(ctx.db, x) || !onWall(ctx.db, y)) throw new ClipError("One of those notes no longer exists.");
+	const [a, b] = inOrder(x, y);
+	ctx.db.query("INSERT OR IGNORE INTO clip_relations (a, b, created_at) VALUES (?, ?, ?)").run(a, b, nowIso(ctx.clock));
+}
+
+/** Takes a relation away, whichever way round it's asked. */
+export function unrelateClips(db: Db, x: string, y: string): void {
+	const [a, b] = inOrder(x, y);
+	db.query("DELETE FROM clip_relations WHERE a = ? AND b = ?").run(a, b);
+}
+
+/** Every id a note is related to as stored, oldest relation first. An end may be off the wall just now. */
+function storedRelated(db: Db, id: string): string[] {
+	const rows = db.query("SELECT CASE WHEN a = ?1 THEN b ELSE a END AS other FROM clip_relations WHERE a = ?1 OR b = ?1 ORDER BY rowid").all(id) as { other: string }[];
+	return rows.map((r) => r.other);
+}
+
+/**
+ * Makes a note's relations the given list: new ones are made, ones left out are taken away. A
+ * relation whose other end is off the wall (an entry's text that was emptied) was never in the list
+ * the window showed, so it's left alone. Call inside a transaction.
+ */
+function setRelated(ctx: ClipsCtx, id: string, ids: string[]) {
+	const want = unique(ids).filter((other) => other !== id);
+	const have = storedRelated(ctx.db, id);
+	for (const other of have) if (!want.includes(other) && onWall(ctx.db, other)) unrelateClips(ctx.db, id, other);
+	for (const other of want) if (!have.includes(other)) relateClips(ctx, id, other);
+}
+
 // --- create, update, delete ----------------------------------------------------------------------
 
-/** Makes a note: words, a picture or both, attached to any number of works. Returns its id. */
+/** Makes a note: words, a picture or both, attached to any number of works, related to any number of notes. Returns its id. */
 export function createClip(ctx: ClipsCtx, input: unknown): string {
 	const p = ClipInputZ.parse(input);
 	const body = cleanBody(p.body);
@@ -215,6 +271,7 @@ export function createClip(ctx: ClipsCtx, input: unknown): string {
 				.query("INSERT INTO clips (id, body, image_file, image_w, image_h, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
 				.run(id, body, file, image?.header.width ?? null, image?.header.height ?? null, now, now);
 			attach(ctx.db, id, unique(p.workIds));
+if (p.relatedIds) setRelated(ctx, id, p.relatedIds);
 		});
 	} catch (e) {
 		removeImageFile(ctx, file);
@@ -224,8 +281,9 @@ export function createClip(ctx: ClipsCtx, input: unknown): string {
 }
 
 /**
- * Changes a note's words, works or picture. Works that stay attached keep their stamp; newly attached
- * ones are stamped now; ones left out are let go. updated_at moves only when something changed.
+ * Changes a note's words, works, picture or related notes. Works that stay attached keep their stamp;
+ * newly attached ones are stamped now; ones left out are let go. updated_at moves only when the note
+ * itself changed: a relation belongs to both its notes, so it moves neither's.
  */
 export function updateClip(ctx: ClipsCtx, patch: unknown): void {
 	const p = ClipPatchZ.parse(patch);
@@ -264,7 +322,8 @@ export function updateClip(ctx: ClipsCtx, patch: unknown): void {
 				attach(db, row.id, add);
 				if (drop.length || add.length) changed = true;
 			}
-			if (changed) db.query("UPDATE clips SET updated_at = ? WHERE id = ?").run(nowIso(ctx.clock), row.id);
+			if (p.relatedIds) setRelated(ctx, row.id, p.relatedIds);
+if (changed) db.query("UPDATE clips SET updated_at = ? WHERE id = ?").run(nowIso(ctx.clock), row.id);
 		});
 	} catch (e) {
 		removeImageFile(ctx, file);
@@ -276,26 +335,29 @@ export function updateClip(ctx: ClipsCtx, patch: unknown): void {
 /** A stored row as SQLite has it, with its rowid, so it can go back exactly where it was. */
 type StoredRow = Record<string, string | number | null> & { _rowid: number };
 
-/** Everything a deleted clip was: its row, its links (stamps included) and its picture's bytes. Kept in memory for Undo. */
+/** Everything a deleted clip was: its row, its links (stamps included), its relations and its picture's bytes. Kept in memory for Undo. */
 export interface ClipSnapshot {
 	clip: StoredRow;
 	links: StoredRow[];
+	/** Its rows in clip_relations, which go when it does (a trigger). */
+	relations: StoredRow[];
 	/** The picture as it was on disk; null when the clip had none (or its file was already gone). */
 	image: { file: string; bytes: Uint8Array } | null;
 }
 
-/** Deletes a clip, its links and its picture. Returns what Undo needs to put it back, or null when there was no such clip. */
+/** Deletes a clip, its links, its relations and its picture. Returns what Undo needs to put it back, or null when there was no such clip. */
 export function deleteClip(ctx: ClipsCtx, id: string): ClipSnapshot | null {
 	const { db } = ctx;
 	const snapshot = transaction(db, () => {
 		const clip = db.query("SELECT rowid AS _rowid, * FROM clips WHERE id = ?").get(id) as StoredRow | null;
 		if (!clip) return null;
 		const links = db.query("SELECT rowid AS _rowid, * FROM clip_works WHERE clip_id = ? ORDER BY rowid").all(id) as StoredRow[];
+const relations = db.query("SELECT rowid AS _rowid, * FROM clip_relations WHERE a = ?1 OR b = ?1 ORDER BY rowid").all(id) as StoredRow[];
 		const file = clip.image_file;
 		const path = isClipFileName(file) ? join(ctx.dataDir, CLIPS_DIR, file) : null;
 		const image = path && existsSync(path) ? { file: file as string, bytes: new Uint8Array(readFileSync(path)) } : null;
-		db.query("DELETE FROM clips WHERE id = ?").run(id); // its links go with it (ON DELETE CASCADE)
-		return { clip, links, image };
+		db.query("DELETE FROM clips WHERE id = ?").run(id); // its links go with it (ON DELETE CASCADE), its relations too (a trigger)
+		return { clip, links, relations, image };
 	});
 	if (snapshot) removeImageFile(ctx, snapshot.clip.image_file as string | null);
 	return snapshot;
@@ -303,8 +365,9 @@ export function deleteClip(ctx: ClipsCtx, id: string): ClipSnapshot | null {
 
 /**
  * Puts a deleted clip back exactly: same id, body, times, links with their stamps, the same rowids
- * while nothing else has taken them, and the picture under its old name. A link to a work that's
- * gone since is left out. Refuses when the clip is already back.
+ * while nothing else has taken them, its relations, and the picture under its old name. A link to a
+ * work that's gone since is left out, and so is a relation to a note that is. Refuses when the clip
+ * is already back.
  */
 export function restoreClip(ctx: ClipsCtx, snapshot: ClipSnapshot): void {
 	const { db } = ctx;
@@ -316,6 +379,8 @@ export function restoreClip(ctx: ClipsCtx, snapshot: ClipSnapshot): void {
 		transaction(db, () => {
 			putBack(db, "clips", snapshot.clip);
 			for (const link of snapshot.links) if (workExists(db, String(link.work_id))) putBack(db, "clip_works", link);
+const id = String(snapshot.clip.id);
+for (const r of snapshot.relations) if (onWall(db, String(r.a === id ? r.b : r.a))) putBack(db, "clip_relations", r);
 		});
 	} catch (e) {
 		if (wrote) removeImageFile(ctx, file);
@@ -324,7 +389,7 @@ export function restoreClip(ctx: ClipsCtx, snapshot: ClipSnapshot): void {
 }
 
 /** Inserts a stored row as it was: every column, and its rowid while nothing else has taken it. */
-function putBack(db: Db, table: "clips" | "clip_works", row: StoredRow) {
+function putBack(db: Db, table: "clips" | "clip_works" | "clip_relations", row: StoredRow) {
 	const { _rowid, ...cols } = row;
 	const names = Object.keys(cols);
 	const free = !db.query(`SELECT 1 FROM ${table} WHERE rowid = ?`).get(_rowid);
@@ -376,6 +441,7 @@ function clipViews(db: Db, ids: string[], kinds: KindRegistry): Map<string, Clip
 			image: r.image_file && r.image_w && r.image_h ? { url: clipImageUrl(r.image_file), width: r.image_w, height: r.image_h } : null,
 			works: [],
 			entryId: null,
+			related: [],
 			createdAt: r.created_at,
 			updatedAt: r.updated_at,
 		});
@@ -387,7 +453,8 @@ function clipViews(db: Db, ids: string[], kinds: KindRegistry): Map<string, Clip
 
 /** One clip as the window shows it, or null. */
 export function getClip(db: Db, id: string): ClipView | null {
-	return clipViews(db, [id], getKinds(db)).get(id) ?? null;
+	const view = clipViews(db, [id], getKinds(db)).get(id) ?? null;
+	return view ? withRelated(db, [view])[0]! : null;
 }
 
 /** A wall item before it's turned into a view: which source, its key (clip or entry id) and its date. */
@@ -429,9 +496,43 @@ function itemViews(db: Db, items: ItemRow[]): ClipView[] {
 			image: null,
 			works: [toClipWork(e, kinds)],
 			entryId: e.entry_id,
+			related: [],
 			createdAt: item.at,
 			updatedAt: item.at,
 		});
+	}
+	return views;
+}
+
+const asRelated = (v: ClipView): ClipRelated => ({ id: v.id, source: v.source, excerpt: excerptOf(v.body), image: v.image?.url ?? null, workTitle: v.works[0]?.title ?? null });
+
+/**
+ * Fills in each view's related notes (and returns the same views). One query for the pairs; the
+ * other ends that aren't among the views are read like any wall item. A relation shows only while
+ * both its ends are on the wall: an entry's text that was emptied hides the ones it has.
+ */
+function withRelated(db: Db, views: ClipView[]): ClipView[] {
+	if (!views.length) return views;
+	const pairs = db
+		.query("SELECT a, b FROM clip_relations WHERE a IN (SELECT value FROM json_each(?1)) OR b IN (SELECT value FROM json_each(?1)) ORDER BY rowid")
+		.all(JSON.stringify(views.map((v) => v.id))) as { a: string; b: string }[];
+	if (!pairs.length) return views;
+	const mine = new Map(views.map((v) => [v.id, v]));
+	const others = new Set<string>();
+	for (const p of pairs) for (const id of [p.a, p.b]) if (!mine.has(id)) others.add(id);
+	const known = new Map<string, ClipView>(mine);
+	const rows = [...others].map((id): ItemRow => {
+		const m = ENTRY_ITEM.exec(id);
+		return m ? { source: m[1] as ClipSource, key: m[2]!, at: "" } : { source: "clip", key: id, at: "" };
+	});
+	// An entry item with no words isn't on the wall.
+	for (const v of itemViews(db, rows)) if (v.source === "clip" || v.body) known.set(v.id, v);
+	for (const p of pairs) {
+		const a = known.get(p.a);
+		const b = known.get(p.b);
+		if (!a || !b) continue;
+		if (mine.has(a.id)) a.related.push(asRelated(b));
+		if (mine.has(b.id)) b.related.push(asRelated(a));
 	}
 	return views;
 }
@@ -491,7 +592,20 @@ export function listClips(db: Db, raw: unknown): ClipPage {
 	const rows = db.query(sql).all(params as never) as (ItemRow & { sk: string })[];
 	const page = rows.slice(0, limit);
 	const last = page[page.length - 1];
-	return { items: itemViews(db, page), next: rows.length > limit && last ? `${last.at}|${last.sk}` : null };
+	return { items: withRelated(db, itemViews(db, page)), next: rows.length > limit && last ? `${last.at}|${last.sk}` : null };
+}
+
+/**
+ * The Commonplace's map: every wall item, newest first, with its related notes, and each relation
+ * between two of them once. Not paged: the map shows everything at once, and a note is small.
+ */
+export function getClipMap(db: Db): ClipMap {
+	const params: Record<string, string | number | null> = {};
+	const rows = db.query(`SELECT * FROM (${wallItemsSql({}, params)}) ORDER BY at DESC, sk DESC`).all(params as never) as ItemRow[];
+	const notes = withRelated(db, itemViews(db, rows));
+	const relations: [string, string][] = [];
+	for (const n of notes) for (const r of n.related) if (n.id < r.id) relations.push([n.id, r.id]);
+	return { notes, relations };
 }
 
 /**
@@ -522,7 +636,10 @@ export function clipsForWork(db: Db, workId: string): ClipView[] {
 		sorted.map((r) => r.clip_id),
 		getKinds(db),
 	);
-	return sorted.map((r) => views.get(r.clip_id)).filter((v): v is ClipView => v !== undefined);
+	return withRelated(
+		db,
+		sorted.map((r) => views.get(r.clip_id)).filter((v): v is ClipView => v !== undefined),
+	);
 }
 
 /**
@@ -541,7 +658,7 @@ export function linkInClip(db: Db, id: string, url: string): string | null {
 
 // --- the service the window calls (src/core/app.ts) ---------------------------------------------
 
-export type ClipMethods = Pick<CoreApi, "listClips" | "clipsForWork" | "createClip" | "updateClip" | "deleteClip" | "undoDeleteClip">;
+export type ClipMethods = Pick<CoreApi, "listClips" | "clipsForWork" | "createClip" | "updateClip" | "deleteClip" | "undoDeleteClip" | "relateClips" | "unrelateClips" | "getClipMap">;
 
 /**
  * The calls the window makes. Expected refusals (a missing note, a picture that isn't one) come back
@@ -581,6 +698,24 @@ export function createClipService(ctx: ClipsCtx): ClipMethods {
 			} catch (e) {
 				return { ok: false, error: refusal(e) };
 			}
+		},
+
+		getClipMap: async () => getClipMap(db),
+
+		async relateClips(p) {
+			const { a, b } = z.object({ a: Id, b: Id }).parse(p);
+			try {
+				relateClips(ctx, a, b);
+				return { ok: true };
+			} catch (e) {
+				return { ok: false, error: refusal(e) };
+			}
+		},
+
+		async unrelateClips(p) {
+			const { a, b } = z.object({ a: Id, b: Id }).parse(p);
+			unrelateClips(db, a, b);
+			return { ok: true };
 		},
 
 		async deleteClip(p) {

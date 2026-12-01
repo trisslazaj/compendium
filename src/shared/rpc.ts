@@ -794,6 +794,22 @@ export interface ClipWork {
 	positionText: string | null;
 }
 
+/**
+ * A note another note is related to, as a chip or a row shows it. Relations have no direction: if A
+ * lists B, B lists A.
+ */
+export interface ClipRelated {
+	/** The other note's id, as ClipView.id. */
+	id: string;
+	source: ClipSource;
+	/** Its first words on one line, shortened; empty for a picture-only note. */
+	excerpt: string;
+	/** Its picture's appdata:// URL, or null. */
+	image: string | null;
+	/** The first work it's attached to, to tell notes apart; null when it has none. */
+	workTitle: string | null;
+}
+
 export interface ClipView {
 	/** A clip's own id; for entry items "entry_note:<entryId>" or "entry_why:<entryId>". Unique on the wall. */
 	id: string;
@@ -806,6 +822,8 @@ export interface ClipView {
 	works: ClipWork[];
 	/** The entry behind an entry_note or entry_why item; null for a clip. */
 	entryId: string | null;
+	/** The notes this one is related to, in the order you related them. Only ones still on the wall. */
+	related: ClipRelated[];
 	/** For entry items both are the time of the entry's latest note or why change (else the entry's updated_at). */
 	createdAt: string;
 	updatedAt: string;
@@ -831,6 +849,8 @@ export interface ClipInput {
 	image?: ClipImageInput | null;
 	/** The works to attach it to, in order. May be empty. */
 	workIds: string[];
+	/** Notes to relate it to (ClipView.id of each). Optional: a note can stand on its own. */
+	relatedIds?: string[];
 }
 
 export interface ClipPatch {
@@ -841,6 +861,17 @@ export interface ClipPatch {
 	/** A new picture in place of the old one. */
 	image?: ClipImageInput | null;
 	removeImage?: boolean;
+	/** The whole new list of related notes. Leave it out to keep them as they are. */
+	relatedIds?: string[];
+}
+
+/**
+ * The Commonplace's map: every note on the wall (newest first, not paged) and every relation between
+ * two of them, each pair once. The window lays it out (src/ui/components/clips/map/).
+ */
+export interface ClipMap {
+	notes: ClipView[];
+	relations: [string, string][];
 }
 
 export type ClipResult = { ok: true; clip: ClipView } | { ok: false; error: string };
@@ -1046,6 +1077,15 @@ export interface CoreApi {
 	createClip(p: ClipInput): Promise<ClipResult>;
 	/** Changes a note. Works that stay attached keep their stamp; newly attached ones get today's. */
 	updateClip(p: ClipPatch): Promise<ClipResult>;
+	/**
+	 * Relates two notes (ClipView.id of each: your notes, or an entry's note or "what it changed").
+	 * It has no direction, and relating a pair twice changes nothing.
+	 */
+	relateClips(p: { a: string; b: string }): Promise<Result>;
+	/** Takes a relation away. The notes stay. */
+	unrelateClips(p: { a: string; b: string }): Promise<Result>;
+	/** Everything the Commonplace's map draws. */
+	getClipMap(p: Record<string, never>): Promise<ClipMap>;
 	/** Deletes a note and its picture. `undo` is the token undoDeleteClip takes (the last delete only). */
 	deleteClip(p: { id: string }): Promise<{ ok: true; undo: string } | { ok: false; error: string }>;
 	/** Puts the last deleted note back exactly: same id, times, works, stamps and picture. */
@@ -1062,7 +1102,7 @@ export type ResultOf<M extends CoreMethod> = Awaited<ReturnType<CoreApi[M]>>;
 export type CoreRequests = { [M in CoreMethod]: { params: ParamsOf<M>; response: ResultOf<M> } };
 
 /** Menu bar shortcuts, sent from the main process to the UI. */
-export const MENU_ACTIONS = ["palette", "home", "library", "tiers", "commonplace", "map", "browse", "pick", "stats", "review", "import", "settings", "add", "back", "forward"] as const;
+export const MENU_ACTIONS = ["palette", "home", "library", "tiers", "commonplace", "browse", "pick", "stats", "review", "import", "settings", "add", "back", "forward"] as const;
 export type MenuAction = (typeof MENU_ACTIONS)[number];
 
 export interface UiMessages {
@@ -1073,112 +1113,6 @@ export interface UiMessages {
 	invalidate: { keys: string[] };
 	/** The command bar opened a page: show it in the main window ("/work/…"). */
 	navigate: { to: string };
-}
-
-// --- map ---
-// The Map (docs/SPEC.md, "Map"): the library as a graph of works and what ties them, computed and
-// laid out by the core (src/core/graph.ts, src/core/graphLayout.ts), drawn by src/ui/routes/Map.tsx.
-
-/**
- * Why two things are tied. story: the same story (a confirmed link, a series, the same title in
- * another medium). creator: the same people. note: a note attached to both (one you drew by hand).
- * similar: shared themes, rare tags in common (never genres: they place works, they don't tie them).
- */
-export type GraphEdgeType = "story" | "creator" | "note" | "similar";
-
-/**
- * A dot on the map: a work, or a small labelled hub standing for a group of three or more works
- * (a creator, a series, a note attached to many works), drawn as a star instead of a tangle.
- */
-export interface GraphNode {
-	id: string;
-	type: "work" | "creator" | "story" | "note";
-	/** The work's title, or the hub's name. */
-	label: string;
-	kind: Kind | null;
-	year: number | null;
-	thumb: string | null; // appdata:// URL, or null for a placeholder
-	coverColor: string | null;
-	status: Status | null;
-	rating: number | null;
-	provisional: boolean;
-	loved: boolean;
-	/** A work: how many ties it has. A hub: how many works it ties. */
-	count: number;
-	/** Creator hubs: the role they mostly have ("director"). */
-	role: string | null;
-	/** Note hubs: the note. */
-	noteId: string | null;
-	/** Index into GraphView.clusters, or -1 for works tied to nothing (laid out in the tray). */
-	cluster: number;
-	/** Centre, in map units (CSS pixels at zoom 1). */
-	x: number;
-	y: number;
-	/** Drawn size at zoom 1: a cover's width and height; a hub's dot diameter (both the same). */
-	w: number;
-	h: number;
-}
-
-export interface GraphEdge {
-	/** Indices into GraphView.nodes. */
-	a: number;
-	b: number;
-	type: GraphEdgeType;
-	/** A weak tie: the same publisher. */
-	weak: boolean;
-	/** 0 to 1. */
-	strength: number;
-	/** A sentence a person can read: "Both directed by Ridley Scott", "Share Stealth and Open world". */
-	reason: string;
-	/** Note ties: which note (its text is in GraphView.notes). */
-	noteId: string | null;
-}
-
-/** A community of works that tie to each other, named by what they most distinctively share. */
-export interface GraphCluster {
-	/** "Christopher Nolan", "Stealth, Open world", "Red Rising Saga". */
-	label: string;
-	/** What's in it: "8 movies", "9 games, 3 manga". */
-	sub: string;
-	x: number;
-	y: number;
-	r: number;
-	size: number;
-}
-
-/** A piece of a "worth a look" sentence: plain text, or a work or hub's name that can be clicked. */
-export interface GraphInsightPart {
-	text: string;
-	nodeId?: string;
-}
-
-/** A connection worth noticing, written as a plain sentence, with the nodes it refers to. */
-export interface GraphInsight {
-	id: string;
-	kind: "note" | "story" | "versions" | "creator" | "oddone" | "across" | "unlikely";
-	text: string;
-	parts: GraphInsightPart[];
-	nodeIds: string[];
-}
-
-export interface GraphView {
-	nodes: GraphNode[];
-	edges: GraphEdge[];
-	clusters: GraphCluster[];
-	insights: GraphInsight[];
-	/** Notes behind note ties: their text (shortened) by id. */
-	notes: { id: string; text: string }[];
-	/** Where the works tied to nothing sit, as a shelf under the map; null when there are none. */
-	tray: { x: number; y: number; w: number; h: number; label: string } | null;
-	counts: { works: number; ties: Record<GraphEdgeType | "publisher", number>; clusters: number; alone: number };
-	/** How long the core took, in ms (layout included). */
-	ms: number;
-}
-
-// Merges into CoreApi above.
-export interface CoreApi {
-	/** The Map: every work in your library, what ties them, communities, a layout, and connections worth a look. */
-	getGraph(p: Record<string, never>): Promise<GraphView>;
 }
 
 // --- pick --- (docs/SPEC.md, "Pick"): one work to start tonight, chosen by src/core/pick.ts.

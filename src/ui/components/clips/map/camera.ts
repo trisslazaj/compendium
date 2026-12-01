@@ -1,6 +1,13 @@
-// The Map's camera: which point of the map is in the middle of the view, and how far in you are.
+// The map's camera: which point of the map is in the middle of the view, and how far in you are.
 // Map units are CSS pixels at zoom 1. Pure functions, so tests can check them.
-import type { Bounds } from "./model";
+
+/** A box in map units. */
+export interface Bounds {
+	minX: number;
+	minY: number;
+	maxX: number;
+	maxY: number;
+}
 
 export interface Camera {
 	/** The map point at the centre of the view. */
@@ -24,8 +31,7 @@ export function zoomAt(c: Camera, w: number, h: number, sx: number, sy: number, 
 
 /**
  * The camera that shows a box whole, with `pad` screen pixels around it (and `bottom` more under
- * it, where the legend floats, and `right` more beside it, where an open card floats), never closer
- * than maxK.
+ * it, and `right` more beside it, where an open card floats), never closer than maxK.
  */
 export function fitBounds(b: Bounds, w: number, h: number, pad: number, maxK = 1.6, bottom = 0, right = 0): Camera {
 	const bw = Math.max(1, b.maxX - b.minX);

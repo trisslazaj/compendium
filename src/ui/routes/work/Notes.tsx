@@ -11,7 +11,8 @@ import { useClipActions } from "../../components/clips/useClipActions";
 import { CLIP_KEYS, clipImageSrc } from "../../lib/clips";
 import { relDay } from "../../lib/format";
 import { useOpenWork } from "../../lib/selection";
-import { commonplaceFor } from "../../components/clips/route";
+import { RelatedGlyph } from "../../components/clips/related";
+import { commonplaceFor, commonplaceMapFor } from "../../components/clips/route";
 
 // The work page's Notes: the Commonplace notes attached to this work, in reading order, each with
 // where you were when you wrote it ("Ch. 249") in the margin; and a one-line field, always open,
@@ -55,8 +56,9 @@ export function WorkNotes({ workId, position }: { workId: string; position: stri
 								<Composer
 									variant="edit"
 									autoFocus
+									selfId={n.id}
 									placeholder="Something worth keeping…"
-									initial={{ body: n.body, works: n.works, image: n.image }}
+									initial={{ body: n.body, works: n.works, image: n.image, related: n.related }}
 									onSave={async (d) => {
 										const ok = await actions.update(n.id, d);
 										if (ok) setEditing(null);
@@ -70,7 +72,17 @@ export function WorkNotes({ workId, position }: { workId: string; position: stri
 								/>
 							</li>
 						) : (
-							<WorkNote key={n.id} note={n} workId={workId} onEdit={() => setEditing(n.id)} onOpenWork={open} onPicture={setBig} onDelete={() => void actions.remove(n)} onLink={(url) => void actions.openLink(n.id, url)} />
+							<WorkNote
+	key={n.id}
+	note={n}
+	workId={workId}
+	onEdit={() => setEditing(n.id)}
+	onOpenWork={open}
+	onPicture={setBig}
+	onDelete={() => void actions.remove(n)}
+	onLink={(url) => void actions.openLink(n.id, url)}
+	onRelated={() => void navigate(commonplaceMapFor(n.id))}
+/>
 						),
 					)}
 				</ol>
@@ -99,6 +111,7 @@ function WorkNote({
 	onPicture,
 	onDelete,
 	onLink,
+	onRelated,
 }: {
 	note: ClipView;
 	workId: string;
@@ -107,6 +120,8 @@ function WorkNote({
 	onPicture: (image: NonNullable<ClipView["image"]>) => void;
 	onDelete: () => void;
 	onLink: (url: string) => void;
+	/** "2 related": show the note on the Commonplace's map. */
+	onRelated: () => void;
 }) {
 	const others = note.works.filter((w) => w.workId !== workId);
 	const image = note.image;
@@ -146,7 +161,21 @@ function WorkNote({
 					{others.map((w) => (
 						<WorkLine key={w.workId} work={w} onOpen={onOpenWork} />
 					))}
-					<span className="wnote-when">{relDay(note.createdAt)}</span>
+					{note.related.length > 0 && (
+	<button
+		type="button"
+		className="clip-related"
+		title="Show on the Commonplace's map"
+		onClick={(e) => {
+			e.stopPropagation();
+			onRelated();
+		}}
+	>
+		<RelatedGlyph />
+		{note.related.length} related
+	</button>
+)}
+<span className="wnote-when">{relDay(note.createdAt)}</span>
 				</div>
 			</div>
 			<button

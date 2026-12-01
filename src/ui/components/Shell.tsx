@@ -386,15 +386,6 @@ const ICONS: Record<MenuAction, ReactNode> = {
 			<path d="M9.7 13.5V9.7H13M5.5 5.5h5M5.5 8h3" />
 		</>,
 	),
-	// Three works and the lines between them.
-	map: icon(
-		<>
-			<circle cx="4" cy="4.5" r="1.8" />
-			<circle cx="12" cy="6" r="1.8" />
-			<circle cx="6.5" cy="12" r="1.8" />
-			<path d="M5.8 4.8 10.2 5.7M4.6 6.2l1.3 4.1M10.8 7.3l-3.1 3.4" />
-		</>,
-	),
 	browse: icon(
 		<>
 			<circle cx="8" cy="8" r="6" />

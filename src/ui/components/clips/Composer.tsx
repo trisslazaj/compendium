@@ -1,19 +1,23 @@
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
-import type { ClipView, EntryCard, Kind } from "../../../shared/rpc";
+import type { ClipRelated, ClipView, EntryCard, Kind } from "../../../shared/rpc";
 import { useUiActions } from "../../state";
 import { clipImageInput, clipImageSrc } from "../../lib/clips";
 import { isSquare } from "../../lib/kinds";
 import { Cover } from "../Cover";
 import { findAtQuery, isShortNote, removeAtQuery } from "./layout";
+import { NotePicker } from "./NotePicker";
+import { RelatedGlyph, relatedMeta, relatedTitle } from "./related";
 import type { ClipDraft } from "./useClipActions";
 import { usePickerResults, WorkPicker } from "./WorkPicker";
 
 // The one way a note is written, everywhere: plain borderless text that takes typing, pasted text,
-// a pasted or dropped picture, and @ to attach works (each becomes a chip under the text). No title,
-// no type, no tags. Three shapes:
+// a pasted or dropped picture, and @ to attach works (each becomes a chip under the text). "Relate
+// to…" points it at other notes, which become chips too; it's optional. No title, no type, no tags.
+// Three shapes:
 //   wall  the Commonplace's always-ready field: ⌘↩ or Save saves, and it clears for the next one
 //   edit  a note being changed in place: ⌘↩ saves, Esc cancels; Delete, and remove the picture
-//   line  the work page's one-line field: ↩ saves (⇧↩ for a new line), this work always attached
+//   line  the work page's one-line field: ↩ saves (⇧↩ for a new line), this work always attached,
+//         and no "Relate to…" (a note made there can be related from the Commonplace)
 
 /** A work attached in the composer: a note's own (ClipWork), or one just picked (with where its entry is now). */
 export interface PickedWork {
@@ -41,6 +45,7 @@ const MAX_BYTES = 15 * 1024 * 1024;
 export function Composer({
 	variant,
 	initial,
+	selfId,
 	fixedWorkId,
 	placeholder,
 	autoFocus,
@@ -50,7 +55,9 @@ export function Composer({
 	ref,
 }: {
 	variant: "wall" | "edit" | "line";
-	initial?: { body: string; works: PickedWork[]; image: ClipView["image"] };
+	initial?: { body: string; works: PickedWork[]; image: ClipView["image"]; related?: ClipRelated[] };
+	/** The note being changed, so it isn't offered to itself in "Relate to…". */
+	selfId?: string;
 	/** Always attached and not shown as a chip (the work page's own work). */
 	fixedWorkId?: string;
 	placeholder: string;
@@ -66,6 +73,9 @@ export function Composer({
 	const [body, setBody] = useState(initial?.body ?? "");
 	const [works, setWorks] = useState<PickedWork[]>(initial?.works ?? []);
 	const [picture, setPicture] = useState<Picture>(initial?.image ? { kind: "keep", image: initial.image } : null);
+const [related, setRelated] = useState<ClipRelated[]>(initial?.related ?? []);
+/** Whether the "Relate to…" list is open. */
+const [relating, setRelating] = useState(false);
 	const [caret, setCaret] = useState(0);
 	const [focused, setFocused] = useState(false);
 	const [dismissedAt, setDismissedAt] = useState<number | null>(null);
@@ -145,6 +155,7 @@ export function Composer({
 		setBody("");
 		setWorks(initial?.works ?? []);
 		setPicture(null);
+		setRelated([]);
 		setDismissedAt(null);
 	};
 	const save = async () => {
@@ -156,6 +167,9 @@ export function Composer({
 				workIds: attachedIds,
 				image: picture?.kind === "new" ? { data: picture.data } : undefined,
 				removeImage: Boolean(initial?.image) && picture === null,
+				// Relations are said only where they're known: the one-line field has no "Relate to…", and a
+				// note opened without its list (nothing picked since) keeps the ones it has.
+				...(variant !== "line" && (!initial || initial.related !== undefined || related.length > 0) ? { relatedIds: related.map((r) => r.id) } : {}),
 			};
 			const saved = await onSave(draft);
 			if (saved && variant !== "edit") reset();
@@ -197,6 +211,18 @@ export function Composer({
 	};
 
 	const chips = works.filter((w) => w.workId !== fixedWorkId);
+
+// --- related notes: "Relate to…" opens a list of your other notes; each pick is a chip ---
+const closeRelating = (backToField: boolean) => {
+	setRelating(false);
+	if (backToField) field.current?.focus({ preventScroll: true });
+};
+const relateButton = (
+	<button type="button" className="composer-relate" aria-expanded={relating} title="Relate this note to another" onMouseDown={(e) => e.preventDefault()} onClick={() => setRelating((on) => !on)}>
+		<RelatedGlyph />
+		Relate to…
+	</button>
+);
 	const pic = picture?.kind === "keep" ? { src: clipImageSrc(picture.image), w: picture.image.width, h: picture.image.height } : picture ? { src: picture.data, w: picture.width, h: picture.height } : null;
 	const picBlock = pic && (
 		<div className="composer-pic" style={previewBox(variant, pic.w, pic.h)}>
@@ -209,7 +235,7 @@ export function Composer({
 
 	return (
 		<div
-			className={`composer ${variant}${focused ? " focused" : ""}${hasContent ? " filled" : ""}${dragging ? " dragging" : ""}`}
+			className={`composer ${variant}${focused || relating ? " focused" : ""}${hasContent ? " filled" : ""}${dragging ? " dragging" : ""}`}
 			onDragOver={(e) => {
 				if (!e.dataTransfer.types.includes("Files")) return;
 				e.preventDefault();
@@ -267,7 +293,7 @@ export function Composer({
 
 			{variant !== "edit" && picBlock}
 
-			{chips.length > 0 && (
+			{(chips.length > 0 || related.length > 0) && (
 				<div className="composer-works">
 					{chips.map((w) => (
 						<span key={w.workId} className="wchip">
@@ -279,12 +305,22 @@ export function Composer({
 							</button>
 						</span>
 					))}
+					{related.map((r) => (
+						<span key={r.id} className="wchip rchip" title={[relatedTitle(r), relatedMeta(r)].filter(Boolean).join("\n")}>
+							<RelatedGlyph />
+							<span className="wchip-title">{relatedTitle(r)}</span>
+							<button type="button" title="No longer related" aria-label={`No longer related to “${relatedTitle(r)}”`} onClick={() => setRelated((rs) => rs.filter((x) => x.id !== r.id))}>
+								<XIcon />
+							</button>
+						</span>
+					))}
 				</div>
 			)}
 
 			{variant === "wall" && (
 				<div className="composer-bar">
 					<span className="composer-hint">@ attaches a work · paste or drop a picture</span>
+{relateButton}
 					<button type="button" className="btn-primary composer-save" disabled={!hasContent || busy} title="Save (⌘↩)" onMouseDown={(e) => e.preventDefault()} onClick={() => void save()}>
 						Save
 					</button>
@@ -298,6 +334,7 @@ export function Composer({
 						</button>
 					)}
 					<span className="flex-1" />
+					{relateButton}
 					<button type="button" className="btn composer-save" onClick={onCancel} title="Cancel (Esc)">
 						Cancel
 					</button>
@@ -305,6 +342,16 @@ export function Composer({
 						Save
 					</button>
 				</div>
+			)}
+			{relating && (
+				<NotePicker
+					exclude={[...(selfId ? [selfId] : []), ...related.map((r) => r.id)]}
+					onPick={(note) => {
+						setRelated((rs) => (rs.some((x) => x.id === note.id) ? rs : [...rs, note]));
+						closeRelating(true);
+					}}
+					onClose={() => closeRelating(false)}
+				/>
 			)}
 		</div>
 	);
