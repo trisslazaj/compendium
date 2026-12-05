@@ -8,7 +8,7 @@ import { memoryStore } from "../src/core/secrets";
 import { getAliases, getSetting, saveAliases, saveMediumGroups, savePalettePrefixes, saveTiers, SETTINGS, setSetting } from "../src/core/settings";
 import { BROWSE_ORDER } from "../src/core/sources/registry";
 import { BUILTIN_KINDS } from "../src/shared/kinds";
-import type { CustomKind, MediumGroup } from "../src/shared/rpc";
+import { DEFAULT_TIER_HEADER, type CustomKind, type MediumGroup } from "../src/shared/rpc";
 
 // The UI modules import the RPC client, which connects when it loads. Only their pure helpers are
 // tested here, so the client is replaced first (as in ui-work-palette.test.ts).
@@ -33,6 +33,17 @@ function makeCore(db = freshDb()) {
 
 const preset = (id: string) => PRESETS.find((p) => p.id === id)!;
 const error = (r: { ok: boolean; error?: string }) => (r.ok ? null : r.error);
+
+test("tier header customization defaults for existing libraries and survives reopening the core", async () => {
+	const { db, core } = makeCore();
+	expect(await core.getTierHeader({})).toEqual(DEFAULT_TIER_HEADER);
+	const header = { title: "", italic: " My shelves ", showCount: false, showEngraving: false };
+	expect(await core.saveTierHeader(header)).toEqual({ ok: true });
+	expect((await core.saveTierHeader({ ...header, italic: "  " })).ok).toBe(false);
+	expect(await makeCore(db).core.getTierHeader({})).toEqual({ ...header, italic: "My shelves" });
+	expect(await core.saveTierHeader(DEFAULT_TIER_HEADER)).toEqual({ ok: true });
+	expect(await core.getTierHeader({})).toEqual(DEFAULT_TIER_HEADER);
+});
 
 // --- presets ----------------------------------------------------------------------------------
 

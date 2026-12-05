@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { createKindRegistry, isBuiltinKind } from "../shared/kinds";
-import type { AliasRow, GlobalBarSetting, Result } from "../shared/rpc";
+import { DEFAULT_TIER_HEADER, type AliasRow, type GlobalBarSetting, type Result, type TierHeaderSettings } from "../shared/rpc";
 import { DEFAULT_SHORTCUT, MODIFIERS, normalizeShortcut, shortcutProblem } from "../shared/shortcut";
 import { DEFAULT_FIND_PLACES, hasTitleSlot, isWebUrl, type FindPlace } from "../shared/find";
 import type { Db } from "./db/database";
@@ -20,6 +20,12 @@ const GlobalBarZ = z.object({ enabled: z.boolean(), shortcut: ShortcutZ });
 
 // Every setting is stored as JSON in the settings table and validated here on read.
 export const SETTINGS = {
+	tier_header: z.object({
+		title: z.string().trim().max(60),
+		italic: z.string().trim().max(60),
+		showCount: z.boolean(),
+		showEngraving: z.boolean(),
+	}).refine((h) => h.title.length + h.italic.length > 0, "Give the header a title."),
 	tiers: z
 		.array(z.object({ rating: z.number().int().min(2).max(10), label: z.string().min(1) }))
 		.length(9),
@@ -45,6 +51,7 @@ export type SettingKey = keyof typeof SETTINGS;
 export type SettingValue<K extends SettingKey> = z.infer<(typeof SETTINGS)[K]>;
 
 const DEFAULTS: { [K in SettingKey]?: SettingValue<K> } = {
+	tier_header: DEFAULT_TIER_HEADER,
 	backup_dir: null,
 	custom_kinds: [],
 	preset: null,
@@ -95,6 +102,10 @@ function attempt(save: () => void): Result {
 		if (e instanceof z.ZodError) return fail(firstIssue(e));
 		throw e;
 	}
+}
+
+export function saveTierHeader(db: Db, header: TierHeaderSettings): Result {
+	return attempt(() => setSetting(db, "tier_header", header));
 }
 
 /** A kind's name for messages: "Light Novel", or a custom kind's own name. */

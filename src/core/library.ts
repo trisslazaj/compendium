@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { KindRegistry } from "../shared/kinds";
-import type { EntryCard, Kind, LibraryQuery, MediumGroup, Status as StatusT, TierGroup, TierSection } from "../shared/rpc";
+import type { EntryCard, Kind, LibraryQuery, MediumGroup, Status as StatusT, TierCard, TierGroup, TierSection } from "../shared/rpc";
 import { getKinds } from "./customKinds";
 import { transaction, type Db } from "./db/database";
 import { EntryError, formatProgress, planTierMove, setTierRank, type EntryRow } from "./entries";
@@ -182,21 +182,25 @@ export function sortCards<T extends SortRow>(rows: T[], sort: LibraryQuery["sort
 }
 
 /** Order inside a tier row: your ranked entries by rank, then the unranked ones by title (id breaks ties). */
-const TIER_ORDER = "e.tier_rank ASC NULLS LAST, w.title COLLATE NOCASE, e.id";
+const tierOrder = (alias: string, title: string) => `${alias}.tier_rank ASC NULLS LAST, ${title} COLLATE NOCASE, ${alias}.id`;
 
-/** One section per tier (10 → 2), one row per medium group in TIER_ORDER; then completed-but-unrated, by title. */
+/** One section per tier (10 → 2), one row per medium group in your saved order; then completed-but-unrated, by title. */
 export function tiers(db: Db, lovedOnly: boolean): { tiers: TierSection[]; unrated: TierGroup[] } {
 	const ctx = cardContext(db);
 	const labels = getSetting(db, "tiers");
 	const loved = lovedOnly ? "AND e.loved = 1" : "";
-	const rated = (db.query(`${CARD_SELECT} WHERE e.rating IS NOT NULL ${loved} ORDER BY ${TIER_ORDER}`).all() as CardRow[]).map((r) =>
-		toCard(r, ctx),
-	);
+	// Entries rated at creation (including imports) have no separate rating event.
+	const ratedRows = db.query(`
+		SELECT c.*, COALESCE((SELECT MAX(at) FROM events WHERE entry_id = c.id AND type = 'rating'), c.created_at) AS rated_at
+		FROM (${CARD_SELECT} WHERE e.rating IS NOT NULL ${loved}) c
+		ORDER BY ${tierOrder("c", "c.title")}
+	`).all() as (CardRow & { rated_at: string })[];
+	const rated = ratedRows.map((r) => ({ ...toCard(r, ctx), ratedAt: r.rated_at, why: r.rating === 10 ? r.why : null }));
 	const unratedCards = (
 		db.query(`${CARD_SELECT} WHERE e.rating IS NULL AND e.status = 'completed' ${loved} ORDER BY w.title COLLATE NOCASE`).all() as CardRow[]
-	).map((r) => toCard(r, ctx));
+	).map((r) => ({ ...toCard(r, ctx), ratedAt: null, why: null }));
 
-	const byGroup = (cards: EntryCard[]): TierGroup[] =>
+	const byGroup = (cards: TierCard[]): TierGroup[] =>
 		ctx.groups.map((g) => ({ id: g.id, name: g.name, cards: cards.filter((c) => c.groupId === g.id) }));
 
 	return {
@@ -222,7 +226,7 @@ export function moveInTier(db: Db, entryId: string, beforeId: string | null): vo
 		if (me.rating === null) throw new EntryError("Rate it first: only rated covers have a place in a tier.");
 		const groupOf = (kind: Kind) => ctx.groupOf.get(kind) ?? OTHER_GROUP.id;
 		const row = (
-			db.query(`SELECT e.id, e.tier_rank AS rank, w.kind FROM entries e JOIN works w ON w.id = e.work_id WHERE e.rating = ? ORDER BY ${TIER_ORDER}`).all(me.rating) as {
+			db.query(`SELECT e.id, e.tier_rank AS rank, w.kind FROM entries e JOIN works w ON w.id = e.work_id WHERE e.rating = ? ORDER BY ${tierOrder("e", "w.title")}`).all(me.rating) as {
 				id: string;
 				rank: number | null;
 				kind: Kind;

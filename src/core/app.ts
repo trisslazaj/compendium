@@ -11,7 +11,7 @@ import { Status, UnknownKindError } from "./kinds";
 import { listLibrary, mediumGroups, moveInTier, tiers } from "./library";
 import type { FetchFn } from "./net/http";
 import { InvalidSecretError, isSecretAccount, type SecretStore } from "./secrets";
-import { getAliases, getSetting, readGlobalBar, resetFindPlaces, saveAliases, saveFindPlaces, saveGlobalBar, saveMediumGroups, savePalettePrefixes, saveTiers, setSetting } from "./settings";
+import { getAliases, getSetting, readGlobalBar, resetFindPlaces, saveAliases, saveFindPlaces, saveGlobalBar, saveMediumGroups, savePalettePrefixes, saveTierHeader, saveTiers, setSetting } from "./settings";
 import { DEFAULT_FIND_PLACES, findUrl } from "../shared/find";
 import { pick } from "./pick";
 import { applyPreset, offerPreset, PRESETS } from "./presets";
@@ -235,6 +235,8 @@ export function createCore(deps: CoreDeps): CoreApi {
 			return applyPreset(db, z.object({ presetId: z.string() }).parse(p).presetId);
 		},
 
+		getTierHeader: async () => getSetting(db, "tier_header"),
+		saveTierHeader: async (p) => saveTierHeader(db, p),
 		saveTiers: async (p) => saveTiers(db, p?.tiers),
 		saveMediumGroups: async (p) => saveMediumGroups(db, p?.groups),
 		getAliases: async () => getAliases(db),

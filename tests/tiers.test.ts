@@ -107,6 +107,18 @@ function setup() {
 }
 
 describe("ranks in the library", () => {
+	test("recent ratings use rating history, including a rating at creation, and keep the five-star reflection", () => {
+		const { db, ctx, add } = setup();
+		const id = add("Dune", "book", 8);
+		const card = () => tiers(db, false).tiers.flatMap((t) => t.groups).flatMap((g) => g.cards).find((c) => c.entryId === id)!;
+		expect(card().ratedAt).toBe(ctx.clock().toISOString());
+		const ratingClock = () => new Date("2026-11-10T09:00:00Z");
+		entries.updateEntry({ ...ctx, clock: ratingClock }, id, { rating: 10, why: "It changed how I read." });
+		entries.updateEntry({ ...ctx, clock: () => new Date("2026-11-11T10:00:00Z") }, id, { loved: true });
+		expect(card().ratedAt).toBe(ratingClock().toISOString());
+		expect(card().why).toBe("It changed how I read.");
+	});
+
 	test("a move reorders one row only, writing one entry, no history and no updated_at", () => {
 		const { db, add, row } = setup();
 		const akira = add("Akira", "manga", 10);

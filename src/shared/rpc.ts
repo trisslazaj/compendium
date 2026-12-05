@@ -98,6 +98,20 @@ export interface MediumGroup {
 	kinds: Kind[];
 }
 
+export interface TierHeaderSettings {
+	title: string;
+	italic: string;
+	showCount: boolean;
+	showEngraving: boolean;
+}
+
+export const DEFAULT_TIER_HEADER: TierHeaderSettings = {
+	title: "How I",
+	italic: "rate things",
+	showCount: true,
+	showEngraving: true,
+};
+
 export interface Tier {
 	rating: number;
 	label: string;
@@ -193,10 +207,15 @@ export interface HistoryEvent {
 	origin: string;
 }
 
+export interface TierCard extends EntryCard {
+	ratedAt: string | null;
+	why: string | null;
+}
+
 export interface TierGroup {
 	id: string;
 	name: string;
-	cards: EntryCard[];
+	cards: TierCard[];
 }
 
 export interface TierSection {
@@ -904,6 +923,8 @@ export interface CoreApi {
 	/** Overwrites tier labels, medium groups and aliases with the preset's. Your custom kinds keep their groups. */
 	applyPreset(p: { presetId: string }): Promise<Result>;
 	/** All nine tier labels, one per rating from 2 to 10. */
+	getTierHeader(p: Record<string, never>): Promise<TierHeaderSettings>;
+	saveTierHeader(p: TierHeaderSettings): Promise<Result>;
 	saveTiers(p: { tiers: Tier[] }): Promise<Result>;
 	/** The whole medium_groups list, in order. Never includes the trailing "Other" group. A kind may be in one group at most. */
 	saveMediumGroups(p: { groups: MediumGroup[] }): Promise<Result>;
