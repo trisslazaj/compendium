@@ -269,6 +269,39 @@ html.light .nmap {
 	margin-top: 0;
 	padding-bottom: 0;
 }
+/* Collapsed: one line, as long as the note's first words up to a point, then cut. */
+.ncard.mini {
+	flex-direction: row;
+	align-items: center;
+	gap: 7px;
+	width: max-content;
+	max-width: 224px;
+	height: 30px;
+	padding: 0 11px 0 8px;
+	border-radius: 8px;
+}
+.ncard.mini > .cover,
+.ncard-thumb {
+	flex: none;
+}
+.ncard-thumb {
+	width: 16px;
+	height: 16px;
+	border-radius: 3px;
+	object-fit: cover;
+}
+.ncard-line {
+	min-width: 0;
+	overflow: hidden;
+	font-size: 12.5px;
+	line-height: 30px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--color-text);
+}
+.ncard.mini.why .ncard-line {
+	font-style: italic;
+}
 .ncard-work {
 	min-width: 0;
 	overflow: hidden;
@@ -290,6 +323,7 @@ html.light .nmap {
 
 .nmap-new,
 .nmap-zoom,
+.nmap-size,
 .nmap-card {
 	border-radius: 10px;
 	background: var(--color-menu);
@@ -340,7 +374,8 @@ html.light .nmap {
 	pointer-events: none;
 }
 
-.nmap-zoom {
+.nmap-zoom,
+.nmap-size {
 	position: absolute;
 	right: var(--nmap-gap);
 	bottom: var(--nmap-gap);
@@ -348,7 +383,16 @@ html.light .nmap {
 	gap: 1px;
 	padding: 3px;
 }
-.nmap-zoom button {
+/* Full cards or collapsed ones: beside the zoom, to its left. */
+.nmap-size {
+	right: calc(var(--nmap-gap) + 3 * 28px + 2px + 6px + 8px);
+}
+.nmap-size button[aria-pressed="true"] {
+	color: var(--color-text);
+	background: var(--color-fill-2);
+}
+.nmap-zoom button,
+.nmap-size button {
 	display: grid;
 	place-items: center;
 	width: 28px;
@@ -356,14 +400,16 @@ html.light .nmap {
 	border-radius: 6px;
 	color: var(--color-text-2);
 }
-.nmap-zoom button:hover {
+.nmap-zoom button:hover,
+.nmap-size button:hover {
 	color: var(--color-text);
 	background: var(--color-fill);
 }
 .nmap-zoom button:active {
 	background: var(--color-fill-2);
 }
-.nmap-zoom svg {
+.nmap-zoom svg,
+.nmap-size svg {
 	width: 14px;
 	height: 14px;
 }

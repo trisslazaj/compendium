@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, mock, test } from "bun:test";
-import { CARD_WIDTHS, distanceToThread, edgePoint, fold, guessHeight, hang, layoutNoteMap, nearestInDirection, noteShape, threadBetween, type NoteMapLayout, type Size } from "../src/ui/components/clips/map/layout";
+import { CARD_WIDTHS, distanceToThread, edgePoint, fold, guessHeight, guessMini, hang, layoutNoteMap, MINI_HEIGHT, MINI_MAX_WIDTH, nearestInDirection, noteShape, threadBetween, type NoteMapLayout, type Size } from "../src/ui/components/clips/map/layout";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,12 +13,12 @@ import { insertManualWork } from "../src/core/works";
 import { findLinks, splitLinks } from "../src/shared/links";
 
 // The Commonplace's screens, the parts that are plain functions: the @ that attaches a work, the
-// wall's columns, how a link reads, which links a note may open (the core checks every one), and
+// list's sections, how a link reads, which links a note may open (the core checks every one), and
 // where the map puts every note.
 
 // The UI modules import the RPC client, which opens a connection when it loads.
 mock.module("../src/ui/rpc", () => ({ api: {}, inApp: false, onMenu: () => () => {} }));
-const { estimateCardHeight, findAtQuery, isShortNote, layoutWall, pictureHeight, removeAtQuery, shortUrl } = await import("../src/ui/components/clips/layout");
+const { findAtQuery, groupRuns, removeAtQuery, shortUrl } = await import("../src/ui/components/clips/layout");
 
 const dirs: string[] = [];
 afterAll(() => {
@@ -54,44 +54,37 @@ describe("@ attaches a work", () => {
 	});
 });
 
-describe("the wall's columns", () => {
-	test("as many columns as fit, each card in the shortest so far", () => {
-		const l = layoutWall([100, 50, 80, 30, 40], 1160, { minColumn: 250, gap: 18 });
-		expect(l.columns).toBe(4);
-		expect(l.columnWidth).toBe(276);
-		// The first four along the top, left to right; the fifth under the shortest (30).
-		expect(l.places.map((p) => p.x)).toEqual([0, 294, 588, 882, 882]);
-		expect(l.places.map((p) => p.y)).toEqual([0, 0, 0, 0, 48]);
-		expect(l.height).toBe(100);
-	});
-
-	test("a page added at the bottom never moves the cards above it", () => {
-		const first = layoutWall([120, 60, 200, 90, 40, 75], 900);
-		const more = layoutWall([120, 60, 200, 90, 40, 75, 300, 20, 60], 900);
-		expect(more.places.slice(0, 6)).toEqual(first.places);
-	});
-
-	test("a narrow window has one column; nothing to place is an empty wall", () => {
-		const one = layoutWall([10, 20], 200);
-		expect(one.columns).toBe(1);
-		expect(one.places).toEqual([
-			{ x: 0, y: 0 },
-			{ x: 0, y: 28 },
+describe("the list's sections", () => {
+	test("neighbours that share a date share a section, in the order they came", () => {
+		const notes = [
+			{ id: "a", when: "Today" },
+			{ id: "b", when: "Today" },
+			{ id: "c", when: "3 days ago" },
+			{ id: "d", when: "Last week" },
+			{ id: "e", when: "Last week" },
+			{ id: "f", when: "Last week" },
+		];
+		const runs = groupRuns(notes, (n) => n.when);
+		expect(runs.map((r) => [r.label, r.items.map((n) => n.id).join("")])).toEqual([
+			["Today", "ab"],
+			["3 days ago", "c"],
+			["Last week", "def"],
 		]);
-		expect(layoutWall([], 1000).height).toBe(0);
-		expect(layoutWall([1, 2, 3], 4000).columns).toBe(6);
+		expect(runs.map((r) => r.key)).toEqual(["Today", "3 days ago", "Last week"]);
+		expect(groupRuns([], () => "x")).toEqual([]);
 	});
 
-	test("pictures keep their shape up to 1.6 times as tall as wide; a guess at a card's height is near enough", () => {
-		expect(pictureHeight({ width: 400, height: 300 }, 200)).toBe(150);
-		expect(pictureHeight({ width: 320, height: 1400 }, 200)).toBe(320);
-		expect(isShortNote("Everything I love has a training arc.")).toBe(true);
-		expect(isShortNote("a\nb\nc\nd")).toBe(false);
-		expect(isShortNote("")).toBe(false);
-		const plain = estimateCardHeight({ body: "x".repeat(300), image: null, works: [1] }, 276);
-		expect(plain).toBeGreaterThan(100);
-		expect(plain).toBeLessThan(320);
-		expect(estimateCardHeight({ body: "", image: { width: 100, height: 100 }, works: [] }, 276)).toBe(276 + 36);
+	test("a section keeps its key when a note joins it; a date that comes round again is a section of its own", () => {
+		const before = groupRuns(["b", "c"], () => "Today");
+		const after = groupRuns(["a", "b", "c"], () => "Today");
+		expect(after[0]!.key).toBe(before[0]!.key);
+		// Not in date order (it shouldn't happen, but nothing breaks): the second "Today" is another section.
+		const odd = groupRuns(["Today", "Nov 12", "Today", "Today"], (label) => label);
+		expect(odd.map((r) => [r.key, r.items.length])).toEqual([
+			["Today", 1],
+			["Nov 12", 1],
+			["Today#1", 2],
+		]);
 	});
 });
 
@@ -228,7 +221,7 @@ describe("the map's layout", () => {
 		expect(guessHeight({ body: "x".repeat(900) }, long)).toBe(guessHeight({ body: "x".repeat(9000) }, long));
 	});
 
-	test("notes related to nothing gather round the middle in the wall's order, the newest nearest, wider than tall", () => {
+	test("notes related to nothing gather round the middle in the list's order, the newest nearest, wider than tall", () => {
 		const l = layoutNoteMap(mixed(40), []);
 		expect(l.threads).toEqual([]);
 		expect(l.thread.every((t) => t === -1)).toBe(true);
@@ -305,6 +298,32 @@ describe("the map's layout", () => {
 		const pairs: [number, number][] = [];
 		for (let i = 0; i < 120; i++) pairs.push([(i * 37) % 200, (i * 101 + 7) % 200]);
 		expect(crowded(layoutNoteMap(mixed(200), pairs))).toBeNull();
+	});
+
+	test("collapsed, a card is one line as long as its first words up to a point, and the same map is laid out closer", () => {
+		expect(guessMini({ body: "own it" })).toEqual({ w: 81, h: MINI_HEIGHT });
+		expect(guessMini({ body: "x".repeat(400) })).toEqual({ w: MINI_MAX_WIDTH, h: MINI_HEIGHT });
+		// Only the first line counts: the rest isn't shown.
+		expect(guessMini({ body: "short\n" + "x".repeat(400) }).w).toBe(75);
+		expect(guessMini({ body: "" }).w).toBeGreaterThan(60);
+
+		const pairs: [number, number][] = [[0, 1], [0, 2], [0, 3], [3, 4], [6, 7]];
+		const full = layoutNoteMap(mixed(40), pairs);
+		const minis: Size[] = mixed(40).map((_, i) => ({ w: 90 + ((i * 37) % 134), h: MINI_HEIGHT }));
+		const small = layoutNoteMap(minis, pairs, 0.6);
+		// The same threads, the same notes on their own, in a fraction of the room.
+		expect(small.threads.map((t) => t.members)).toEqual(full.threads.map((t) => t.members));
+		expect(small.loose).toBe(full.loose);
+		const area = (l: NoteMapLayout) => (l.bounds.maxX - l.bounds.minX) * (l.bounds.maxY - l.bounds.minY);
+		expect(area(small)).toBeLessThan(area(full) / 3);
+		// Nothing overlaps, at the closer gap (60% of 24), and nothing sits on a line.
+		for (let i = 0; i < 40; i++)
+			for (let j = i + 1; j < 40; j++)
+				expect(Math.abs(small.x[i]! - small.x[j]!) >= (small.w[i]! + small.w[j]!) / 2 + 13 || Math.abs(small.y[i]! - small.y[j]!) >= (small.h[i]! + small.h[j]!) / 2 + 13).toBe(true);
+		expect(underALine(small, pairs)).toEqual([]);
+		expect(crossings(small, pairs)).toBe(0);
+		// Spacing 1 is the default.
+		expect(layoutNoteMap(mixed(12), pairs, 1)).toEqual(layoutNoteMap(mixed(12), pairs));
 	});
 
 	test("a thread runs from the edge of one card to the edge of the other, hanging more the further across it goes", () => {

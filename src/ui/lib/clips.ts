@@ -16,7 +16,7 @@ import { previewSrc } from "../components/Cover";
 // WHO REFRESHES WHAT.
 // - After createClip, updateClip, deleteClip, undoDeleteClip, relateClips or unrelateClips:
 //   useRefreshClips().
-// - Entry changes refresh "clips" as well (it's in ENTRY_QUERY_KEYS, lib/mutations.ts): the wall
+// - Entry changes refresh "clips" as well (it's in ENTRY_QUERY_KEYS, lib/mutations.ts): the list
 //   shows every entry's note and "what it changed", and a deleted entry takes them with it.
 // - A work's title or cover changing shows on its notes: the views that change works already refresh
 //   ENTRY_QUERY_KEYS, which includes "clips".

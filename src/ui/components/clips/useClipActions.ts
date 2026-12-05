@@ -4,7 +4,7 @@ import { api } from "../../rpc";
 import { useUiActions } from "../../state";
 import { useRefreshClips } from "../../lib/clips";
 
-// What every view that shows notes does with them (the wall, the map, the work page): save, change,
+// What every view that shows notes does with them (the list, the map, the work page): save, change,
 // delete with Undo in the notice, relate two notes or take that away, and open a link from a note's words. Each refreshes every view
 // that shows notes (lib/clips.ts). Refusals ("That picture is over 15 MB.") show as an error notice.
 

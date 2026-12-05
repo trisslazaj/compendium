@@ -5,14 +5,14 @@ import type { ClipView } from "../../shared/rpc";
 import { api } from "../rpc";
 import { PageChrome } from "../components/Shell";
 import { Cover } from "../components/Cover";
-import { ClipCard } from "../components/clips/ClipCard";
+import { ClipRow } from "../components/clips/ClipRow";
 import { Composer, XIcon, type ComposerHandle, type PickedWork } from "../components/clips/Composer";
 import { Lightbox } from "../components/clips/Lightbox";
 import { NoteMap } from "../components/clips/map/NoteMap";
 import { commonplaceFor, commonplaceMapFor } from "../components/clips/route";
 import { useClipActions } from "../components/clips/useClipActions";
 import { flashCard, useLinking } from "../components/clips/useLinking";
-import { Wall } from "../components/clips/Wall";
+import { NoteList } from "../components/clips/NoteList";
 import { CLIP_KEYS } from "../lib/clips";
 import { isSquare } from "../lib/kinds";
 import { contentEl } from "../lib/motion";
@@ -20,16 +20,19 @@ import { useUiActions } from "../state";
 import { useOpenWork } from "../lib/selection";
 
 // The Commonplace (docs/SPEC.md, "Commonplace"): anything worth keeping, as one kind of note. At the
-// top, a field that's always ready (type, paste, drop a picture, @ a work, ⌘↩). Under it, the wall:
-// every note newest first, your entries' notes and "what it changed" among them, a page at a time
-// as you scroll. A note of yours is edited where it sits; an entry's text opens its work. A note
-// lists the notes it's related to under its foot, and any two notes can be related from here: the
-// button on a card's corner lets out a thread, and the next note clicked is tied to it.
-// /commonplace?work=<id> keeps the notes on one work (the work page links here).
+// top, a field that's always ready (type, paste, drop a picture, @ a work, ⌘↩). Under it, the list:
+// every note newest first in one reading column, dates in the margin, your entries' notes and "what
+// it changed" among them, more loading as you scroll. A note of yours is edited where it sits; an
+// entry's text opens its work. A note lists the notes it's related to under it, and any two notes
+// can be related from here: the button beside a note lets out a thread, and the next note clicked
+// is tied to it. /commonplace?work=<id> keeps the notes on one work (the work page links here).
 //
-// The same notes have a second view, the map (Wall | Map in the toolbar, /commonplace?view=map): laid
+// The same notes have a second view, the map (List | Map in the toolbar, /commonplace?view=map): laid
 // out by what you've related to what (components/clips/map/NoteMap.tsx). The search and the work
 // filter carry over; there they light notes instead of hiding the rest.
+//
+// (In the code the list is still "the wall" in a few names: CLIP_KEYS.wall, the composer's "wall"
+// variant, .wall-empty. It was a wall of cards before it was a list.)
 
 /** The search, remembered while the app is open, like the Library's filters. */
 const remembered = { q: "" };
@@ -71,7 +74,7 @@ export function CommonplacePage(): ReactNode {
 	});
 	const items = useMemo(() => wall.data?.pages.flatMap((p) => p.items) ?? [], [wall.data]);
 
-	// The work the wall is kept to: its title and cover for the scope bar and the composer's chip.
+	// The work the list is kept to: its title and cover for the scope bar and the composer's chip.
 	const work = useQuery({ queryKey: ["work", workId], queryFn: () => api.getWork({ workId: workId! }), enabled: workId !== null });
 	const filterWork: PickedWork | null = work.data
 		? { workId: work.data.work.id, title: work.data.work.title, kind: work.data.work.kind, thumb: work.data.work.cover.thumb, positionText: work.data.entry?.progressLabel ?? null }
@@ -123,7 +126,7 @@ export function CommonplacePage(): ReactNode {
 		};
 	}, []);
 
-	// The next page loads as the bottom of the wall comes near.
+	// The next page loads as the bottom of the list comes near.
 	const sentinel = useRef<HTMLDivElement>(null);
 	const { hasNextPage, isFetchingNextPage, fetchNextPage } = wall;
 	useEffect(() => {
@@ -146,7 +149,7 @@ export function CommonplacePage(): ReactNode {
 	const edit = useCallback((clip: ClipView) => setEditing(clip.id), []);
 	const open = useCallback((id: string) => void openWork(id), [openWork]);
 	const showOnMap = useCallback((clip: ClipView) => void navigate(commonplaceMapFor(clip.id)), [navigate]);
-	// A related note is a click away: on the wall when it's there (it may be further down than has
+	// A related note is a click away: in the list when it's there (it may be further down than has
 	// loaded, or hidden by the search), else on the map.
 	const jump = useCallback(
 		(id: string) => {
@@ -194,7 +197,7 @@ export function CommonplacePage(): ReactNode {
 				/>
 			</div>
 		) : (
-			<ClipCard clip={clip} onEdit={edit} onOpenWork={open} onPicture={setBig} onDelete={remove} onLink={link} onRelated={showOnMap} onRelate={relate} onJump={jump} onPeek={peek} />
+			<ClipRow clip={clip} onEdit={edit} onOpenWork={open} onPicture={setBig} onDelete={remove} onLink={link} onRelated={showOnMap} onRelate={relate} onJump={jump} onPeek={peek} />
 		);
 
 	const loaded = wall.data !== undefined;
@@ -208,7 +211,7 @@ export function CommonplacePage(): ReactNode {
 					<>
 						<div className="seg" role="group" aria-label="View">
 							<button type="button" aria-pressed={!onMap} title="Every note, newest first" onClick={() => setView(false)}>
-								Wall
+								List
 							</button>
 							<button type="button" aria-pressed={onMap} title="Notes by what you've related them to" onClick={() => setView(true)}>
 								Map
@@ -292,7 +295,7 @@ export function CommonplacePage(): ReactNode {
 						</div>
 					)}
 
-					<Wall key={`wall|${workId ?? ""}|${query}`} items={items} render={render} raised={editing} entering={entering} />
+					<NoteList key={`list|${workId ?? ""}|${query}`} items={items} render={render} raised={editing} entering={entering} />
 					<div ref={sentinel} className="wall-end">
 						{isFetchingNextPage ? "Loading…" : null}
 					</div>

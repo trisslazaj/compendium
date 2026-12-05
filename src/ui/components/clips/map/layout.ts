@@ -6,7 +6,7 @@
 // threads. Each thread is laid out on its own (springs along the relations, a little repulsion,
 // then the cards pushed apart as rectangles). Then everything is gathered into one cluster: the
 // threads in the middle, the biggest first, and the notes related to nothing packed around them in
-// the wall's order, each in the nearest free place walking a spiral out from the centre. A thread
+// the list's order, each in the nearest free place walking a spiral out from the centre. A thread
 // keeps a margin around its cards and along its lines, so what's beside it doesn't read as part of
 // it, and nothing sits on a line.
 
@@ -49,6 +49,16 @@ export function noteShape(note: { body: string; image: { width: number; height: 
 	if (weight <= 110) return { width: CARD_WIDTHS[1], big: false, picture: 0, lines: 6 };
 	if (weight <= 240) return { width: CARD_WIDTHS[2], big: false, picture: 0, lines: 9 };
 	return { width: CARD_WIDTHS[3], big: false, picture: 0, lines: 11 };
+}
+
+/** How wide a collapsed card can be: its first words on one line, cut where this runs out. */
+export const MINI_MAX_WIDTH = 224;
+export const MINI_HEIGHT = 30;
+
+/** A collapsed card's size before it has been measured: a line as long as its first words, up to the most it can be. */
+export function guessMini(note: { body: string }): Size {
+	const first = note.body.trim().split("\n")[0] ?? "";
+	return { w: Math.round(Math.min(MINI_MAX_WIDTH, 44 + Math.max(4, first.length) * 6.2)), h: MINI_HEIGHT };
 }
 
 /** A card's height before it has been measured: near enough to lay the map out once without it. */
@@ -106,14 +116,16 @@ const boxAround = (l: Pick<NoteMapLayout, "x" | "y" | "w" | "h">, members: Itera
  * a small simulation then settles them. Nothing in it is random, so the same thread always comes
  * out the same.
  */
-function layoutThread(members: number[], adj: number[][], sizes: readonly Size[]): { x: number[]; y: number[]; w: number; h: number } {
+function layoutThread(members: number[], adj: number[][], sizes: readonly Size[], spacing: number): { x: number[]; y: number[]; w: number; h: number } {
+	const gap = GAP * spacing;
+	const threadGap = THREAD_GAP * spacing;
 	const n = members.length;
 	const hw = members.map((m) => sizes[m]!.w / 2);
 	const hh = members.map((m) => sizes[m]!.h / 2);
 	let x: number[];
 	let y: number[];
 	if (n === 2) {
-		x = [0, hw[0]! + THREAD_GAP + hw[1]!];
+		x = [0, hw[0]! + threadGap + hw[1]!];
 		y = [0, 0];
 	} else {
 		const local = new Map(members.map((m, i) => [m, i]));
@@ -141,9 +153,9 @@ function layoutThread(members: number[], adj: number[][], sizes: readonly Size[]
 		// they are tall; x is stretched back afterwards. A card's disc covers it in that space.
 		const meanW = hw.reduce((s, v) => s + v, 0) / n;
 		const meanH = hh.reduce((s, v) => s + v, 0) / n;
-		const side = 2 * meanH + THREAD_GAP;
-		const stretch = (2 * meanW + THREAD_GAP) / side;
-		const bodies: Body[] = members.map((_, i) => ({ x: 0, y: 0, vx: 0, vy: 0, r: Math.max(2 * hh[i]! + THREAD_GAP, (2 * hw[i]! + THREAD_GAP) / stretch) / 2 }));
+		const side = 2 * meanH + threadGap;
+		const stretch = (2 * meanW + threadGap) / side;
+		const bodies: Body[] = members.map((_, i) => ({ x: 0, y: 0, vx: 0, vy: 0, r: Math.max(2 * hh[i]! + threadGap, (2 * hw[i]! + threadGap) / stretch) / 2 }));
 		const place = (m: number, from: number, to: number) => {
 			const b = bodies[local.get(m)!]!;
 			const d = depth.get(m)!;
@@ -172,7 +184,7 @@ function layoutThread(members: number[], adj: number[][], sizes: readonly Size[]
 		simulate(bodies, springs, { ticks: 240, charge: 9, gravity: 0.05, gravityRatio: 1.4, pad: 0 });
 		x = bodies.map((b) => b.x * stretch);
 		y = bodies.map((b) => b.y);
-		separateBoxes(x, y, hw, hh, GAP);
+		separateBoxes(x, y, hw, hh, gap);
 	}
 	const minX = Math.min(...x.map((v, i) => v - hw[i]!));
 	const minY = Math.min(...y.map((v, i) => v - hh[i]!));
@@ -246,10 +258,14 @@ function pack(shapes: readonly { parts: readonly Part[]; fresh?: boolean }[]): {
 }
 
 /**
- * Lays out notes of these sizes (in the wall's order) and the relations between them, as pairs of
- * note indices. The middle of the cluster is near (0, 0).
+ * Lays out notes of these sizes (in the list's order) and the relations between them, as pairs of
+ * note indices. The middle of the cluster is near (0, 0). `spacing` scales every gap: collapsed
+ * cards are small, and sit closer together than full ones (1).
  */
-export function layoutNoteMap(sizes: readonly Size[], relations: readonly (readonly [number, number])[]): NoteMapLayout {
+export function layoutNoteMap(sizes: readonly Size[], relations: readonly (readonly [number, number])[], spacing = 1): NoteMapLayout {
+	const gap = GAP * spacing;
+	const threadMargin = THREAD_MARGIN * spacing;
+	const lineMargin = LINE_MARGIN * spacing;
 	const count = sizes.length;
 	const adj: number[][] = Array.from({ length: count }, () => []);
 	const root = Array.from({ length: count }, (_, i) => i);
@@ -282,7 +298,7 @@ export function layoutNoteMap(sizes: readonly Size[], relations: readonly (reado
 	}
 	// The biggest thread first; between equals, the one holding the newest note.
 	const memberLists = [...groups.values()].sort((p, q) => q.length - p.length || p[0]! - q[0]!);
-	const blocks = memberLists.map((members) => ({ members, ...layoutThread(members, adj, sizes) }));
+	const blocks = memberLists.map((members) => ({ members, ...layoutThread(members, adj, sizes, spacing) }));
 
 	const l: NoteMapLayout = {
 		x: new Array<number>(count).fill(0),
@@ -298,20 +314,20 @@ export function layoutNoteMap(sizes: readonly Size[], relations: readonly (reado
 	// the crook of a thread, but never on a line).
 	const threadParts = (b: (typeof blocks)[number]): Part[] => {
 		const local = new Map(b.members.map((m, i) => [m, i]));
-		const parts: Part[] = b.members.map((m, i) => ({ x: b.x[i]! - b.w / 2, y: b.y[i]! - b.h / 2, hw: sizes[m]!.w / 2 + THREAD_MARGIN, hh: sizes[m]!.h / 2 + THREAD_MARGIN }));
+		const parts: Part[] = b.members.map((m, i) => ({ x: b.x[i]! - b.w / 2, y: b.y[i]! - b.h / 2, hw: sizes[m]!.w / 2 + threadMargin, hh: sizes[m]!.h / 2 + threadMargin }));
 		for (const m of b.members)
 			for (const other of adj[m]!) {
 				if (m >= other) continue;
 				const p = parts[local.get(m)!]!;
 				const q = parts[local.get(other)!]!;
-				const steps = Math.ceil(Math.hypot(q.x - p.x, q.y - p.y) / LINE_MARGIN);
-				for (let s = 1; s < steps; s++) parts.push({ x: p.x + ((q.x - p.x) * s) / steps, y: p.y + ((q.y - p.y) * s) / steps, hw: LINE_MARGIN, hh: LINE_MARGIN });
+				const steps = Math.ceil(Math.hypot(q.x - p.x, q.y - p.y) / lineMargin);
+				for (let s = 1; s < steps; s++) parts.push({ x: p.x + ((q.x - p.x) * s) / steps, y: p.y + ((q.y - p.y) * s) / steps, hw: lineMargin, hh: lineMargin });
 			}
 		return parts;
 	};
 	const spots = pack([
 		...blocks.map((b) => ({ parts: threadParts(b) })),
-		...loose.map((m, i) => ({ parts: [{ x: 0, y: 0, hw: sizes[m]!.w / 2 + GAP / 2, hh: sizes[m]!.h / 2 + GAP / 2 }], fresh: i === 0 })),
+		...loose.map((m, i) => ({ parts: [{ x: 0, y: 0, hw: sizes[m]!.w / 2 + gap / 2, hh: sizes[m]!.h / 2 + gap / 2 }], fresh: i === 0 })),
 	]);
 	blocks.forEach((b, t) => {
 		const at = spots[t]!;

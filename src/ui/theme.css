@@ -2315,6 +2315,12 @@ html:has([data-quicklook]) .wall-cap {
 @layer components {
 	.commonplace {
 		padding-top: 26px;
+		/* The list's margin (where the dates sit), the space beside it, and the width words keep to. */
+		--note-margin: 92px;
+		--note-gap: 24px;
+		--note-measure: 600px;
+		/* All of it: the margin, the words, and what a note offers at its right (14 + 84). */
+		--note-column: calc(var(--note-margin) + var(--note-gap) + var(--note-measure) + 98px);
 	}
 
 	/* the composer */
@@ -2341,8 +2347,11 @@ html:has([data-quicklook]) .wall-cap {
 		color: var(--color-text-3);
 	}
 	.composer.wall {
-		max-width: 760px;
-		margin-bottom: 26px;
+		/* Over the notes' words, not the margin: what you write joins the column under it, which
+		   sits in the middle of a wide window (the list centres itself; this follows it). */
+		max-width: var(--note-measure);
+		margin-left: calc(max(0px, (100% - var(--note-column)) / 2) + var(--note-margin) + var(--note-gap));
+		margin-bottom: 22px;
 		padding-bottom: 10px;
 		border-bottom: 1px solid var(--color-line);
 		transition: border-color 200ms;
@@ -2378,9 +2387,10 @@ html:has([data-quicklook]) .wall-cap {
 		font-size: 15px;
 		line-height: 1.5;
 	}
-	.clip .composer.edit textarea.short {
-		font-size: 18px;
-		line-height: 1.38;
+	/* In the list a note is changed at the size it's read at. */
+	.clip .composer.edit textarea {
+		font-size: 17px;
+		line-height: 1.5;
 	}
 	.composer-enter {
 		position: absolute;
@@ -2574,19 +2584,33 @@ html:has([data-quicklook]) .wall-cap {
 		color: var(--color-text-3);
 	}
 
-	/* the wall */
-	.clip-wall {
+	/* the list: one reading column like a page of a commonplace book. Notes from around the same
+	   time share a section, and its date sits once in the margin, staying put while they scroll by. */
+	.note-list {
+		max-width: var(--note-column);
+		/* In the middle of a wide window, like a page on a desk. */
+		margin-inline: auto;
+	}
+	.note-day {
+		display: grid;
+		grid-template-columns: var(--note-margin) minmax(0, 1fr);
+		column-gap: var(--note-gap);
+		margin-bottom: 20px;
+	}
+	.note-date {
+		position: sticky;
+		top: 8px;
+		align-self: start;
+		margin: 0;
+		/* On the first line of the first note. */
+		padding-top: 14px;
+		font: 500 12px/1.4 var(--font-sans);
+		text-align: right;
+		white-space: nowrap;
+		color: var(--color-text-3);
+	}
+	.note-cell.raised {
 		position: relative;
-	}
-	.wall-cell {
-		position: absolute;
-		top: 0;
-		left: 0;
-	}
-	.wall-cell.settled {
-		transition: transform 380ms var(--ease-mac);
-	}
-	.wall-cell.raised {
 		z-index: 5;
 	}
 	.wall-enter {
@@ -2612,49 +2636,43 @@ html:has([data-quicklook]) .wall-cap {
 		color: var(--color-text-3);
 	}
 
-	/* a note on the wall */
+	/* a note in the list: no box, the words carry it. Its words keep to a reading measure; what it
+	   offers when pointed at sits past them, at the right. */
 	.clip {
 		position: relative;
-		display: flex;
-		flex-direction: column;
+		display: grid;
+		grid-template-columns: minmax(0, var(--note-measure)) 84px;
+		column-gap: 14px;
+		margin: 0 -12px;
+		padding: 9px 12px 10px;
 		border-radius: 10px;
-		background: var(--color-panel);
-		box-shadow: inset 0 0 0 0.5px var(--color-line);
-		outline-offset: 2px;
+		outline-offset: 1px;
+		transition: background-color 150ms;
 	}
-	html.light .clip {
-		box-shadow: inset 0 0 0 0.5px var(--color-line), 0 1px 2px rgb(0 0 0 / 0.04);
+	.clip > * {
+		grid-column: 1;
 	}
-	/* Hover: a breath lighter in the dark, darker in the light. */
-	.clip::after {
-		content: "";
-		position: absolute;
-		inset: 0;
-		border-radius: inherit;
-		pointer-events: none;
-		background: var(--color-text);
-		opacity: 0;
-		transition: opacity 150ms;
+	.clip:hover {
+		background: var(--color-fill);
 	}
-	.clip:hover::after {
-		opacity: 0.025;
-	}
-	.clip.editing,
-	html.light .clip.editing {
+	/* Being changed: the composer, in a panel of its own. */
+	.clip.editing {
+		display: block;
+		max-width: calc(var(--note-measure) + 32px);
+		margin: 4px -16px;
 		padding: 14px 16px 12px;
+		background: var(--color-panel);
 		box-shadow: inset 0 0 0 0.5px var(--color-line), 0 0 0 2px color-mix(in srgb, var(--color-accent) 50%, transparent);
 	}
 	.composer.edit .composer-pic {
 		margin: 0 0 10px;
 	}
-	.clip.editing::after {
-		display: none;
-	}
 	.clip-pic {
 		display: block;
-		width: 100%;
+		width: min(100%, 340px);
+		margin: 4px 0 9px;
 		overflow: hidden;
-		border-radius: 10px 10px 0 0;
+		border-radius: 8px;
 		background: var(--color-fill);
 	}
 	.clip-pic > img {
@@ -2664,12 +2682,6 @@ html:has([data-quicklook]) .wall-cap {
 		object-fit: cover;
 		object-position: top;
 	}
-	.clip-body {
-		padding: 14px 16px 0;
-	}
-	.clip-pic + .clip-body {
-		padding-top: 12px;
-	}
 	.clip-words {
 		font-size: 15px;
 		line-height: 1.5;
@@ -2678,14 +2690,14 @@ html:has([data-quicklook]) .wall-cap {
 		color: var(--color-text);
 		user-select: text;
 	}
+	.clip .clip-words {
+		font-size: 17px;
+		line-height: 1.5;
+	}
 	.clip-words.clamp {
 		display: -webkit-box;
 		overflow: hidden;
 		-webkit-box-orient: vertical;
-	}
-	.clip-body.short .clip-words {
-		font-size: 18px;
-		line-height: 1.38;
 	}
 	.clip.why .clip-words {
 		font-style: italic;
@@ -2706,21 +2718,15 @@ html:has([data-quicklook]) .wall-cap {
 	.clip-more:hover {
 		color: var(--color-text);
 	}
+	/* Under the words: the works it's on, and which of an entry's texts it is. */
 	.clip-foot {
 		display: flex;
-		align-items: flex-start;
-		gap: 10px;
-		padding: 11px 16px 12px;
-		font-size: 11.5px;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 5px 14px;
+		margin-top: 7px;
+		font-size: 12px;
 		color: var(--color-text-2);
-	}
-	.clip-works {
-		display: flex;
-		flex: 1;
-		flex-direction: column;
-		align-items: flex-start;
-		gap: 5px;
-		min-width: 0;
 	}
 	.clip-work {
 		display: flex;
@@ -2740,17 +2746,12 @@ html:has([data-quicklook]) .wall-cap {
 		color: var(--color-text);
 	}
 	.clip-work-pos,
-	.clip-more-works {
+	.clip-more-works,
+	.clip-label {
 		flex: none;
 		color: var(--color-text-3);
 	}
-	.clip-when {
-		flex: none;
-		margin-left: auto;
-		line-height: 21px;
-		white-space: nowrap;
-		color: var(--color-text-3);
-	}
+	/* Delete on a note of the work page's (the list's is one of .clip-acts). */
 	.clip-del {
 		position: absolute;
 		top: 8px;
@@ -2773,14 +2774,26 @@ html:has([data-quicklook]) .wall-cap {
 		width: 9px;
 		height: 9px;
 	}
-	.clip:hover > .clip-del,
-	.clip:focus-within > .clip-del,
 	.wnote:hover > .clip-del,
 	.wnote:focus-within > .clip-del {
 		opacity: 1;
 	}
 	.clip-del:hover {
 		color: var(--color-danger);
+	}
+	/* A narrow window has no margin to spare: the date goes over its notes. */
+	@media (max-width: 900px) {
+		.commonplace .composer.wall {
+			margin-left: 0;
+		}
+		.note-day {
+			grid-template-columns: minmax(0, 1fr);
+		}
+		.note-date {
+			position: static;
+			padding: 0 0 2px;
+			text-align: left;
+		}
 	}
 
 	/* the work page's Notes */

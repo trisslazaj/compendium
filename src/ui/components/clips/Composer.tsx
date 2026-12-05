@@ -4,7 +4,7 @@ import { useUiActions } from "../../state";
 import { clipImageInput, clipImageSrc } from "../../lib/clips";
 import { isSquare } from "../../lib/kinds";
 import { Cover } from "../Cover";
-import { findAtQuery, isShortNote, removeAtQuery } from "./layout";
+import { findAtQuery, removeAtQuery } from "./layout";
 import { NotePicker } from "./NotePicker";
 import { RelatedGlyph, relatedMeta, relatedTitle } from "./related";
 import type { ClipDraft } from "./useClipActions";
@@ -265,8 +265,6 @@ const relateButton = (
 					ref={field}
 					value={body}
 					rows={1}
-					// A short note on the wall reads larger; while it's edited it keeps that size.
-					className={variant === "edit" && isShortNote(body.trim()) ? "short" : undefined}
 					placeholder={placeholder}
 					spellCheck
 					aria-label={placeholder}
@@ -359,7 +357,7 @@ const relateButton = (
 
 /**
  * The picture's preview box: in a card being edited, the card's width at the picture's shape; in
- * the wall's and the work page's fields, a modest thumbnail (at most 180 px tall) at its shape.
+ * the list's and the work page's fields, a modest thumbnail (at most 180 px tall) at its shape.
  */
 function previewBox(variant: "wall" | "edit" | "line", w: number, h: number): React.CSSProperties {
 	if (variant === "edit") return { aspectRatio: `${w} / ${h}` };

@@ -3,14 +3,14 @@ import { createPortal } from "react-dom";
 import type { ClipView } from "../../../shared/rpc";
 import { edgePoint, hang, threadBetween, type Box } from "./map/layout";
 
-// Relating two notes on the wall by hand (docs/SPEC.md, "Commonplace", Related notes). A card's
-// relate button starts it: a thread comes out of that card and follows the pointer, and the next
+// Relating two notes in the list by hand (docs/SPEC.md, "Commonplace", Related notes). A note's
+// relate button starts it: a thread comes out of that note and follows the pointer, and the next
 // note you click is tied to it. Dragging from the button to the other note and letting go does the
 // same in one move. Esc, or a click on anything that isn't a note, puts the thread away. From the
 // keyboard: the button, then Tab to the other note and ↩.
 //
-// The wall's cards are found in the page by the id their cell carries (Wall.tsx, data-cell), so the
-// cards themselves don't re-render while the thread moves.
+// The list's notes are found in the page by the id their cell carries (NoteList.tsx, data-cell), so
+// the notes themselves don't re-render while the thread moves.
 
 const cellAt = (x: number, y: number) => document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-cell]") ?? null;
 const cardOf = (cell: Element | null) => cell?.querySelector<HTMLElement>(".clip") ?? null;
@@ -20,7 +20,7 @@ const boxOf = (el: Element): Box => {
 	return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height };
 };
 
-/** A ring out from a card, once: the note you jumped to, or the two just tied. */
+/** A ring out from a note, once: the note you jumped to, or the two just tied. */
 export function flashCard(id: string) {
 	const card = cardOf(cellOf(id));
 	if (!card) return false;
@@ -97,7 +97,7 @@ export function useLinking(relate: (from: ClipView, to: string) => Promise<boole
 			}
 		};
 		const end = () => setFrom(null);
-		/** Swallows the click that follows a release, so the card under it doesn't open. */
+		/** Swallows the click that follows a release, so the note under it doesn't open. */
 		const swallowClick = () => {
 			const swallow = (e: Event) => {
 				e.preventDefault();
@@ -112,7 +112,7 @@ export function useLinking(relate: (from: ClipView, to: string) => Promise<boole
 			if (!to) return;
 			void live.current(from, to).then((ok) => {
 				if (!ok) return;
-				// Once the wall has drawn the relation on both cards.
+				// Once the list has drawn the relation under both notes.
 				setTimeout(() => {
 					flashCard(from.id);
 					flashCard(to);

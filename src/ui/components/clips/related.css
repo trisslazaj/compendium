@@ -1,7 +1,7 @@
 /*
   Notes related to each other, wherever that shows outside the map: the composer's "Relate to…" and
-  its chips, the list of notes it opens, the related notes under a wall card's foot, the thread that
-  relates two cards by hand (useLinking.tsx), and "2 related" on the work page. Kept beside its
+  its chips, the list of notes it opens, the related notes under a note in the list, the thread that
+  relates two notes by hand (useLinking.tsx), and "2 related" on the work page. Kept beside its
   components (related.tsx, NotePicker.tsx) rather than in theme.css; it uses the same tokens.
 */
 
@@ -95,28 +95,24 @@
 	color: var(--color-accent);
 }
 
-/* --- on the wall ---------------------------------------------------------------------------------
-   Under a card's foot: the notes it's related to, each by its first words, in the notes' own serif. */
-.clip-foot:has(+ .clip-rel) {
-	padding-bottom: 9px;
-}
+/* --- in the list ---------------------------------------------------------------------------------
+   Under a note: the notes it's related to, each by its first words, in the notes' own serif. */
 .clip-rel {
 	display: flex;
 	flex-direction: column;
-	margin: 0 10px 8px;
-	padding-top: 6px;
-	border-top: 0.5px solid var(--color-line);
+	align-items: flex-start;
+	margin: 5px 0 0 -6px;
 }
 .clip-rel-row {
 	display: flex;
 	align-items: center;
 	gap: 8px;
-	width: 100%;
+	max-width: 100%;
 	min-width: 0;
-	height: 25px;
-	padding: 0 6px;
+	height: 24px;
+	padding: 0 8px 0 6px;
 	border-radius: 6px;
-	font: 13px/1.3 var(--font-serif);
+	font: 13.5px/1.3 var(--font-serif);
 	text-align: left;
 	color: var(--color-text-2);
 }
@@ -132,7 +128,7 @@
 }
 .clip-rel-row:hover {
 	color: var(--color-text);
-	background: var(--color-fill);
+	background: var(--color-fill-2);
 }
 .clip-rel-row:hover .rel-glyph {
 	color: var(--color-accent);
@@ -142,13 +138,15 @@
 	color: var(--color-text-3);
 }
 
-/* What a card offers when pointed at, in its foot between the works and the date: show it on the
-   map, relate it to another note. The room is always kept, so nothing shifts when they appear. */
+/* What a note offers when pointed at, past its words at the right: show it on the map, relate it
+   to another note, delete it. */
 .clip-acts {
+	grid-column: 2;
+	grid-row: 1 / span 6;
+	align-self: start;
+	justify-self: end;
 	display: flex;
-	flex: none;
 	gap: 2px;
-	margin: -1px -4px -1px 0;
 	opacity: 0;
 	transition: opacity 150ms;
 }
@@ -160,8 +158,8 @@
 .clip-act {
 	display: grid;
 	place-items: center;
-	width: 24px;
-	height: 23px;
+	width: 26px;
+	height: 24px;
 	border-radius: 6px;
 	color: var(--color-text-3);
 }
@@ -169,15 +167,22 @@
 	width: 12px;
 	height: 12px;
 }
+.clip-act > svg:not(.rel-glyph) {
+	width: 9px;
+	height: 9px;
+}
 .clip-act:hover {
 	color: var(--color-text);
-	background: var(--color-fill);
+	background: var(--color-fill-2);
 }
-.clip.link-from .clip-act:last-child {
+.clip-act.delete:hover {
+	color: var(--color-danger);
+}
+.clip.link-from .clip-act.relate {
 	color: var(--color-accent);
 }
 
-/* The card a related note's line points at; the note you jumped to, and the two just tied. */
+/* The note a related note's line points at; the note you jumped to, and the two just tied. */
 .clip.peek,
 .clip.link-over,
 .clip.link-from {

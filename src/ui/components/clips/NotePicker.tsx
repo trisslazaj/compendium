@@ -7,7 +7,7 @@ import { asRelated, relatedMeta, relatedTitle } from "./related";
 
 // "Relate to…": a small list for choosing another note, by its words. It has its own field, since a
 // note has no title to type after a sign the way @ takes a work's: with nothing typed it offers your
-// newest notes, and typing searches them (the wall's own search). ↑ ↓ and ↩ pick, Esc closes.
+// newest notes, and typing searches them (the list's own search). ↑ ↓ and ↩ pick, Esc closes.
 
 const ROWS = 6;
 

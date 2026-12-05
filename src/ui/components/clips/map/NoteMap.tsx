@@ -8,7 +8,7 @@ import { relDay } from "../../../lib/format";
 import { useKeys } from "../../../lib/keys";
 import { isSquare } from "../../../lib/kinds";
 import { Cover } from "../../Cover";
-import { WorkLine } from "../ClipCard";
+import { WorkLine } from "../ClipRow";
 import { ClipText } from "../ClipText";
 import { Composer, XIcon, type PickedWork } from "../Composer";
 import { Lightbox } from "../Lightbox";
@@ -16,18 +16,19 @@ import { NotePicker } from "../NotePicker";
 import { ENTRY_LABEL, RelatedGlyph, relatedMeta, relatedTitle } from "../related";
 import { useClipActions } from "../useClipActions";
 import { ease, fitBounds, lerpCamera, minZoom, toMap, toScreen, zoomAt, type Bounds, type Camera } from "./camera";
-import { distanceToThread, edgePoint, fold, guessHeight, hang, layoutNoteMap, nearestInDirection, noteShape, threadBetween, type Box, type Dir, type NoteShape, type Thread } from "./layout";
+import { distanceToThread, edgePoint, fold, guessHeight, guessMini, hang, layoutNoteMap, nearestInDirection, noteShape, threadBetween, type Box, type Dir, type NoteShape, type Size, type Thread } from "./layout";
 import "./notemap.css";
 
-// The Commonplace's map (docs/SPEC.md, "Commonplace", The map): the same notes as the wall, gathered
+// The Commonplace's map (docs/SPEC.md, "Commonplace", The map): the same notes as the list, gathered
 // into one cluster by what you've related. Every thread is one you tied. Notes you've related sit
 // together in the middle; the rest are packed around them. A card is as big as what it says. Drag
 // one note onto another to relate them; click one to read it, see what it's related to and change
 // that; point at a thread to cut it. Search and the work filter don't move anything: they keep the
-// matching notes lit and dim the rest.
+// matching notes lit and dim the rest. Collapsed (the switch bottom right), every card is one line,
+// its first words, and the same map takes a fraction of the room.
 //
 // Cards are ordinary elements in one layer that the camera moves and scales, so text stays text
-// (sharp, selectable by assistive tech) and a card looks like the wall's. Each is measured once it's
+// (sharp, selectable by assistive tech) and a card reads like the list's notes. Each is measured once it's
 // drawn (its height follows its words), and the map is laid out from those sizes before it paints.
 // Only the camera is kept out of React state: panning and pinching write the layer's transform
 // directly.
@@ -40,8 +41,13 @@ const PAD = 44;
 
 /** Where you were, kept while the app is open: the camera (for the same notes and relations) and the selection. */
 const remembered = { cam: null as Camera | null, sig: "", selected: null as string | null };
-/** Card heights measured on any visit, by note: coming back, the map is laid out right in its first frame. */
-const measured = new Map<string, number>();
+/** Card sizes measured on any visit, by note and by whether it was collapsed: coming back, the map is laid out right in its first frame. */
+const measured = new Map<string, Size>();
+const sizeKey = (mini: boolean, id: string) => `${mini ? "mini" : "full"}:${id}`;
+/** Whether the cards are collapsed, remembered on this Mac like the theme. */
+const MINI_KEY = "compendium-map-collapsed";
+/** Collapsed cards sit this much closer together than full ones. */
+const MINI_SPACING = 0.6;
 /** How near the pointer comes to a thread to pick it out, and how far it can stray before letting go (screen pixels). */
 const THREAD_NEAR = 9;
 const THREAD_FAR = 30;
@@ -59,7 +65,7 @@ export function NoteMap({
 	workId: string | null;
 	/** "Search notes": the notes saying it stay lit. */
 	query: string;
-	/** A note to open on (the wall's "2 related"). */
+	/** A note to open on (the list's "show on the map", the work page's "2 related"). */
 	focusNote: string | null;
 	/** The work a new note starts attached to, when the map is kept to one. */
 	filterWork: PickedWork | null;
@@ -79,11 +85,16 @@ export function NoteMap({
 		}
 		return out;
 	}, [map.data, index]);
+	const [mini, setMini] = useState(() => localStorage.getItem(MINI_KEY) === "1");
 	// A card is as wide as its words ask (noteShape) and as tall as it turns out, measured below.
+	// Collapsed, it's one line as long as its first words: both ways measured.
 	const shapes = useMemo(() => notes.map(noteShape), [notes]);
-	const [heights, setHeights] = useState<ReadonlyMap<string, number>>(() => new Map(measured));
-	const sizes = useMemo(() => notes.map((n, i) => ({ w: shapes[i]!.width, h: heights.get(n.id) ?? guessHeight(n, shapes[i]!) })), [notes, shapes, heights]);
-	const layout = useMemo(() => layoutNoteMap(sizes, pairs), [sizes, pairs]);
+	const [known, setKnown] = useState<ReadonlyMap<string, Size>>(() => new Map(measured));
+	const sizes = useMemo(
+		() => notes.map((n, i) => known.get(sizeKey(mini, n.id)) ?? (mini ? guessMini(n) : { w: shapes[i]!.width, h: guessHeight(n, shapes[i]!) })),
+		[notes, shapes, known, mini],
+	);
+	const layout = useMemo(() => layoutNoteMap(sizes, pairs, mini ? MINI_SPACING : 1), [sizes, pairs, mini]);
 	const threads = useMemo(() => {
 		const box = (i: number): Box => ({ x: layout.x[i]!, y: layout.y[i]!, w: layout.w[i]!, h: layout.h[i]! });
 		return pairs.map(([a, b]) => ({ a, b, ...threadBetween(box(a), box(b)) }));
@@ -146,21 +157,42 @@ export function NoteMap({
 		if (live.current.hot) setHot(null);
 	}, []);
 
-	// Every card's height, read before the map paints; one that changed lays the map out again, still
-	// before paint. (A card's height depends only on its note, so this runs when the notes change.)
+	// Every card's size, read before the map paints; one that changed lays the map out again, still
+	// before paint. (A card's size depends only on its note and on whether it's collapsed, so this
+	// runs when either changes.)
 	useLayoutEffect(() => {
 		const el = layer.current;
 		if (!el) return;
-		let next: Map<string, number> | null = null;
+		let next: Map<string, Size> | null = null;
 		for (const card of el.querySelectorAll<HTMLElement>("[data-note]")) {
-			const id = card.dataset.note!;
-			const h = card.offsetHeight;
-			if (!h) continue;
-			measured.set(id, h);
-			if (heights.get(id) !== h) (next ??= new Map(heights)).set(id, h);
+			const key = sizeKey(mini, card.dataset.note!);
+			const size = { w: card.offsetWidth, h: card.offsetHeight };
+			if (!size.h) continue;
+			const was = known.get(key);
+			if (was?.w === size.w && was.h === size.h) continue;
+			measured.set(key, size);
+			(next ??= new Map(known)).set(key, size);
 		}
-		if (next) setHeights(next);
-	}, [notes, heights]);
+		if (next) setKnown(next);
+	}, [notes, known, mini]);
+
+	// Collapsing or opening the cards changes the whole map's size: once it has been laid out from
+	// the cards as they now are, show it from where it opens.
+	const reframe = useRef(false);
+	const toggleMini = (to: boolean) => {
+		if (to === mini) return;
+		localStorage.setItem(MINI_KEY, to ? "1" : "0");
+		reframe.current = true;
+		setMini(to);
+	};
+	useEffect(() => {
+		if (!reframe.current || !view.current.ready || !notes.every((n) => known.has(sizeKey(mini, n.id)))) return;
+		reframe.current = false;
+		const i = selectedId ? index.get(selectedId) : undefined;
+		fly(home(), 420);
+		if (i !== undefined) setTimeout(() => reveal(i), 440);
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [layout]);
 	useEffect(() => {
 		if (!notes.length) return;
 		let inner = 0;
@@ -287,7 +319,7 @@ export function NoteMap({
 		[sig, stopFly],
 	);
 
-	// A note to show once the map has it and has been laid out: the one the wall sent you to, one just
+	// A note to show once the map has it and has been laid out: the one the list sent you to, one just
 	// made, or one whose relations just changed.
 	const pending = useRef<{ id: string; how: "thread" | "reveal" } | null>(focusNote ? { id: focusNote, how: "thread" } : null);
 	// A selection that's gone (deleted, or its entry's text emptied) closes its card. Not one that's
@@ -316,7 +348,7 @@ export function NoteMap({
 	const litKey = lit ? [...lit].join(",") : "";
 	const firstLit = useRef(true);
 	useEffect(() => {
-		// Not on opening: the camera is where you left it (or on the note the wall sent you to).
+		// Not on opening: the camera is where you left it (or on the note the list sent you to).
 		if (firstLit.current) {
 			firstLit.current = false;
 			if (!query.trim()) return;
@@ -629,7 +661,7 @@ export function NoteMap({
 		return (
 			<div className="nmap">
 				<div className="wall-empty">
-					<b>Nothing kept yet</b>A quote, a thought, a picture or a link: write one on the wall and it shows up here.
+					<b>Nothing kept yet</b>A quote, a thought, a picture or a link: write one in the list and it shows up here.
 					<br />
 					Notes you relate to each other are drawn together.
 				</div>
@@ -671,6 +703,7 @@ export function NoteMap({
 							key={n.id}
 							note={n}
 							shape={shapes[i]!}
+							mini={mini}
 							left={layout.x[i]! - layout.w[i]! / 2}
 							top={layout.y[i]! - layout.h[i]! / 2}
 							selected={n.id === selectedId}
@@ -857,6 +890,20 @@ export function NoteMap({
 				</aside>
 			)}
 
+			<div className="nmap-size" role="group" aria-label="Cards">
+				<button type="button" aria-pressed={!mini} title="Show each note in full" aria-label="Show each note in full" onClick={() => toggleMini(false)}>
+					<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+						<rect x="2.5" y="3" width="11" height="10" rx="2" />
+						<path d="M5 6.3h6M5 8.7h4" />
+					</svg>
+				</button>
+				<button type="button" aria-pressed={mini} title="Collapse each note to one line" aria-label="Collapse each note to one line" onClick={() => toggleMini(true)}>
+					<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+						<rect x="2.5" y="3.2" width="8" height="3.6" rx="1.8" />
+						<rect x="5.5" y="9.2" width="8" height="3.6" rx="1.8" />
+					</svg>
+				</button>
+			</div>
 			<div className="nmap-zoom" role="group" aria-label="Zoom">
 				<button type="button" title="Zoom out" onClick={() => fly(zoomAt(view.current.cam, view.current.w, view.current.h, view.current.w / 2, view.current.h / 2, 1 / 1.5, minZoom(fitK())), 200)}>
 					<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
@@ -882,11 +929,13 @@ export function NoteMap({
 /**
  * A note on the map: a card as big as what it says. Its picture at its own shape, its words in the
  * serif (a few words are set larger), and a quiet foot: the work it's on, or when it was written,
- * and what it is when it's an entry's text.
+ * and what it is when it's an entry's text. Collapsed, it's one line: the work's tiny cover (or the
+ * picture's) and the note's first words.
  */
 const MapCard = memo(function MapCard({
 	note,
 	shape,
+	mini,
 	left,
 	top,
 	selected,
@@ -901,6 +950,8 @@ const MapCard = memo(function MapCard({
 }: {
 	note: ClipView;
 	shape: NoteShape;
+	/** Collapsed: one line, the note's first words. */
+	mini: boolean;
 	/** The card's top left corner on the map. */
 	left: number;
 	top: number;
@@ -918,7 +969,8 @@ const MapCard = memo(function MapCard({
 }) {
 	const work = note.works[0];
 	const label = note.source === "clip" ? null : ENTRY_LABEL[note.source];
-	const flags = [shape.big && "big", note.image && !note.body && "only", note.source === "entry_why" && "why", selected && "sel", kin && "kin", tied && "tied", dim && "dim", dragging && "from", drop && "drop"];
+	const flags = [mini ? "mini" : shape.big && "big", note.image && !note.body && "only", note.source === "entry_why" && "why", selected && "sel", kin && "kin", tied && "tied", dim && "dim", dragging && "from", drop && "drop"];
+	const first = note.body.trim().split("\n")[0] ?? "";
 	return (
 		<div
 			data-note={note.id}
@@ -927,7 +979,9 @@ const MapCard = memo(function MapCard({
 			aria-pressed={selected}
 			aria-label={`${label ? `${label}: ` : ""}${note.body ? note.body.slice(0, 120) : "A picture"}${work ? `, on ${work.title}` : ""}${note.related.length ? `, related to ${note.related.length}` : ""}`}
 			className={["ncard", ...flags.filter(Boolean)].join(" ")}
-			style={{ width: shape.width, transform: `translate(${left}px, ${top}px)` }}
+			// Collapsed, the whole note is a pause of the pointer away.
+			title={mini && note.body.length > first.length ? (note.body.length > 400 ? `${note.body.slice(0, 400)}…` : note.body) : undefined}
+			style={{ width: mini ? undefined : shape.width, transform: `translate(${left}px, ${top}px)` }}
 			onPointerEnter={() => onHover(note.id)}
 			onPointerLeave={() => onHover(null)}
 			onKeyDown={(e) => {
@@ -942,25 +996,38 @@ const MapCard = memo(function MapCard({
 				}
 			}}
 		>
-			{note.image && <img className="ncard-pic" style={{ height: shape.picture }} src={clipImageSrc(note.image)} alt="" loading="lazy" decoding="async" draggable={false} />}
-			{note.body && (
-				<p className="ncard-body serif" style={{ WebkitLineClamp: shape.lines }}>
-					{note.body.length > 640 ? `${note.body.slice(0, 640)}…` : note.body}
-				</p>
-			)}
-			{(note.body || work) && (
-				<div className="ncard-foot">
-					{work ? (
-						<>
-							<Cover title={work.title} kind={work.kind} src={work.thumb} width={isSquare(work.kind) ? 14 : 11} className="flat" />
-							<span className="ncard-work">{work.title}</span>
-							{note.works.length > 1 && <span className="ncard-more">+{note.works.length - 1}</span>}
-						</>
+			{mini ? (
+				<>
+					{note.image ? (
+						<img className="ncard-thumb" src={clipImageSrc(note.image)} alt="" loading="lazy" decoding="async" draggable={false} />
 					) : (
-						<span className="ncard-work">{relDay(note.createdAt)}</span>
+						work && <Cover title={work.title} kind={work.kind} src={work.thumb} width={isSquare(work.kind) ? 14 : 11} className="flat" />
 					)}
-					{label && <span className="ncard-label">{label}</span>}
-				</div>
+					<span className="ncard-line serif">{first || (note.image ? "A picture" : "")}</span>
+				</>
+			) : (
+				<>
+					{note.image && <img className="ncard-pic" style={{ height: shape.picture }} src={clipImageSrc(note.image)} alt="" loading="lazy" decoding="async" draggable={false} />}
+					{note.body && (
+						<p className="ncard-body serif" style={{ WebkitLineClamp: shape.lines }}>
+							{note.body.length > 640 ? `${note.body.slice(0, 640)}…` : note.body}
+						</p>
+					)}
+					{(note.body || work) && (
+						<div className="ncard-foot">
+							{work ? (
+								<>
+									<Cover title={work.title} kind={work.kind} src={work.thumb} width={isSquare(work.kind) ? 14 : 11} className="flat" />
+									<span className="ncard-work">{work.title}</span>
+									{note.works.length > 1 && <span className="ncard-more">+{note.works.length - 1}</span>}
+								</>
+							) : (
+								<span className="ncard-work">{relDay(note.createdAt)}</span>
+							)}
+							{label && <span className="ncard-label">{label}</span>}
+						</div>
+					)}
+				</>
 			)}
 		</div>
 	);

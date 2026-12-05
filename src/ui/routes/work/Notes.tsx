@@ -4,7 +4,7 @@ import { useNavigate } from "@tanstack/react-router";
 import type { ClipView } from "../../../shared/rpc";
 import { api } from "../../rpc";
 import { ClipText } from "../../components/clips/ClipText";
-import { WorkLine } from "../../components/clips/ClipCard";
+import { WorkLine } from "../../components/clips/ClipRow";
 import { Composer, XIcon } from "../../components/clips/Composer";
 import { Lightbox } from "../../components/clips/Lightbox";
 import { useClipActions } from "../../components/clips/useClipActions";

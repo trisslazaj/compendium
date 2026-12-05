@@ -6,7 +6,7 @@ import "./related.css";
 // draws them: what a related note is called on a chip or a row, and the small mark that stands for
 // a relation wherever one is shown.
 
-/** What an entry's text is called on the wall, in the footer. The work page labels them the same. */
+/** What an entry's text is called in the list, after its work. The work page labels them the same. */
 export const ENTRY_LABEL = { entry_note: "Your take", entry_why: "What it changed" } as const;
 
 /** A note as another note's chip shows it: the same shape the core sends in ClipView.related. */
@@ -44,8 +44,8 @@ export const MapGlyph = () => (
 );
 
 /**
- * Under a note on the wall: the notes it's related to, each by its first words. A click goes to that
- * note (on the wall if it's there, else on the map); pointing at one shows which card it is. Past
+ * Under a note in the list: the notes it's related to, each by its first words. A click goes to that
+ * note (in the list if it's there, else on the map); pointing at one shows which note it is. Past
  * three, the rest are a count that opens the note on the map.
  */
 export function RelatedLines({
