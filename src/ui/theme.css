@@ -1353,152 +1353,147 @@ textarea,
 		color: var(--color-text-3);
 	}
 
-	/* --- tiers (routes/Tiers.tsx) ---------------------------------------------------------
-	   One wall of covers where size is the rating: five stars biggest, each half star down a step
-	   smaller, sized by lib/tierFit.ts so the whole wall fits the window. No headings and no lines:
-	   a tier's stars sit in the margin beside its first row. The margin's width and the gaps arrive
-	   as --tb-* from Tiers.tsx, where the fit sums the same numbers. The stars are a button: they
-	   open the tier to full-size rows (.trow), with a heading, and close it again. */
-
-	.tband {
-		display: grid;
-		grid-template-columns: var(--tb-mark) minmax(0, 1fr);
-		column-gap: var(--tb-gap);
-		align-items: start;
+	/* The tier index has a cloth book cover, a copperplate and a ruled text block. */
+	.tier-folio {
+		container-type: inline-size;
+		--folio-gutter: clamp(20px, 4.6cqi, 64px);
+		--folio-ink: color-mix(in srgb, var(--color-text) 93%, #dfbd9b);
 	}
-	.tband + .tband {
-		margin-top: var(--tb-tier-gap);
-	}
-	.tband-h {
+	.tier-front {
+		position: relative;
+		isolation: isolate;
+		overflow: hidden;
+		background-color: #3d252b;
+		background-image: radial-gradient(ellipse at 79% 45%, #673c3c, transparent 57%),
+			repeating-linear-gradient(5deg, transparent 0 2px, rgb(255 224 195 / 0.021) 2px 3px);
+		color: #f6e9d8;
+		min-height: clamp(158px, 21cqi, 230px);
 		display: flex;
 		align-items: center;
-		min-width: 0;
-		margin-left: -8px;
-		padding: 0 8px;
-		border-radius: 7px;
-		text-align: left;
-		transition: background-color 150ms;
+		padding: 24px var(--folio-gutter);
 	}
-	.tband-h:hover {
-		background: var(--color-fill);
+	.tier-front::before, .tier-front::after {
+		content: "";
+		position: absolute;
+		left: var(--folio-gutter);
+		right: var(--folio-gutter);
+		height: 1px;
+		background: rgb(250 199 147 / 0.3);
 	}
-	.tband-top {
-		display: flex;
-		align-items: baseline;
-		min-width: 0;
+	.tier-front::before { top: 12px; }
+	.tier-front::after { bottom: 12px; }
+	.tier-front-type { position: relative; z-index: 1; width: 59%; overflow-wrap: anywhere; }
+	.tier-front[data-engraving="false"] .tier-front-type { width: 100%; }
+	.tier-front h1 {
+		font: 400 clamp(44px, 7.6cqi, 106px)/0.94 var(--font-serif);
+		letter-spacing: -0.065em;
+		text-wrap: balance;
 	}
-	.tband-top .stars-t {
-		font: 500 11.5px/1 var(--font-sans);
-		color: var(--color-accent);
-		letter-spacing: 0.04em;
-		white-space: nowrap;
+	.tier-front h1 em { font-weight: 400; color: #f1bea1; }
+	.tier-front p { color: #e2c8bc; font: 500 11px/1.3 var(--font-mono); margin-top: 16px; }
+	.tier-engraving {
+		position: absolute;
+		width: 42%;
+		right: 1%;
+		top: 0;
+		height: 100%;
+		pointer-events: none;
 	}
-	.tband-un {
-		font: 500 11.5px/1 var(--font-sans);
-		color: var(--color-text-3);
+	.tier-customize {
+		position: absolute; z-index: 2; right: 8px; top: 17px;
+		display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px;
+		color: #e2c8bc; background: #3d252b; opacity: .68;
 	}
-	.tband-n {
-		font: 400 12px/1.2 var(--font-sans);
-		color: var(--color-text-3);
-		font-variant-numeric: tabular-nums;
+	.tier-customize:is(:hover, :focus-visible, [aria-expanded="true"]) { opacity: 1; }
+	.tier-header-editor { padding: 16px var(--folio-gutter); border-bottom: 1px solid var(--color-line); }
+	.tier-header-editor fieldset { min-width: 0; }
+	.tier-header-editor legend { font-weight: 600; padding-bottom: 12px; }
+	.tier-header-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: 12px; }
+	.tier-header-fields label { display: grid; gap: 4px; min-width: 0; color: var(--color-text-2); }
+	.tier-header-fields input { width: 100%; }
+	.tier-header-options, .tier-header-buttons { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 14px; }
+	.tier-header-options { column-gap: 18px; }
+	.tier-header-options label { display: inline-flex; align-items: center; gap: 6px; }
+	.tier-header-buttons .tier-edit { margin-right: auto; }
+	.tier-index { max-width: 1600px; margin: auto; padding: 0 var(--folio-gutter) 48px; }
+	.tier-filters, .tier-filter-actions, .tier-actions, .tier-sort, .tier-editor { display: flex; align-items: center; }
+	.tier-filters { min-height: 57px; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 0; }
+	.tier-filters h2, .tier-shelf h4 {
+		font: 600 10px/1.35 var(--font-mono);
+		color: var(--color-text-2); text-transform: uppercase; letter-spacing: 0.12em;
 	}
-	/* On the wall only the stars show; the rest is the open tier's heading. */
-	.tband:not(.open) .tband-chev,
-	.tband:not(.open) .tband-n,
-	.tband:not(.open) .tband-h > em {
-		display: none;
+	.tier-filter-actions { gap: 16px; }
+	.tier-loved, .tier-edit, .tier-sort { color: var(--color-text-2); font-size: 12px; }
+	.tier-loved, .tier-edit { padding: 5px 0; }
+	.tier-loved span { margin-right: 3px; }
+	.tier-loved[aria-pressed="true"], .tier-edit:hover { color: var(--color-accent); }
+	.tier-loved:hover { color: var(--color-text); }
+	.tier-leaf { border-top: 1px solid var(--color-line); }
+	.tier-leaf:last-child { border-bottom: 1px solid var(--color-line); }
+	.tier-line {
+		display: grid; width: 100%; align-items: center;
+		grid-template-columns: minmax(0, 1fr) 80px 8ch 12px;
+		column-gap: clamp(10px, 2.3cqi, 34px);
+		text-align: left; padding: 14px 3px 15px 0;
+		min-height: 61px;
 	}
-	.tband-c {
-		min-width: 0;
+	.tier-sentence {
+		font: 400 clamp(23px, 3.1cqi, 43px)/1.12 var(--font-serif);
+		color: var(--folio-ink); letter-spacing: -0.034em; overflow-wrap: anywhere;
+		transition: transform 250ms var(--ease-mac), color 160ms;
 	}
-	.tband-r {
-		display: flex;
-		align-items: flex-end;
+	.tier-line:is(:hover,:focus-visible) .tier-sentence, .tier-leaf[data-open="true"] .tier-sentence {
+		color: color-mix(in srgb, var(--color-accent) 66%, var(--color-text));
 	}
-	.tmini {
-		position: relative;
-		flex: none;
+	.tier-line:is(:hover,:focus-visible) .tier-sentence { transform: translateX(4px); }
+	.tier-stars { text-align: right; font-size: 12px; letter-spacing: .12em; color: var(--color-text-2); white-space: nowrap; }
+	.tier-total { text-align: right; font: 12px var(--font-mono); color: var(--color-text-2); }
+	.tier-cross { width: 12px; height: 12px; position: relative; color: var(--color-text-2); }
+	.tier-cross::before, .tier-cross::after {
+		content: ""; position: absolute; left: 1px; top: 5px; width: 10px; height: 1px; background: currentColor;
 	}
-	.tmini:has(> .card[aria-selected="true"]) {
-		z-index: 2;
+	.tier-cross::after { transform: rotate(90deg); transition: transform 220ms var(--ease-mac); }
+	.tier-leaf[data-open="true"] .tier-cross::after { transform: rotate(0); }
+	.tier-leaf[data-unrated="true"] .tier-sentence { font-style: italic; color: var(--color-text-2); }
+	.tier-inside { padding: 0 0 18px; }
+	.tier-actions { gap: 14px; flex-wrap: wrap; }
+	.tier-sort { gap: 6px; margin-left: auto; }
+	.tier-sort select { color: var(--color-text); background: var(--color-fill); border-radius: 5px; padding: 4px 8px; }
+	.tier-sort option { background: var(--color-win); }
+	.tier-edit { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--color-text-3); }
+	.tier-editor { flex-wrap: wrap; flex: 1; gap: 7px; }
+	.tier-editor input { flex: 1 1 185px; min-width: 0; }
+	.tier-editor [role="alert"] { width: 100%; color: var(--color-danger); }
+	.tier-empty { padding: 16px 0 4px; color: var(--color-text-2); }
+	.tier-reading[data-notes="true"] { display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, 30%); gap: 24px; }
+	.tier-note { padding-top: 18px; }
+	.tier-note blockquote {
+		white-space: pre-wrap; overflow-wrap: anywhere; max-height: 14em; overflow: auto; user-select: text;
+		font: italic 20px/1.35 var(--font-serif);
 	}
-	/* The smaller covers: a flatter shadow at rest, and a ring in proportion when one is selected. */
-	.tmini.sm .cover {
-		box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+	.tier-note blockquote::before { content: "“"; color: var(--color-accent); }
+	.tier-note blockquote::after { content: "”"; color: var(--color-accent); }
+	.tier-note figcaption { margin-top: 8px; color: var(--color-text-2); font-size: 12px; }
+	.tier-shelf { padding-top: 16px; }
+	.tier-shelf h4 { margin-bottom: 10px; }
+	.tcovers { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px; }
+	@keyframes tier-plate-in { from { opacity: 0; translate: 10px 0; rotate: -2deg; } }
+	@keyframes tier-page-in { from { opacity: 0; transform: translateY(-6px); } }
+	@media (prefers-reduced-motion: no-preference) {
+		.tier-engraving { animation: tier-plate-in 680ms var(--ease-mac) both; }
+		.tier-inside, .tier-note { animation: tier-page-in 220ms var(--ease-mac) both; }
 	}
-	.tmini.sm .card[aria-selected="true"] .cover {
-		transform: translateY(-2px);
-		box-shadow:
-			0 0 0 2px var(--color-win),
-			0 0 0 4px var(--color-accent),
-			0 12px 22px -10px color-mix(in srgb, var(--c, #000) 85%, transparent),
-			0 4px 10px color-mix(in srgb, var(--color-shadow) 65%, transparent);
+	@media (prefers-reduced-motion: reduce) {
+		.tier-line .tier-sentence, .tier-cross::after { transition: none; }
+		.tier-line:is(:hover,:focus-visible) .tier-sentence { transform: none; }
 	}
-	.tmini[data-edge="start"] .wall-cap {
-		left: 0;
-		translate: none;
-	}
-	.tmini[data-edge="end"] .wall-cap {
-		left: auto;
-		right: 0;
-		translate: none;
-	}
-
-	/* An open tier: the stars become a heading with the tier's label and count, its rows under it. */
-	.tband.open {
-		display: block;
-		padding: 6px 0 20px;
-	}
-	.tband.open .tband-h {
-		align-items: baseline;
-		gap: 9px;
-		margin-bottom: 7px;
-		padding: 5px 10px 6px 8px;
-	}
-	.tband-chev {
-		align-self: center;
-		width: 8px;
-		height: 8px;
-		color: var(--color-text-3);
-		rotate: 90deg;
-	}
-	.tband.open .tband-top {
-		display: contents;
-	}
-	.tband.open .stars-t {
-		order: 1;
-		font-size: 16px;
-		line-height: 1.2;
-	}
-	.tband.open .tband-un {
-		order: 1;
-		font: 600 21px/1.2 var(--font-serif);
-		color: var(--color-text);
-	}
-	.tband.open .tband-h > em {
-		order: 2;
-		font: italic 500 21px/1.2 var(--font-serif);
-	}
-	.tband.open .tband-n {
-		order: 3;
-	}
-	.trow {
-		display: grid;
-		grid-template-columns: 130px minmax(0, 1fr);
-		gap: 16px;
-		padding: 12px 0;
-		border-top: 1px solid var(--color-line);
-	}
-	.trow .tl {
-		padding-top: 4px;
-		font-size: 12px;
-		color: var(--color-text-2);
-	}
-	.tcovers {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: flex-end;
-		gap: 16px;
+	@container (max-width: 580px) {
+		.tier-line { grid-template-columns: minmax(0,1fr) 51px 3ch 10px; gap: 8px; }
+		.tier-count-unit { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+		.tier-stars { font-size: 10px; letter-spacing: 0; }
+		.tier-reading[data-notes="true"] { display: block; }
+		.tier-filter-actions { gap: 10px; }
+		.tier-front h1 em { display: block; }
 	}
 
 	/* --- stats (routes/Stats.tsx, routes/stats/*) ---------------------------------------

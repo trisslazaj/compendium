@@ -1,20 +1,28 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { flushSync } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { EntryCard, TierGroup, TierSection } from "../../shared/rpc";
+import type { TierCard, TierGroup, TierSection } from "../../shared/rpc";
 import { api } from "../rpc";
 import { useUiActions } from "../state";
 import { CoverCard } from "../components/CoverCard";
-import { PageChrome, PopButton, type PopOption } from "../components/Shell";
+import { PageChrome, PopButton } from "../components/Shell";
+import { Stars } from "../components/Stars";
 import { useEntryKeys } from "../lib/cardKeys";
 import { dialogOpen, isTyping } from "../lib/keys";
-import { contentEl, EASE, reducedMotion, useReflow, viewTransition } from "../lib/motion";
+import { libraryMetaQuery } from "../lib/kinds";
+import { contentEl, EASE, reducedMotion, reflow } from "../lib/motion";
 import { useGridSelection, useOpenWork, type GridSelection } from "../lib/selection";
-import { fitWall, sizeOf, tierRows, type Placed, type TierSize, type WallSpec } from "../lib/tierFit";
-import { Stars } from "../components/Stars";
+import { useSaveSetting } from "./settings/parts";
+import { TierHeader } from "./tiers/TierHeader";
 
-type Item = EntryCard & { key: string };
+type Item = TierCard & { key: string };
 type TiersData = { tiers: TierSection[]; unrated: TierGroup[] };
+type Sort = "My order" | "Title" | "Recently rated";
+
+interface Move {
+	entryId: string;
+	beforeId: string | null;
+}
 
 interface Section {
 	id: string;
@@ -24,339 +32,169 @@ interface Section {
 	count: number;
 }
 
-/** Your order inside a tier row: put an entry just before another one (null: at the end). */
-interface Move {
-	entryId: string;
-	beforeId: string | null;
-}
+const remembered = { lovedOnly: false, group: "", open: null as string | null, sort: "My order" as Sort };
+const byTitle = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
 
-/** The wall's measurements (px). The page draws with these and the fit sums them, so they can't drift apart. */
-const WALL = {
-	/** The margin a tier's stars sit in, left of its first row. */
-	mark: 68,
-	/** Between that margin and the covers. */
-	colGap: 12,
-};
-const FIT: WallSpec = { ratio: 0.82, maxWidth: 120, minBase: 30, minWidth: 16, tierGap: 14 };
-/** Half the widest caption under a cover. Nearer an edge of the wall than this, the caption lines up with its cover instead. */
-const CAPTION_HALF = 110;
-/** Covers narrower than this get the lighter shadow and selection ring (.tmini.sm in theme.css). */
-const SMALL = 60;
-
-const remembered = { lovedOnly: false, group: null as string | null, open: null as string | null, room: { w: 0, h: 0 } };
-
-/**
- * Every rated work on one wall, where a cover's size is its rating, then completed-but-unrated: the
- * RATINGS half of your COMPENDIUM. The whole wall fits the window. A tier's stars open it to one
- * row per medium group, with titles, where its covers can be reordered.
- */
 export function TiersPage() {
-	const openWork = useOpenWork();
-	const entryKeys = useEntryKeys();
 	const qc = useQueryClient();
 	const { toast } = useUiActions();
 	const [lovedOnly, setLovedOnly] = useState(remembered.lovedOnly);
 	const [group, setGroup] = useState(remembered.group);
-	const [openId, setOpenId] = useState(remembered.open);
-	useEffect(() => {
-		Object.assign(remembered, { lovedOnly, group, open: openId });
-	}, [lovedOnly, group, openId]);
-
-	const data = useQuery({ queryKey: ["tiers", lovedOnly], queryFn: () => api.tiers({ lovedOnly }), placeholderData: (p) => p });
-	const meta = useQuery({ queryKey: ["libraryMeta"], queryFn: () => api.getLibraryMeta({}) });
-
-	// A move shows at once. It stays applied on top of the data (where, once the server has it, it
-	// changes nothing) until every move has been saved and the tiers fetched again.
+	const [open, setOpen] = useState(remembered.open);
+	const [sort, setSort] = useState<Sort>(remembered.sort);
+	useEffect(() => { Object.assign(remembered, { lovedOnly, group, open, sort }); }, [lovedOnly, group, open, sort]);
+	const data = useQuery({ queryKey: ["tiers", lovedOnly], queryFn: () => api.tiers({ lovedOnly }) });
+	const meta = useQuery(libraryMetaQuery);
+	const save = useSaveSetting();
 	const [moves, setMoves] = useState<Move[]>([]);
 	const saving = useRef(0);
-	const tiersData = useMemo(() => (data.data ? applyMoves(data.data, moves) : undefined), [data.data, moves]);
+	const move = useCallback((m: Move) => {
+		flushSync(() => setMoves((previous) => [...previous, m]));
+		saving.current++;
+		void api.moveInTier(m).then(
+			(r) => { if (!r.ok) toast(r.error, "error"); },
+			(e) => toast(String(e), "error"),
+		).finally(async () => {
+			if (--saving.current > 0) return;
+			await Promise.all(["tiers", "library"].map((key) => qc.invalidateQueries({ queryKey: [key] })));
+			if (saving.current === 0) setMoves([]);
+		});
+	}, [qc, toast]);
 
-	const sections = useMemo<Section[]>(() => {
-		if (!tiersData) return [];
-		const rows = (groups: TierGroup[]) =>
-			groups
-				.filter((g) => !group || g.id === group)
-				.map((g) => ({ id: g.id, name: g.name, cards: g.cards.map((c) => ({ ...c, key: c.workId })) }))
-				.filter((g) => g.cards.length);
-		const out: Section[] = tiersData.tiers.map((t) => ({ id: String(t.rating), rating: t.rating, label: t.label, groups: rows(t.groups), count: 0 }));
-		out.push({ id: "unrated", rating: null, label: "Unrated", groups: rows(tiersData.unrated), count: 0 });
-		for (const s of out) s.count = s.groups.reduce((n, g) => n + g.cards.length, 0);
-		return out.filter((s) => s.count > 0);
-	}, [tiersData, group]);
-
-	// The whole layout slides when the ♥ filter, the media filter, a rating or the order changes.
-	// A drop is the exception: the covers are already where they belong, so it applies at once.
-	const signature = `${lovedOnly}|${group}|${sections.map((s) => `${s.id}:${s.groups.map((g) => g.cards.map((c) => c.key).join(",")).join("/")}`).join("|")}`;
-	const dropping = useRef(false);
-	const shownSections = useReflow(sections, signature, !dropping.current);
-	const shown = useMemo(() => shownSections.flatMap((s) => s.groups.flatMap((g) => g.cards)), [shownSections]);
-
-	const sel = useGridSelection(shown, { onOpen: (c) => void openWork(c.workId), onKey: entryKeys.onKey });
-	const rated = sections.filter((s) => s.rating !== null).reduce((n, s) => n + s.count, 0);
-
-	// A drop: rendered right now, so the drag code can tidy up in the same frame.
-	const move = useCallback(
-		(m: Move) => {
-			dropping.current = true;
-			flushSync(() => setMoves((ms) => [...ms, m]));
-			dropping.current = false;
-			saving.current++;
-			void api
-				.moveInTier(m)
-				.then(
-					(r) => {
-						if (!r.ok) toast(r.error, "error");
-					},
-					(e) => toast(String(e), "error"),
-				)
-				.finally(async () => {
-					if (--saving.current > 0) return;
-					await qc.invalidateQueries({ queryKey: ["tiers"] });
-					if (saving.current === 0) setMoves([]);
-				});
-		},
-		[qc, toast],
-	);
-
-	// The wall: the biggest sizes at which every tier is still in the window, and each tier's rows at its size.
-	const page = useRef<HTMLDivElement>(null);
-	const wallEl = useRef<HTMLDivElement>(null);
-	const room = useRoom(page, wallEl);
-	const wall = useMemo(() => {
-		if (!room.w) return null;
-		const width = Math.max(60, room.w - WALL.mark - WALL.colGap);
-		const tiers = shownSections.map((s) => ({ rating: s.rating, count: s.count }));
-		const sizes = fitWall(tiers, width, room.h, FIT);
-		return { width, tiers: tiers.map((t) => ({ size: sizeOf(sizes, t.rating), rows: tierRows(t.count, width, sizeOf(sizes, t.rating)) })) };
-	}, [room, shownSections]);
-
-	// Opening a tier is the zoom: its covers grow out of the wall into full-size rows, and back.
-	const live = useRef({ openId, sections: shownSections });
-	live.current = { openId, sections: shownSections };
-	const select = sel.select;
-	const toggle = useCallback(
-		(id: string) => {
-			const opening = live.current.openId !== id;
-			const first = opening ? live.current.sections.find((s) => s.id === id)?.groups[0]?.cards[0] : undefined;
-			void viewTransition(() => {
-				flushSync(() => {
-					setOpenId(opening ? id : null);
-					// The selection goes into the tier being opened: the arrows start there, and no small
-					// cover elsewhere on the wall is left with its caption up.
-					if (first) select(first.key);
-				});
-				if (opening) bringIntoView(id);
-			}, "reflow");
-		},
-		[select],
-	);
-	// Esc closes the open tier, once Quick Look and any drag have had their turn with the key.
-	const openShown = sections.some((s) => s.id === openId) ? openId : null;
-	const quickLookOpen = sel.quickLookOpen;
-	useEffect(() => {
-		if (!openShown) return;
-		const onKey = (e: KeyboardEvent) => {
-			if (e.key !== "Escape" || e.defaultPrevented || quickLookOpen || dialogOpen() || isTyping(e.target)) return;
-			e.preventDefault();
-			toggle(openShown);
-		};
-		window.addEventListener("keydown", onKey);
-		return () => window.removeEventListener("keydown", onKey);
-	}, [openShown, quickLookOpen, toggle]);
-
-	const groups = meta.data?.groups ?? [];
-	const mediaOptions: PopOption<string>[] = [
-		{ value: "", label: "All Media", on: !group },
-		"-",
-		...groups.map((g) => ({ value: g.id, label: g.name, on: group === g.id })),
-	];
-	return (
-		<>
-			<PageChrome
-				title="Tiers"
-				subtitle={data.data ? `${rated} rated` : undefined}
-				scope={
-					<>
-						<button type="button" className={`toggle${lovedOnly ? " on" : ""}`} aria-pressed={lovedOnly} onClick={() => setLovedOnly(!lovedOnly)}>
-							<b>♥</b> Only
-						</button>
-						<div className="scope-right">
-							<PopButton value={groups.find((g) => g.id === group)?.name ?? "All Media"} options={mediaOptions} onPick={(v) => setGroup(v || null)} />
-						</div>
-					</>
+	const sections = useMemo(() => {
+		if (!data.data) return [];
+		const { tiers, unrated } = applyMoves(data.data, moves);
+		const section = (rating: number | null, label: string, rows: TierGroup[]): Section => {
+			const groups = rows.filter((g) => (!group || g.id === group) && g.cards.length).map((g) => {
+				const cards = g.cards.map((c) => ({ ...c, key: c.workId }));
+				if (sort === "Title" || (sort === "Recently rated" && rating !== null)) {
+					cards.sort((a, b) => (sort === "Recently rated" ? (b.ratedAt ?? "").localeCompare(a.ratedAt ?? "") : 0) || byTitle.compare(a.title, b.title));
 				}
-			/>
-			<div className="page" ref={page}>
-				{data.data && shownSections.length === 0 && (
-					<div className="empty">
-						<b>Nothing here</b>
-						{lovedOnly || group ? "No rated works match these filters." : "Rate something and it lands in its tier here."}
-					</div>
-				)}
-				<div
-					ref={wallEl}
-					className="twall"
-					style={{ "--tb-mark": `${WALL.mark}px`, "--tb-gap": `${WALL.colGap}px`, "--tb-tier-gap": `${FIT.tierGap}px` } as CSSProperties}
-				>
-					{wall &&
-						shownSections.map((s, i) => {
-							const tier = wall.tiers[i];
-							return tier && <Band key={s.id} section={s} size={tier.size} rows={tier.rows} width={wall.width} open={s.id === openId} onToggle={toggle} sel={sel} onMove={move} />;
-						})}
-				</div>
-			</div>
-		</>
-	);
-}
-
-/**
- * The room the wall has: how wide it is, and how far it is from its top to the bottom of the
- * window. Read again whenever the window or the page changes size.
- */
-function useRoom(page: RefObject<HTMLDivElement | null>, wall: RefObject<HTMLDivElement | null>) {
-	const [room, setRoom] = useState(remembered.room);
-	useLayoutEffect(() => {
-		const content = contentEl();
-		const p = page.current;
-		const el = wall.current;
-		if (!content || !p || !el) return;
-		const read = () => {
-			if (!el.clientWidth) return;
-			const top = el.getBoundingClientRect().top - content.getBoundingClientRect().top + content.scrollTop;
-			const below = parseFloat(getComputedStyle(p).paddingBottom) || 0;
-			const next = { w: el.clientWidth, h: Math.floor(content.clientHeight - top - below) };
-			remembered.room = next;
-			setRoom((r) => (r.w === next.w && r.h === next.h ? r : next));
+				return { ...g, cards };
+			});
+			return { id: String(rating ?? "unrated"), label, rating, groups, count: groups.reduce((n, g) => n + g.cards.length, 0) };
 		};
-		read();
-		const ro = new ResizeObserver(read);
-		ro.observe(content);
-		ro.observe(el);
-		return () => ro.disconnect();
-	}, [page, wall]);
-	return room;
-}
-
-/** After a tier opens: scroll just enough to show all of it, or to its heading when it's taller than the window. */
-function bringIntoView(id: string) {
-	const content = contentEl();
-	const el = document.querySelector<HTMLElement>(`.tband.open[data-tier="${id}"]`);
-	if (!content || !el) return;
-	const c = content.getBoundingClientRect();
-	const r = el.getBoundingClientRect();
-	if (r.top < c.top || r.height > c.height) content.scrollTop += r.top - c.top;
-	else if (r.bottom > c.bottom) content.scrollTop += r.bottom - c.bottom;
-}
-
-/**
- * One tier on the wall: its covers at its size, with its stars in the margin beside the first row.
- * The stars are a button: they open the tier to full-size rows (its label and count in a heading
- * over them), and close it again.
- */
-function Band({
-	section,
-	size,
-	rows,
-	width,
-	open,
-	onToggle,
-	sel,
-	onMove,
-}: {
-	section: Section;
-	size: TierSize;
-	/** The covers' rows, by index into the section's cards in group order (lib/tierFit.ts). */
-	rows: Placed[][];
-	/** How wide the covers' side of the wall is. */
-	width: number;
-	open: boolean;
-	onToggle: (id: string) => void;
-	sel: GridSelection;
-	onMove: (m: Move) => void;
-}) {
-	const cards = useMemo(() => section.groups.flatMap((g) => g.cards), [section]);
-	const what = section.rating !== null ? `${section.label} · ${section.count}` : `${section.count} finished, not rated`;
-	return (
-		<section className={`tband${open ? " open" : ""}`} data-tier={section.id}>
-			<button
-				type="button"
-				className="tband-h"
-				aria-expanded={open}
-				title={open ? "Close (esc)" : what}
-				// On the wall the stars sit level with the middle of the tier's first row.
-				style={open ? undefined : { height: size.height }}
-				onClick={() => onToggle(section.id)}
-			>
-				<svg className="tband-chev" viewBox="0 0 8 8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-					<path d="M2.5 1 5.5 4 2.5 7" />
-				</svg>
-				{section.rating !== null ? (
-					<>
-						<span className="tband-top">
-							<Stars className="stars-t" rating={section.rating} />
-							<span className="tband-n">{section.count}</span>
-						</span>
-						<em>{section.label}</em>
-					</>
-				) : (
-					<>
-						<span className="tband-top">
-							<span className="tband-un">Unrated</span>
-						</span>
-						<span className="tband-n">{section.count} finished, not rated</span>
-					</>
-				)}
-			</button>
-			{open ? (
-				<TierRows section={section} sel={sel} onMove={onMove} />
-			) : (
-				<div className="tband-c">
-					{rows.map((row, i) => (
-						<div key={i} className="tband-r" style={{ marginTop: i ? size.gap : 0 }}>
-							{row.map((p) => {
-								const c = cards[p.index];
-								if (!c) return null;
-								return (
-									<div key={c.key} className={`tmini${p.width < SMALL ? " sm" : ""}`} data-edge={edge(p, width)} style={{ marginLeft: p.gapBefore }}>
-										<CoverCard card={c} width={p.width} variant="wall" bind={sel.bind(c.key)} />
-									</div>
-								);
-							})}
-						</div>
-					))}
-				</div>
-			)}
-		</section>
-	);
-}
-
-/** Which way a cover's caption has to lean so it stays over the wall: off the stars' margin, inside the page. */
-function edge(p: Placed, width: number): "start" | "end" | undefined {
-	const centre = p.x + p.width / 2;
-	if (centre < CAPTION_HALF) return "start";
-	return centre > width - CAPTION_HALF ? "end" : undefined;
-}
-
-/** A tier at full size: one row of covers per medium group, each in your own order. */
-function TierRows({ section, sel, onMove }: { section: Section; sel: GridSelection; onMove: (m: Move) => void }) {
+		return [...tiers.map((t) => section(t.rating, t.label, t.groups)), section(null, "Unrated", unrated)];
+	}, [data.data, group, moves, sort]);
+	const counts = useMemo(() => sections.filter((s) => s.rating !== null).map((s) => s.count), [sections]);
+	const groups = meta.data?.groups ?? [];
+	const toggle = (id: string) => {
+		reflow(() => {
+			const next = open === id ? null : id;
+			setOpen(next);
+			requestAnimationFrame(() => {
+				const heading = document.getElementById(`tier-heading-${id}`);
+				heading?.scrollIntoView({ block: "nearest" });
+			});
+		});
+	};
+	const relabel = (rating: number, label: string) => save(async () => {
+		const { tiers } = await api.getLibraryMeta({});
+		return api.saveTiers({ tiers: tiers.map((t) => t.rating === rating ? { ...t, label } : t) });
+	});
 	return (
 		<>
-			{section.groups.map((g) => (
-				<div key={g.id} className="trow">
-					<div className="tl">{g.name}</div>
-					<Covers
-						cards={g.cards}
-						bind={sel.bind}
-						onPick={sel.select}
-						// The rating decides the tier, so only rated rows can be reordered, and only within themselves.
-						onMove={section.rating !== null && g.cards.length > 1 ? (card, beforeId) => onMove({ entryId: card.entryId, beforeId }) : undefined}
-					/>
+			<PageChrome title="Tiers" />
+			<article className="tier-folio" onKeyDown={(e) => {
+				// A focused control owns its activation keys. The grid handles them on the reading surface.
+				if ((e.target as Element).closest("button, select, input") && ["Enter", " "].includes(e.key)) e.stopPropagation();
+			}}>
+				<TierHeader counts={counts} />
+				<div className="tier-index">
+					<div className="tier-filters">
+						<h2>Rating scale</h2>
+						<div className="tier-filter-actions">
+							<button className="tier-loved" type="button" aria-pressed={lovedOnly} onClick={() => setLovedOnly(!lovedOnly)}><span aria-hidden="true">♥</span> Loved only</button>
+							<PopButton value={groups.find((g) => g.id === group)?.name ?? "All media"} options={[{ value: "", label: "All media", on: !group }, ...groups.map((g) => ({ value: g.id, label: g.name, on: group === g.id }))]} onPick={setGroup} />
+						</div>
+					</div>
+					{data.isPending && <p role="status" className="tier-empty">Loading your scale…</p>}
+					{data.isError && <p role="alert" className="tier-empty">Couldn’t load your scale. <button className="btn" onClick={() => void data.refetch()}>Retry</button></p>}
+					{sections.map((s) => {
+						const expanded = open === s.id;
+						return <section key={s.id} className="tier-leaf" data-open={expanded} data-unrated={s.rating === null}>
+							<h3>
+								<button type="button" className="tier-line" id={`tier-heading-${s.id}`} aria-expanded={expanded}
+									aria-controls={expanded ? `tier-content-${s.id}` : undefined}
+									onClick={() => toggle(s.id)} data-vt={`tier-heading-${s.id}`}>
+									<span className="tier-sentence">{s.label}</span>
+									<span className="tier-stars" aria-label={s.rating ? `${s.rating / 2} ${s.rating === 2 ? "star" : "stars"}` : undefined}><span aria-hidden="true"><Stars rating={s.rating} /></span></span>
+									<span className="tier-total">{s.count}<span className="tier-count-unit"> {s.count === 1 ? "work" : "works"}</span></span>
+									<span className="tier-cross" aria-hidden="true" />
+								</button>
+							</h3>
+							{expanded && <TierContents section={s} sort={sort} onSort={(value) => reflow(() => setSort(value))} onMove={move} onSave={relabel}
+								filtered={!!group || lovedOnly} onClose={() => { document.getElementById(`tier-heading-${s.id}`)?.focus(); toggle(s.id); }} />}
+						</section>;
+					})}
 				</div>
-			))}
+			</article>
 		</>
 	);
 }
 
+function TierContents({ section, sort, onSort, onMove, onSave, filtered, onClose }: {
+	section: Section; sort: Sort; onSort: (s: Sort) => void; onMove: (m: Move) => void;
+	onSave: (rating: number, label: string) => Promise<string | null>; filtered: boolean; onClose: () => void;
+}) {
+	const openWork = useOpenWork();
+	const entryKeys = useEntryKeys();
+	const items = useMemo(() => section.groups.flatMap((g) => g.cards), [section]);
+	const sel = useGridSelection(items, { onOpen: (c) => void openWork(c.workId), onKey: entryKeys.onKey });
+	const selected = items.find((c) => c.key === sel.selectedKey);
+	const [editing, setEditing] = useState(false);
+	const [draft, setDraft] = useState(section.label);
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState<string | null>(null);
+	const editButton = useRef<HTMLButtonElement>(null);
+	const finishEdit = () => {
+		setEditing(false);
+		requestAnimationFrame(() => editButton.current?.focus());
+	};
+	useEffect(() => {
+		const key = (e: KeyboardEvent) => {
+			if (e.key !== "Escape" || editing || e.defaultPrevented || sel.quickLookOpen || isTyping(e.target) || dialogOpen()) return;
+			e.preventDefault();
+			onClose();
+		};
+		window.addEventListener("keydown", key);
+		return () => window.removeEventListener("keydown", key);
+	}, [onClose, sel.quickLookOpen, editing]);
+	const unrated = section.rating === null;
+	const hasNotes = section.rating === 10 && items.some((c) => c.why);
+	return <div className="tier-inside" id={`tier-content-${section.id}`} role="region" aria-labelledby={`tier-heading-${section.id}`}>
+		<div className="tier-actions">
+			{!unrated && !editing && <button type="button" className="tier-edit" ref={editButton} onClick={() => { setDraft(section.label); setError(null); setEditing(true); }}>Edit definition</button>}
+			{editing && <form className="tier-editor" onSubmit={async (e) => {
+				e.preventDefault();
+				if (busy || section.rating === null) return;
+				setBusy(true);
+				const message = await onSave(section.rating, draft.trim());
+				setBusy(false);
+				setError(message);
+				if (!message) finishEdit();
+			}}>
+				<input autoFocus className="field" aria-label="Tier definition" value={draft} required maxLength={80} disabled={busy}
+					onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); finishEdit(); } }} />
+				<button className="btn-primary" disabled={busy || !draft.trim()}>Save</button>
+				<button className="btn" type="button" disabled={busy} onClick={finishEdit}>Cancel</button>
+				{error && <span role="alert">{error}</span>}
+			</form>}
+			{!unrated && section.count > 1 && <label className="tier-sort">Sort by <select value={sort} onChange={(e) => onSort(e.target.value as Sort)}>
+				<option>My order</option><option>Title</option><option>Recently rated</option>
+			</select></label>}
+		</div>
+		{!section.count && <p className="tier-empty">{filtered ? "No works match these filters." : unrated ? "Every finished work has a rating." : "No works at this rating yet."}</p>}
+		<div className="tier-reading" data-notes={hasNotes}><div>
+		{section.groups.map((g) => <div className="tier-shelf" key={g.id}>
+			<h4>{g.name}</h4>
+			<Covers cards={g.cards} bind={sel.bind} onPick={sel.select} onMove={!unrated && sort === "My order" && g.cards.length > 1 ? (c, beforeId) => onMove({ entryId: c.entryId, beforeId }) : undefined} />
+		</div>)}
+		</div>{hasNotes && <aside className="tier-margin">
+			{selected?.why && <figure className="tier-note" key={selected.key}><blockquote>{selected.why}</blockquote><figcaption>{selected.title}</figcaption></figure>}
+		</aside>}</div>
+	</div>;
+}
 /** Applies moves to the tiers data the way the core does, so a move shows before the server answers. */
 function applyMoves(data: TiersData, moves: Move[]): TiersData {
 	if (!moves.length) return data;
@@ -409,7 +247,7 @@ function Covers({
 
 	return (
 		// No native drag of the cover images: it would cancel the pointer drag.
-		<div ref={box} className="tcovers" onPointerDown={onPointerDown} onDragStart={(e) => e.preventDefault()}>
+		<div ref={box} className="tcovers" title={onMove ? "Drag to rank within this medium" : undefined} onPointerDown={onPointerDown} onDragStart={(e) => e.preventDefault()}>
 			{cards.map((c) => (
 				<CoverCard key={c.key} card={c} width={100} variant="tier" bind={bind(c.key)} />
 			))}
