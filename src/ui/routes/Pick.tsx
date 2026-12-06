@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { isBuiltinKind } from "../../shared/kinds";
 import type { BrowseQuery, BrowseSort, CatalogHit, PickFrom, PickLength, PickQuery, PickView } from "../../shared/rpc";
@@ -7,14 +7,16 @@ import { api } from "../rpc";
 import { useUiActions } from "../state";
 import { PageChrome, PopButton, type PopOption } from "../components/Shell";
 import { Cover, coverSrc, HitCover, placeholderColor, previewSrc } from "../components/Cover";
-import { hitKey, hitSubline } from "../components/HitCard";
+import { CoverCard } from "../components/CoverCard";
+import { HitCard, hitKey, hitSubline } from "../components/HitCard";
 import { WhereToFind } from "../components/WhereToFind";
-import { useOpenWork } from "../lib/selection";
-import { useRefreshLibrary } from "../lib/mutations";
+import { useGridSelection, useOpenWork } from "../lib/selection";
+import { reflow, setMorphTarget } from "../lib/motion";
+import { markInLibrary, useRefreshLibrary } from "../lib/mutations";
 import { kindYear } from "../lib/format";
 import { kindInfo } from "../lib/kinds";
-import { DECADES } from "./Browse";
-import { hitVtName } from "./Catalogue";
+import { DECADES, isKeyError, isNetworkError } from "./Browse";
+import { hitVtName, rememberHit } from "./Catalogue";
 
 // Pick (docs/SPEC.md, "Pick"): say what you're in the mood for and get one work back, with the
 // reason it was chosen. From your own library the core chooses (src/core/pick.ts, from your
@@ -75,12 +77,31 @@ export function PickPage() {
 		enabled: !isNew,
 		placeholderData: (prev) => prev,
 	});
-	const another = (entryId: string) => {
+	// Another: the next pick is fetched first; then its cover glides up from the shelf into the banner,
+	// the words cross-fade and the shelf closes the gap (never a one-frame swap).
+	const qc = useQueryClient();
+	const drawing = useRef(false);
+	const another = async (entryId: string) => {
+		if (drawing.current) return;
+		drawing.current = true;
 		// After a full round it starts again from the one just shown.
-		memory.seen = local.data?.wrapped ? [entryId] : [...memory.seen, entryId];
-		memory.draw++;
-		rerender((n) => n + 1);
+		const seen = local.data?.wrapped ? [entryId] : [...memory.seen, entryId];
+		const draw = memory.draw + 1;
+		try {
+			await qc.prefetchQuery({ queryKey: ["pick", query, draw], queryFn: () => api.pick({ ...query, seen }) });
+		} finally {
+			drawing.current = false;
+		}
+		reflow(() => {
+			memory.seen = seen;
+			memory.draw = draw;
+			rerender((n) => n + 1);
+		});
 	};
+	// Starting a pick refreshes every view, this one included: until its page opens, the pick you
+	// started stays on screen rather than the next one flashing up.
+	const [held, setHeld] = useState<PickView | null>(null);
+	const view = held ?? local.data;
 
 	// --- something new ---
 	const options = useQuery({ queryKey: ["browseOptions", gid], queryFn: () => api.browseOptions({ group: gid! }), enabled: isNew && Boolean(gid), staleTime: 5 * 60_000 });
@@ -152,19 +173,23 @@ export function PickPage() {
 				sourceName={opts.sources.map((s) => s.name).join(", ")}
 			/>
 		);
-	} else if (local.error) {
+	} else if (local.error && !held) {
 		body = <Empty title="Pick isn't available" text={message(local.error)} />;
-	} else if (!local.data) {
+	} else if (!view) {
 		body = null;
-	} else if (!local.data.pick) {
-		body = <NoFit view={local.data} from={filters.from as PickFrom} />;
+	} else if (!view.pick) {
+		body = <NoFit view={view} from={filters.from as PickFrom} />;
 	} else {
-		body = <LibraryPick view={local.data} from={filters.from as PickFrom} dim={local.isPlaceholderData} onAnother={another} />;
+		// Which draw this is: the count goes up with each Another and starts again after a full round.
+		const nth = view.wrapped ? 1 : Math.min(memory.seen.length + 1, view.fits);
+		body = (
+			<LibraryPick view={view} nth={nth} from={filters.from as PickFrom} dim={local.isPlaceholderData && !held} onAnother={(id) => void another(id)} onHold={() => setHeld(view)} />
+		);
 	}
 
 	return (
 		<>
-			<PageChrome title="Pick" subtitle={[FROM_LABEL[filters.from], group?.name ?? "All Media"].join(" · ")} scope={scope} />
+			<PageChrome title="Pick" scope={scope} />
 			{body}
 		</>
 	);
@@ -173,15 +198,37 @@ export function PickPage() {
 // --- a pick from your library ------------------------------------------------------------------
 
 const POOL_NOUN: Record<PickFrom, string> = { backlog: "in your backlog", paused: "you paused", again: "of your favourites" };
+/** The pool, in the eyebrow: "3 of 94 · Backlog". */
+const POOL_WORD: Record<PickFrom, string> = { backlog: "Backlog", paused: "Paused", again: "Favourites" };
 
-function LibraryPick({ view, from, dim, onAnother }: { view: PickView; from: PickFrom; dim: boolean; onAnother: (entryId: string) => void }) {
-	const { card, reasons, synopsis, length, genres } = view.pick!;
+function LibraryPick({
+	view,
+	nth,
+	from,
+	dim,
+	onAnother,
+	onHold,
+}: {
+	view: PickView;
+	nth: number;
+	from: PickFrom;
+	dim: boolean;
+	onAnother: (entryId: string) => void;
+	/** Keep showing this pick until its page opens. */
+	onHold: () => void;
+}) {
+	const { card, reasons, synopsis, length } = view.pick!;
 	const openWork = useOpenWork();
 	const refresh = useRefreshLibrary();
 	const { toast } = useUiActions();
 	const [busy, setBusy] = useState(false);
 	const [artFailed, setArtFailed] = useState(false);
-	const open = () => void openWork(card.workId);
+	// The cover morphs into the work page, as Home's banner does.
+	const cover = useRef<HTMLDivElement>(null);
+	const open = () => {
+		setMorphTarget(cover.current);
+		void openWork(card.workId);
+	};
 
 	// Starting it is the entry's ordinary change (or a reread, for a favourite); then its page opens.
 	const start = async () => {
@@ -190,6 +237,7 @@ function LibraryPick({ view, from, dim, onAnother }: { view: PickView; from: Pic
 		try {
 			const r = from === "again" ? await api.startReread({ entryId: card.entryId }) : await api.updateEntry({ entryId: card.entryId, patch: { status: "in_progress" } });
 			if (!r.ok) return toast(r.error, "error");
+			onHold();
 			refresh();
 			open();
 		} catch (e) {
@@ -199,47 +247,40 @@ function LibraryPick({ view, from, dim, onAnother }: { view: PickView; from: Pic
 		}
 	};
 	const startLabel = from === "again" ? `Start ${kindInfo(card.kind).again}` : from === "paused" ? "Pick It Back Up" : "Start Now";
-	const count =
-		view.fits === view.pool
-			? `One of ${view.pool} ${POOL_NOUN[from]}.`
-			: `One of ${view.fits} that ${view.fits === 1 ? "fits" : "fit"}, out of ${view.pool} ${POOL_NOUN[from]}.`;
+
+	// Under the pick, the next best: a shelf like Home's, so a click opens the work.
+	const others = useMemo(() => view.others.map((c) => ({ ...c, key: c.workId })), [view.others]);
+	const sel = useGridSelection(others, { onOpen: (c) => void openWork(c.workId), openOnClick: true });
 
 	return (
 		<>
-			<section className="banner pick" style={{ ["--c" as string]: card.coverColor ?? placeholderColor(card.title, card.kind), opacity: dim ? 0.6 : 1 }}>
-				<div className="banner-art" aria-hidden>
-					{card.thumb && !artFailed && <img key={card.thumb} src={previewSrc(card.thumb)} alt="" decoding="async" draggable={false} onError={() => setArtFailed(true)} />}
-				</div>
-				<div className="banner-cover" onClick={open}>
-					<Cover title={card.title} kind={card.kind} src={coverSrc(card, COVER)} width={COVER} creator={card.creator} vt={`cv-${card.workId}`} />
-				</div>
-				<PickText
-					eyebrow={[kindYear(card.kind, card.year), length].filter(Boolean).join(" · ")}
-					title={card.title}
-					by={card.creator}
-					reasons={reasons}
-					genres={genres}
-					synopsis={synopsis}
-					onOpen={open}
-				>
-					<button type="button" className="btn-primary" disabled={busy} onClick={() => void start()}>
-						{startLabel}
-					</button>
-					<button type="button" className="btn" disabled={view.fits < 2} title={view.fits < 2 ? "It's the only one that fits" : undefined} onClick={() => onAnother(card.entryId)}>
-						Another
-					</button>
-					<button type="button" className="btn" onClick={open}>
-						Open
-					</button>
-					<WhereToFind kind={card.kind} title={card.title} creator={card.creator} year={card.year} className="btn" />
-				</PickText>
-			</section>
-			<div className="page">
-				<p className="quiet">
-					{count}
-					{view.wrapped ? " You've seen them all, so it's starting over." : ""}
-				</p>
+		<section className="banner pick" style={{ ["--c" as string]: card.coverColor ?? placeholderColor(card.title, card.kind), opacity: dim ? 0.6 : 1 }}>
+			<div className="banner-art" aria-hidden>
+				{card.thumb && !artFailed && <img key={card.thumb} src={previewSrc(card.thumb)} alt="" decoding="async" draggable={false} onError={() => setArtFailed(true)} />}
 			</div>
+			<div ref={cover} className="banner-cover" onClick={open}>
+				<Cover title={card.title} kind={card.kind} src={coverSrc(card, COVER)} width={COVER} creator={card.creator} vt={`cv-${card.workId}`} />
+			</div>
+			<PickText eyebrow={`${nth} of ${view.fits} · ${POOL_WORD[from]}`} title={card.title} meta={[card.creator, kindYear(card.kind, card.year), length]} reasons={reasons} synopsis={synopsis} onOpen={open}>
+				<button type="button" className="btn-primary" disabled={busy} onClick={() => void start()}>
+					{startLabel}
+				</button>
+				<button type="button" className="btn" disabled={view.fits < 2} title={view.fits < 2 ? "It's the only one that fits" : undefined} onClick={() => onAnother(card.entryId)}>
+					Another
+				</button>
+				<button type="button" className="btn" onClick={open}>
+					Open
+				</button>
+				<WhereToFind kind={card.kind} title={card.title} creator={card.creator} year={card.year} className="btn" />
+			</PickText>
+		</section>
+		{others.length > 0 && (
+			<Others>
+				{others.map((c) => (
+					<CoverCard key={c.key} card={c} bind={sel.bind(c.key)} sub={kindYear(c.kind, c.year)} />
+				))}
+			</Others>
+		)}
 		</>
 	);
 }
@@ -274,16 +315,20 @@ function NewPick({ group, music, sort, genre, yearFrom, yearTo, sourceName }: { 
 	const navigate = useNavigate();
 	const openWork = useOpenWork();
 	const refresh = useRefreshLibrary();
+	const qc = useQueryClient();
 	const { toast } = useUiActions();
+	const cover = useRef<HTMLDivElement>(null);
 	const [seen, setSeen] = useState<ReadonlySet<string>>(new Set());
 	const [chosen, setChosen] = useState<string | null>(null);
 	const [added, setAdded] = useState<{ key: string; workId: string } | null>(null);
 	const [busy, setBusy] = useState(false);
 
 	const pages = results.data?.pages ?? [];
-	const fresh = useMemo(() => pages.flatMap((p) => p.hits).filter((h) => !h.inLibrary), [pages]);
-	const left = fresh.filter((h) => !seen.has(hitKey(h)));
-	const hit = fresh.find((h) => hitKey(h) === chosen) ?? null;
+	const all = useMemo(() => pages.flatMap((p) => p.hits), [pages]);
+	const fresh = useMemo(() => all.filter((h) => !h.inLibrary), [all]);
+	const left = useMemo(() => fresh.filter((h) => !seen.has(hitKey(h))), [fresh, seen]);
+	// From every hit, not only the fresh ones: the one you just added stays up, marked as yours.
+	const hit = all.find((h) => hitKey(h) === chosen) ?? null;
 	const lastError = pages.length ? pages[pages.length - 1]!.error : null;
 	const { hasNextPage, isFetching, fetchNextPage } = results;
 
@@ -294,13 +339,27 @@ function NewPick({ group, music, sort, genre, yearFrom, yearTo, sourceName }: { 
 		else if (hasNextPage && !lastError) void fetchNextPage();
 	}, [hit, left, isFetching, hasNextPage, lastError, fetchNextPage]);
 
+	// Under the pick, the next of what the source turned up, in its order.
+	const others = useMemo(() => left.filter((h) => hitKey(h) !== chosen).slice(0, OTHERS).map((h) => ({ key: hitKey(h), hit: h })), [left, chosen]);
+	const openHit = (h: CatalogHit) => {
+		if (h.inLibrary) return void openWork(h.inLibrary.workId);
+		rememberHit(qc, h);
+		void navigate({ to: "/c/$source/$kind/$sourceId", params: { source: h.source, kind: h.kind, sourceId: h.sourceId }, viewTransition: true });
+	};
+	const sel = useGridSelection(others, { onOpen: (it) => openHit(it.hit), openOnClick: true });
+
 	const img = useQuery({ queryKey: ["img", hit?.thumbUrl ?? hit?.coverUrl], queryFn: () => api.cacheImage({ url: (hit!.thumbUrl ?? hit!.coverUrl)! }), enabled: Boolean(hit && (hit.thumbUrl ?? hit.coverUrl)), staleTime: Infinity });
 
 	if (music && !genre) return <Empty title="Pick a genre" text="Music is found by tag: choose one above." />;
 	if (results.error) return <Empty title="Couldn't load these" text={message(results.error)} retry={() => void results.refetch()} />;
 	if (!hit) {
 		if (isFetching || left.length) return null;
-		if (lastError) return <Empty title={`${sourceName} didn't answer`} text={`${lastError} You may be offline.`} retry={() => void results.refetch()} />;
+		if (lastError)
+			return isKeyError(lastError) ? (
+				<Empty title={`${sourceName} didn't answer`} text={lastError} retry={() => void navigate({ to: "/settings" })} retryLabel="Open Settings" />
+			) : (
+				<Empty title={`${sourceName} didn't answer`} text={`${lastError}${isNetworkError(lastError) ? " You may be offline." : ""}`} retry={() => void results.refetch()} />
+			);
 		return seen.size ? (
 			<Empty title="That's all of them" text="Start over, or try another genre or year." retry={() => setSeen(new Set())} retryLabel="Start Over" />
 		) : (
@@ -309,9 +368,13 @@ function NewPick({ group, music, sort, genre, yearFrom, yearTo, sourceName }: { 
 	}
 
 	const key = hitKey(hit);
-	const mine = added?.key === key ? added.workId : null;
-	const open = () =>
-		mine ? void openWork(mine) : void navigate({ to: "/c/$source/$kind/$sourceId", params: { source: hit.source, kind: hit.kind, sourceId: hit.sourceId }, viewTransition: true });
+	const mine = hit.inLibrary?.workId ?? (added?.key === key ? added.workId : null);
+	// The cover morphs into the page it opens; a catalogue page draws itself from the hit at once.
+	const open = () => {
+		setMorphTarget(cover.current);
+		if (mine) return void openWork(mine);
+		openHit(hit);
+	};
 	const add = async () => {
 		if (busy) return;
 		setBusy(true);
@@ -319,6 +382,7 @@ function NewPick({ group, music, sort, genre, yearFrom, yearTo, sourceName }: { 
 			const r = await api.addFromHit({ source: hit.source, sourceId: hit.sourceId, kind: hit.kind, status: "backlog" });
 			if (!r.ok) return toast(r.error, "error");
 			setAdded({ key, workId: r.workId });
+			markInLibrary(qc, hit, { workId: r.workId, entryId: r.entryId });
 			refresh();
 			toast(`Added ${hit.title} to Backlog.`);
 		} catch (e) {
@@ -327,60 +391,91 @@ function NewPick({ group, music, sort, genre, yearFrom, yearTo, sourceName }: { 
 			setBusy(false);
 		}
 	};
-	const next = () => {
-		setSeen(new Set([...seen, key]));
-		setChosen(null);
+	// Another: draw the next one from the front of the shelf (and fetch its cover) first; then its
+	// cover glides up into the banner and the words cross-fade.
+	const next = async () => {
+		const nowSeen = new Set([...seen, key]);
+		const rest = fresh.filter((h) => !nowSeen.has(hitKey(h))).slice(0, 5);
+		const following = rest.length ? rest[Math.floor(Math.random() * rest.length)]! : null;
+		const url = following && (following.thumbUrl ?? following.coverUrl);
+		if (url) await qc.prefetchQuery({ queryKey: ["img", url], queryFn: () => api.cacheImage({ url }), staleTime: Infinity });
+		reflow(() => {
+			setSeen(nowSeen);
+			setChosen(following && hitKey(following));
+		});
 	};
 	const creator = hit.creators[0]?.name ?? null;
 
 	return (
 		<>
-			<section className="banner pick" style={{ ["--c" as string]: placeholderColor(hit.title, hit.kind) }}>
-				<div className="banner-art" aria-hidden>
-					{img.data?.src && <img key={img.data.src} src={previewSrc(img.data.src)} alt="" decoding="async" draggable={false} />}
-				</div>
-				<div className="banner-cover" onClick={open}>
-					<HitCover title={hit.title} kind={hit.kind} url={hit.thumbUrl ?? hit.coverUrl} width={COVER} vt={mine ? `cv-${mine}` : hitVtName(hit.source, hit.sourceId)} />
-				</div>
-				<PickText eyebrow={hitSubline(hit)} title={hit.title} by={hit.kind === "album" ? null : creator} reasons={[`${NEW_SORT_PHRASE[sort]} ${sourceName}${genre ? `, in ${genre}` : ""}.`]} genres={[]} synopsis={null} onOpen={open}>
-					{mine ? (
-						<button type="button" className="btn-primary" onClick={open}>
-							✓ In Backlog · Open
-						</button>
-					) : (
-						<button type="button" className="btn-primary" disabled={busy} onClick={() => void add()}>
-							Add to Backlog
-						</button>
-					)}
-					<button type="button" className="btn" onClick={next}>
-						Another
-					</button>
-					{!mine && (
-						<button type="button" className="btn" onClick={open}>
-							Open
-						</button>
-					)}
-					<WhereToFind kind={hit.kind} title={hit.title} creator={creator} year={hit.year} className="btn" />
-				</PickText>
-			</section>
-			<div className="page">
-				<p className="quiet">Not in your library. Titles you already have are left out.</p>
+		<section className="banner pick" style={{ ["--c" as string]: placeholderColor(hit.title, hit.kind) }}>
+			<div className="banner-art" aria-hidden>
+				{img.data?.src && <img key={img.data.src} src={previewSrc(img.data.src)} alt="" decoding="async" draggable={false} />}
 			</div>
+			<div ref={cover} className="banner-cover" onClick={open}>
+				<HitCover title={hit.title} kind={hit.kind} url={hit.thumbUrl ?? hit.coverUrl} width={COVER} vt={mine ? `cv-${mine}` : hitVtName(hit.source, hit.sourceId)} />
+			</div>
+			<PickText eyebrow={hitSubline(hit)} title={hit.title} meta={[hit.kind === "album" ? null : creator]} reasons={[`${NEW_SORT_PHRASE[sort]} ${sourceName}${genre ? `, in ${genre}` : ""}.`]} synopsis={null} onOpen={open}>
+				{mine ? (
+					<button type="button" className="btn-primary" onClick={open}>
+						✓ In Backlog · Open
+					</button>
+				) : (
+					<button type="button" className="btn-primary" disabled={busy} onClick={() => void add()}>
+						Add to Backlog
+					</button>
+				)}
+				<button type="button" className="btn" onClick={() => void next()}>
+					Another
+				</button>
+				{!mine && (
+					<button type="button" className="btn" onClick={open}>
+						Open
+					</button>
+				)}
+				<WhereToFind kind={hit.kind} title={hit.title} creator={creator} year={hit.year} className="btn" />
+			</PickText>
+		</section>
+		{others.length > 0 && (
+			<Others>
+				{others.map((it) => (
+					<HitCard key={it.key} hit={it.hit} {...sel.bind(it.key)} />
+				))}
+			</Others>
+		)}
 		</>
 	);
 }
 
 // --- shared pieces -----------------------------------------------------------------------------
 
-/** The pick's cover: a shelf card's size, like Home's banner. */
-const COVER = 150;
+/** The pick's cover: lead size, like Home's banner. */
+const COVER = 220;
+/** How many of the next candidates sit on the shelf under a pick from a source. */
+const OTHERS = 14;
 
-/** The words beside the cover: what it is, why it was picked, a little of what it's about, and the buttons. */
-function PickText({ eyebrow, title, by, reasons, genres, synopsis, onOpen, children }: { eyebrow: string; title: string; by: string | null; reasons: string[]; genres: string[]; synopsis: string | null; onOpen: () => void; children: ReactNode }) {
-	const sub = [by, genres.slice(0, 3).join(", ")].filter(Boolean);
+/** The shelf under the pick: the others it could have been. */
+function Others({ children }: { children: ReactNode }) {
+	return (
+		<div className="page">
+			<section className="section">
+				<h2 className="sh">Or One of These</h2>
+				<div className="shelf">{children}</div>
+			</section>
+		</div>
+	);
+}
+
+/**
+ * The words beside the cover: where it sits in the draw, why it was picked (the page's point, so it
+ * leads, above the title), who made it and what it is, a little of what it's about, and the buttons.
+ */
+function PickText({ eyebrow, title, meta, reasons, synopsis, onOpen, children }: { eyebrow: string; title: string; meta: (string | null)[]; reasons: string[]; synopsis: string | null; onOpen: () => void; children: ReactNode }) {
+	const sub = meta.filter(Boolean);
 	return (
 		<div className="banner-text">
 			<div className="eyebrow">{eyebrow}</div>
+			<p className="pick-why">{reasons.join(" ")}</p>
 			<h2 className="banner-title" onClick={onOpen}>
 				{title}
 			</h2>
@@ -389,7 +484,6 @@ function PickText({ eyebrow, title, by, reasons, genres, synopsis, onOpen, child
 					<span className="by">{sub.join(" · ")}</span>
 				</div>
 			)}
-			<p className="pick-why">{reasons.join(" ")}</p>
 			{synopsis && <p className="banner-syn">{synopsis}</p>}
 			<div className="banner-actions">{children}</div>
 		</div>

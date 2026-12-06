@@ -3,6 +3,7 @@ import type { CatalogHit } from "../../shared/rpc";
 import { coverHeight, HitCover, placeholderColor } from "./Cover";
 import { hitVtName } from "../routes/Catalogue";
 import { kindYear } from "../lib/format";
+import { bump } from "../lib/motion";
 
 /** "kitsu:1234": unique per hit, and the selection key on Browse. */
 export const hitKey = (h: Pick<CatalogHit, "source" | "sourceId">) => `${h.source}:${h.sourceId}`;
@@ -38,7 +39,7 @@ export const HitCard = memo(function HitCard({ hit, width = 150, enterDelay = nu
 	const inLibrary = Boolean(hit.inLibrary);
 	return (
 		<div
-			className="card group"
+			className="card"
 			style={{
 				width,
 				["--c" as string]: placeholderColor(hit.title, hit.kind),
@@ -50,17 +51,19 @@ export const HitCard = memo(function HitCard({ hit, width = 150, enterDelay = nu
 				<HitCover title={hit.title} kind={hit.kind} url={hit.thumbUrl ?? hit.coverUrl} width={width} vt={hitCoverVt(hit)}>
 					{inLibrary && <span className="pill lib">✓ In Library</span>}
 				</HitCover>
+				{/* The library card's round + (.plus, CoverCard): the same look, hover and bump. */}
 				{!inLibrary && onAdd && (
 					<button
 						type="button"
+						className="plus"
 						title="Add to Backlog"
 						aria-label={`Add ${hit.title} to Backlog`}
 						onClick={(e) => {
 							e.stopPropagation();
+							bump(e.currentTarget);
 							onAdd(hit);
 						}}
 						onDoubleClick={(e) => e.stopPropagation()}
-						className="absolute bottom-1.5 right-1.5 z-[4] grid h-6 w-6 scale-[.85] place-items-center rounded-full bg-accent text-[16px] leading-none text-white opacity-0 shadow-[0_2px_6px_rgba(0,0,0,.35)] transition-[opacity,transform] duration-150 group-hover:scale-100 group-hover:opacity-100 group-aria-selected:scale-100 group-aria-selected:opacity-100 active:scale-90"
 					>
 						+
 					</button>

@@ -113,6 +113,9 @@ describe("stats, part 2: by year", () => {
 			"You finished five things in 2026: three books and two games. Red Rising got five stars. You loved two of them. " +
 				"You also started one thing you haven't finished yet. Along the way you logged one step of progress.",
 		);
+		// The page shows the first sentence on its own.
+		expect(stats({ year: 2026 }).yearSay).toBe("You finished five things in 2026: three books and two games.");
+		expect(stats({ year: 2025 }).yearSay).toBe("You finished one manga in 2025.");
 	});
 
 	test("undated finishes are counted, not placed, and one quiet line says what that means", () => {
@@ -120,16 +123,16 @@ describe("stats, part 2: by year", () => {
 		const v = stats({ year: 2026 });
 		expect(v.undated).toBe(1);
 		expect(v.months.flatMap((m) => m.cards.map((c) => c.title))).not.toContain("Monster");
-		expect(v.undatedLine).toBe("One finished thing has no date, so the years below are incomplete.");
+		expect(v.undatedLine).toBe("One finished thing has no date, so the years are incomplete.");
 		for (const t of ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K"]) add(t, "movie", "completed", {}, "import");
-		expect(stats().undatedLine).toBe("12 finished things have no date, so the years below are incomplete.");
+		expect(stats().undatedLine).toBe("12 finished things have no date, so the years are incomplete.");
 	});
 
 	test("with one dated year the line says so; with none there's no year at all", () => {
 		const one = setup();
 		one.add("Dated", "game", "completed", { finishedOn: "2024-02" });
 		one.add("Undated", "game", "completed", {}, "import");
-		expect(one.stats().undatedLine).toBe("One finished thing has no date, so the year below is incomplete.");
+		expect(one.stats().undatedLine).toBe("One finished thing has no date, so the year is incomplete.");
 
 		const none = setup();
 		for (const t of ["A", "B", "C"]) none.add(t, "movie", "completed", {}, "import");
@@ -152,6 +155,33 @@ describe("stats, part 2: by year", () => {
 });
 
 describe("stats, part 1: the portrait", () => {
+	test("the counts beside the sentences: the backlog, where things stand, and every year's finishes", () => {
+		const v = seeded().stats();
+		expect(v.standing).toEqual([{ key: "completed", n: 7 }, { key: "in_progress", n: 1 }, { key: "dropped", n: 1 }]);
+		const of = (id: StatsSectionId) => v.sections.find((s) => s.id === id)!;
+		expect(of("library").figure).toEqual({ value: "9", label: "things" });
+		expect(of("library").list.map((x) => [x.label, x.n])).toEqual([["Manga", 3], ["Books", 3], ["Games", 2], ["Anime", 1]]);
+		expect(of("top").figure).toEqual({ value: "2", label: "with five stars" });
+		expect(of("ratings").figure).toEqual({ value: "4.3", label: "average of 6 ratings" });
+		expect(v.backlog).toBe(1);
+		// Every year's bar, with what the note on it says: the kinds, the genres, the average and the five-star count.
+		expect(v.yearCounts).toEqual([
+			{ year: 2025, n: 1, kinds: [{ kind: "manga", n: 1 }], genres: [], average: "5.0", fives: 1 },
+			{ year: 2026, n: 5, kinds: [{ kind: "book", n: 3 }, { kind: "game", n: 2 }], genres: ["Science Fiction"], average: "4.2", fives: 1 },
+		]);
+		// A list is six rows at most: decades run back in time, and the oldest share the last row.
+		const old = setup();
+		for (let d = 1950; d <= 2020; d += 10) for (const n of [1, 2]) old.add(`From ${d} ${n}`, "movie", "completed", { released: `${d + n}-01-01` });
+		expect(old.part("decades")!.list.map((x) => [x.label, x.n])).toEqual([["2020s", 2], ["2010s", 2], ["2000s", 2], ["1990s", 2], ["1980s", 2], ["Earlier", 6]]);
+		// A gap between two years is a year of its own, with nothing in it.
+		const gap = setup();
+		gap.add("A", "book", "completed", { finishedOn: "2020-05-01" });
+		gap.add("B", "book", "completed", { finishedOn: "2023" });
+		expect(gap.stats().yearCounts.map((y) => y.n)).toEqual([1, 0, 0, 1]);
+		expect(gap.stats().yearCounts[1]).toEqual({ year: 2021, n: 0, kinds: [], genres: [], average: null, fives: 0 });
+		expect(setup().stats().yearCounts).toEqual([]);
+	});
+
 	test("an empty library says nothing", () => {
 		const v = setup().stats();
 		expect(v.empty).toBe(true);
@@ -170,8 +200,9 @@ describe("stats, part 1: the portrait", () => {
 		expect(v.sections.map((s) => s.id)).toEqual(["library", "top", "loved", "ratings", "backlog", "endings"]);
 		const said = Object.fromEntries(v.sections.map((s) => [s.id, [s.statement, s.detail]]));
 		expect(said.library).toEqual([
-			"10 things, mostly books and manga.",
-			"Four books, three manga, two games and one anime. Of those, seven are finished, one in progress, one dropped and one waiting in the backlog.",
+			// Dune is only waiting in the backlog, so it's counted there and nowhere else.
+			"Nine things, mostly manga and books.",
+			"Three manga, three books, two games and one anime. Of those, seven are finished, one in progress and one dropped.",
 		]);
 		expect(said.top).toEqual(["You've given five stars to two things: Red Rising and Berserk.", ""]);
 		expect(said.loved).toEqual([
@@ -185,10 +216,10 @@ describe("stats, part 1: the portrait", () => {
 		expect(said.backlog).toEqual(["One thing is waiting in the backlog: Dune.", ""]);
 		expect(said.endings).toEqual(["You've dropped one thing and finished seven.", ""]);
 
-		// The evidence: a row of favourites per kind with three or more ratings, the loved, the dropped.
+		// The evidence: one row of favourites (the five stars, filled with four stars and up), the loved, the dropped.
 		const top = v.sections.find((s) => s.id === "top")!;
-		expect(top.rows.map((r) => [r.label, r.sub])).toEqual([["Books", "3 rated · 4.5 average"]]);
-		expect(titles(top)).toEqual(["Red Rising", "Golden Son", "Morning Star"]);
+		expect(top.rows.map((r) => [r.label, r.sub])).toEqual([[null, null]]);
+		expect(titles(top)).toEqual(["Red Rising", "Berserk", "Golden Son", "Celeste", "Morning Star"]);
 		expect(titles(v.sections.find((s) => s.id === "loved"))).toEqual(["Red Rising", "Hades", "Frieren"]);
 		expect(v.sections.find((s) => s.id === "endings")!.rows.map((r) => [r.label, r.cards.map((c) => c.title)])).toEqual([["Dropped", ["Vinland Saga"]]]);
 		// Fewer than ten ratings: no bars.
@@ -203,8 +234,8 @@ describe("stats, part 1: the portrait", () => {
 
 	test("the opening at one, two and three things, and with a custom kind", () => {
 		const one = setup();
-		one.add("Dune", "book", "backlog");
-		expect(one.part("library")).toMatchObject({ statement: "One thing so far: Dune.", detail: "It's waiting in the backlog." });
+		one.add("Dune", "book", "in_progress");
+		expect(one.part("library")).toMatchObject({ statement: "One thing so far: Dune.", detail: "It's in progress." });
 
 		const two = setup();
 		two.add("Abbey Road", "album", "completed");
@@ -214,17 +245,26 @@ describe("stats, part 1: the portrait", () => {
 		const three = setup();
 		three.add("A", "book", "completed");
 		three.add("B", "book", "in_progress");
-		three.add("C", "game", "backlog");
+		three.add("C", "game", "dropped");
+		// Something that's only waiting isn't part of the count.
+		three.add("D", "game", "backlog");
 		expect(three.part("library")).toMatchObject({
 			statement: "Three things: two books and one game.",
-			detail: "Of those, one is finished, one in progress and one waiting in the backlog.",
+			detail: "Of those, one is finished, one in progress and one dropped.",
 		});
 
 		const pods = setup();
 		expect(saveCustomKinds(pods.db, [{ id: "podcast", name: "Podcast", plural: "Podcasts", unit: "episode", verb: "Listened to", coverShape: "square" }])).toEqual({ ok: true });
-		for (const t of ["Serial", "Radiolab", "99% Invisible"]) pods.add(t, "podcast", "backlog");
-		expect(pods.part("library")).toMatchObject({ statement: "Three things, all podcasts.", detail: "All of them are waiting in the backlog." });
-		expect(pods.part("backlog")!.statement).toBe("Three things are waiting in the backlog: 99% Invisible, Radiolab and Serial.");
+		for (const t of ["Serial", "Radiolab", "99% Invisible"]) pods.add(t, "podcast", "completed");
+		expect(pods.part("library")).toMatchObject({ statement: "Three things, all podcasts.", detail: "All of them are finished." });
+	});
+
+	test("a library that's all backlog has only the backlog to describe", () => {
+		const { add, stats, part } = setup();
+		for (const t of ["Serial", "Radiolab", "99% Invisible"]) add(t, "album", "backlog", { rating: 10, loved: true, genres: ["Rock"] });
+		expect(stats().empty).toBe(false);
+		expect(stats().sections.map((s) => s.id)).toEqual(["backlog"]);
+		expect(part("backlog")!.statement).toBe("Three things are waiting in the backlog: 99% Invisible, Radiolab and Serial.");
 	});
 
 	test("a thin library leaves out what it can't support", () => {
@@ -236,7 +276,7 @@ describe("stats, part 1: the portrait", () => {
 		expect(part("top")!.statement).toBe("Nothing has five stars yet; the highest rating is four stars, for A.");
 		add("D", "game", "completed", { rating: 10 });
 		expect(part("top")!.statement).toBe("D is the only thing with five stars.");
-		expect(part("top")!.rows.map((r) => [r.label, r.cards.map((c) => c.title)])).toEqual([[null, ["D"]]]);
+		expect(part("top")!.rows.map((r) => [r.label, r.cards.map((c) => c.title)])).toEqual([[null, ["D", "A"]]]);
 	});
 
 	test("a total and its breakdown share a number style", () => {
@@ -247,22 +287,20 @@ describe("stats, part 1: the portrait", () => {
 		expect(stats().sections[0]!.statement).toBe("12 things: 6 movies and 6 games.");
 	});
 
-	test("what you rate highest: the five stars, kinds compared, a row of favourites per kind", () => {
+	test("what you rate highest: the five stars, kinds compared, one row of favourites", () => {
 		const { add, part } = setup();
 		for (const [t, r] of [["G1", 10], ["G2", 10], ["G3", 10], ["G4", 8], ["G5", 8]] as const) add(t, "game", "completed", { rating: r });
 		for (const [t, r] of [["M1", 10], ["M2", 7], ["M3", 7], ["M4", 6], ["M5", 6]] as const) add(t, "movie", "completed", { rating: r });
 		const top = part("top")!;
 		expect(top.statement).toBe("You've given five stars to four things, most of them games.");
 		expect(top.detail).toBe("Games average 4.6 stars, movies 3.6.");
-		expect(top.rows.map((r) => [r.label, r.sub, r.cards.map((c) => c.title)])).toEqual([
-			["Games", "5 rated · 4.6 average", ["G1", "G2", "G3", "G4", "G5"]],
-			["Movies", "5 rated · 3.6 average", ["M1"]],
-		]);
+		// Every five-star first, whatever its kind, then four stars and up.
+		expect(top.rows.map((r) => [r.label, r.sub, r.cards.map((c) => c.title)])).toEqual([[null, null, ["G1", "G2", "G3", "M1", "G4", "G5"]]]);
 
 		const none = setup();
 		for (const [t, r] of [["A", 9], ["B", 9], ["C", 6]] as const) none.add(t, "book", "completed", { rating: r });
 		expect(none.part("top")!.statement).toBe("Nothing has five stars yet; the highest rating is 4½ stars, given twice.");
-		// One kind only: a single row with no name.
+		// Below five stars the row is still everything at the highest rating.
 		expect(none.part("top")!.rows.map((r) => [r.label, r.cards.map((c) => c.title)])).toEqual([[null, ["A", "B"]]]);
 	});
 
@@ -355,16 +393,20 @@ describe("stats, part 1: the portrait", () => {
 			["role-playing", "4.6 average · 5 rated"],
 			["Adventure", "13 in the library · 4.0 average"],
 		]);
-		// The second row prefers examples not shown higher up the page (the top row has the 4-star ones).
-		expect(titles(s, 1).slice(0, 3)).toEqual(["Adv 2", "Adv 3", "Adv 7"]);
-		expect(JSON.stringify(s)).not.toContain("Opera");
+		// The second row prefers examples not shown higher up the page (the top row has Adv 0 and Adv 1).
+		expect(titles(s, 1).slice(0, 3)).toEqual(["Adv 6", "Adv 2", "Adv 3"]);
+		// (It's still one of the genres you have: the list counts it.)
+		expect(JSON.stringify({ ...s, list: [] })).not.toContain("Opera");
+		expect(s.list.map((x) => [x.label, x.n]).slice(0, 2)).toEqual([["Adventure", 13], ["Role-playing", 5]]);
 	});
 
 	test("decades: where most of it is from, the oldest, and a decade that rates higher", () => {
 		const { add, part } = setup();
 		["2012", "2014", "2015", "2016", "2018", "2019"].forEach((y, i) => add(`New ${i}`, "movie", "completed", { released: y, rating: 7 }));
 		["1994", "1995", "1997", "1998", "1999"].forEach((y, i) => add(`Old ${i}`, "movie", "completed", { released: y, rating: 10 }));
-		add("Older", "movie", "backlog", { released: "1968" });
+		add("Older", "movie", "completed", { released: "1968" });
+		// Not something you've seen yet, so its decade isn't yours.
+		add("Waiting", "movie", "backlog", { released: "1931" });
 		const s = part("decades")!;
 		expect(s.statement).toBe("More of it is from the 2010s than any other decade.");
 		expect(s.detail).toBe("Six from the 2010s, five from the 1990s and one from the 1960s. The oldest is Older, from 1968. Things from the 1990s rate highest, 5.0 stars on average.");

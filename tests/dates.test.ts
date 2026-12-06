@@ -26,7 +26,15 @@ import {
 import type { Kind, Status } from "../src/shared/rpc";
 
 // The work page's history is a UI module; it imports the RPC client, which is swapped out first.
-mock.module("../src/ui/rpc", () => ({ api: {}, inApp: false, onMenu: () => () => {} }));
+mock.module("../src/ui/rpc", () => ({
+	api: {},
+	inApp: false,
+	onMenu: () => () => {},
+	// The work page now names itself in the toolbar, so it imports the Shell, which listens for these.
+	onInvalidate: () => () => {},
+	onQueue: () => () => {},
+	onNavigate: () => () => {},
+}));
 const { historyDiary, phrase } = await import("../src/ui/routes/Work");
 const { shortDate } = await import("../src/ui/lib/format");
 

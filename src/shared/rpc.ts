@@ -210,6 +210,15 @@ export interface HistoryEvent {
 export interface TierCard extends EntryCard {
 	ratedAt: string | null;
 	why: string | null;
+	/** What you wrote about it: the "why" of a five-star rating, else your note; null when you wrote neither. */
+	said: string | null;
+}
+
+/** A rating you changed: the work as it stands now, and what you'd given it before. */
+export interface TierChange {
+	card: EntryCard;
+	from: number;
+	to: number;
 }
 
 export interface TierGroup {
@@ -440,11 +449,58 @@ export interface StatsSection {
 	rows: StatsRow[];
 	/** "ratings" only, with ten or more ratings: one bar per rating from ★ to ★★★★★. */
 	spread: StatsSpreadBar[] | null;
+	/** The section as one number and what it counts: "15" + "with five stars", "4.0" + "average of 134 ratings". */
+	figure: { value: string; label: string } | null;
+	/**
+	 * The section as a short list of counts, at most six rows: kinds, creators, genres, decades
+	 * (newest first), countries. A longer list ends in one row for the rest ("Other", "Earlier",
+	 * "Elsewhere"), except where a work can be in several rows (creators, genres). Empty when it isn't a list.
+	 */
+	list: StatsCount[];
+}
+
+/** One row of a section's list: "Movies" 56. */
+export interface StatsCount {
+	key: string;
+	label: string;
+	n: number;
+}
+
+/** One row of Odds and Ends: "Longest wait" "Home Alone" "31 years". */
+export interface StatsFact {
+	key: string;
+	label: string;
+	value: string;
+	/** A few quieter words after the value, or null. */
+	detail: string | null;
+}
+
+/** One year of the chart on Stats: what you finished in it, for its bar and the note that shows when you point at the bar. */
+export interface StatsYear {
+	year: number;
+	/** Dated finishes in the year; 0 for a year between two others with nothing in it. */
+	n: number;
+	/** Those finishes by kind, largest first. */
+	kinds: { kind: Kind; n: number }[];
+	/** The genres most of them share, at most three, largest first. */
+	genres: string[];
+	/** The average of the ones you rated, "4.2", or null when you rated none. */
+	average: string | null;
+	/** How many of them have five stars. */
+	fives: number;
 }
 
 export interface StatsView {
 	/** Nothing in the library at all. */
 	empty: boolean;
+	/** How many things are only waiting in the backlog: the portrait doesn't count them. */
+	backlog: number;
+	/** Where what you've spent time on stands, the empty ones left out. In progress includes caught up and on hiatus; on hold includes "revisit". */
+	standing: { key: "completed" | "in_progress" | "on_hold" | "dropped"; n: number }[];
+	/** Dated finishes per year, oldest first, every year from the first to the last: the bars of Finished by Year. */
+	yearCounts: StatsYear[];
+	/** Odds and Ends: facts nothing else on the page says, in the order of preference (src/core/statsOdds.ts). The backlog isn't counted. */
+	odds: StatsFact[];
 	/** Part 1, all time, needing no dates: the portrait, in page order. */
 	sections: StatsSection[];
 	/** A few favourite covers (highest rated, loved), blurred behind the opening sentences. */
@@ -455,11 +511,13 @@ export interface StatsView {
 	/** Part 2, by year: the chosen year, or null when nothing finished has a date. */
 	year: number | null;
 	years: number[]; // years with a dated finish, newest first
-	/** "You finished five things in 2026: three books and two games. …"; "" with no year. */
+	/** What the year amounted to, one sentence: "You finished five things in 2026: three books and two games."; "" with no year. */
+	yearSay: string;
+	/** That sentence and the ones after it (five stars, loved, started, steps); "" with no year. */
 	lede: string;
 	months: StatsMonth[]; // newest first; empty months included (the page folds runs of them)
 	undated: number; // completed entries with no finish date (the same rule as Roughly when?)
-	/** "128 finished things have no date, so the year below is incomplete."; null when none are undated. */
+	/** "128 finished things have no date, so the year is incomplete."; null when none are undated. */
 	undatedLine: string | null;
 }
 
@@ -956,7 +1014,7 @@ export interface CoreApi {
 	>;
 	startReread(p: { entryId: string }): Promise<{ ok: true; entry: EntryView } | { ok: false; error: string }>;
 	deleteEntry(p: { entryId: string }): Promise<Result>;
-	tiers(p: { lovedOnly: boolean }): Promise<{ tiers: TierSection[]; unrated: TierGroup[] }>;
+	tiers(p: { lovedOnly: boolean }): Promise<{ tiers: TierSection[]; unrated: TierGroup[]; changes: TierChange[] }>;
 	/** Opens the system file picker for a cover image. */
 	pickImageFile(p: Record<string, never>): Promise<{ path: string | null }>;
 	// home (M1+)
@@ -1165,6 +1223,8 @@ export interface PickView {
 		/** "1h 52m", "139 chapters", or null when the work doesn't say. */
 		length: string | null;
 	} | null;
+	/** The next best that fit and haven't been handed out, best first: the shelf under the pick. */
+	others: EntryCard[];
 	/** How many works are there to choose from before the genre, length and year narrow it. */
 	pool: number;
 	/** How many fit everything you asked for. */

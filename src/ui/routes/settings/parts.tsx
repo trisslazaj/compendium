@@ -7,19 +7,55 @@ import { useRefreshLibrary } from "../../lib/mutations";
 // System Settings-style pieces, shared by every section of the Settings page. Boxed groups belong
 // only here (docs/design/README.md).
 
+/** A section's heading: the app's one section style (.sh), with an optional line under it. */
 export function Heading({ children, hint, first }: { children: ReactNode; hint?: ReactNode; first?: boolean }) {
 	return (
-		<div className={first ? "mb-2 mt-5" : "mb-2 mt-7"}>
-			<h3 className="text-[12px] font-semibold text-text-2">{children}</h3>
-			{hint && <div className="mt-0.5 text-[12px] text-text-3">{hint}</div>}
+		<div className={first ? "mb-3" : "mb-3 mt-10"}>
+			<h2 className={`sh ${hint ? "mb-1" : "mb-0"}`}>{children}</h2>
+			{hint && <div className="text-[12px] text-text-3">{hint}</div>}
 		</div>
 	);
 }
 
+const BOX = "overflow-hidden rounded-[10px] bg-fill shadow-[inset_0_0_0_0.5px_var(--color-line)]";
+
 /** A rounded box of rows with hairlines between them. */
-export function Group({ children }: { children: ReactNode }) {
-	return <div className="overflow-hidden rounded-[10px] bg-fill shadow-[inset_0_0_0_0.5px_var(--color-line)]">{children}</div>;
+export function Group({ children, className = "" }: { children: ReactNode; className?: string }) {
+	return <div className={`${BOX} ${className}`}>{children}</div>;
 }
+
+/**
+ * A long editor folded into one row of a Group: its name and how many things are in it, with a
+ * chevron on the right, the way System Settings lists what opens. A click opens it in place.
+ * Folds that follow each other in one Group get a hairline between them.
+ */
+export function Fold({ label, count, defaultOpen = false, children }: { label: ReactNode; count?: ReactNode; defaultOpen?: boolean; children: ReactNode }) {
+	const [open, setOpen] = useState(defaultOpen);
+	return (
+		<div className="border-line [&+&]:border-t">
+			<button type="button" className={`${ROW} w-full text-left`} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+				<span className="min-w-0 flex-1">{label}</span>
+				{count !== undefined && <span className="text-text-3 tabular-nums">{count}</span>}
+				<svg
+					viewBox="0 0 16 16"
+					fill="none"
+					stroke="currentColor"
+					strokeWidth="1.6"
+					strokeLinecap="round"
+					strokeLinejoin="round"
+					aria-hidden
+					className={`h-3.5 w-3.5 shrink-0 text-text-3 transition-transform duration-150 ease-[cubic-bezier(.2,.8,.2,1)] ${open ? "rotate-90" : ""}`}
+				>
+					<path d="m6 3.5 4.5 4.5L6 12.5" />
+				</svg>
+			</button>
+			{open && <div className="border-t border-line">{children}</div>}
+		</div>
+	);
+}
+
+/** A line of explanation inside an open Fold, over its rows. */
+export const FoldHint = ({ children }: { children: ReactNode }) => <p className="border-b border-line px-3.5 py-2 text-[12px] text-text-3">{children}</p>;
 
 /** One row of a Group. Rows that follow each other get a hairline between them. */
 export const ROW = "flex min-h-[42px] items-center gap-4 border-line px-3.5 py-[7px] [&+&]:border-t";
@@ -44,6 +80,9 @@ export const StatusDot = ({ on }: { on: boolean }) => (
 );
 
 export const ErrorText = ({ children }: { children: ReactNode }) => <p className="mt-1.5 text-[12px] text-danger">{children}</p>;
+
+/** An error inside an open Fold, under its rows. */
+export const FoldError = ({ children }: { children: ReactNode }) => <p className="border-t border-line px-3.5 py-2 text-[12px] text-danger">{children}</p>;
 
 /**
  * A text field that saves when you leave it or press ↩, the way System Settings fields do. Esc puts

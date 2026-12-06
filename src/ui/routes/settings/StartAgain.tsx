@@ -5,7 +5,7 @@ import type { Preset } from "../../../shared/rpc";
 import { useUiActions } from "../../state";
 import { Stars } from "../../components/Stars";
 import { ConfirmDialog } from "../../components/Dialog";
-import { ErrorText, Group, GroupRow, Heading, useSaveSetting } from "./parts";
+import { Fold, FoldError, GroupRow, useSaveSetting } from "./parts";
 
 /** Start again from a preset: overwrites tier labels, medium groups and import abbreviations, after asking. */
 export function StartAgain() {
@@ -22,19 +22,16 @@ export function StartAgain() {
 	};
 
 	return (
-		<>
-			<Heading hint="Replaces your tier labels, medium groups and import abbreviations. Nothing else changes.">Start Again from a Preset</Heading>
-			<Group>
-				{(presets.data?.presets ?? []).map((p) => (
-					<GroupRow key={p.id} label={<span className="text-text">{p.name}</span>}>
-						<span className="min-w-0 flex-1 text-[12px] text-text-3">{p.description}</span>
-						<button type="button" className="btn shrink-0" onClick={() => setConfirm(p)}>
-							Use…
-						</button>
-					</GroupRow>
-				))}
-			</Group>
-			{error && <ErrorText>{error}</ErrorText>}
+		<Fold label="Start Again from a Preset">
+			{(presets.data?.presets ?? []).map((p) => (
+				<GroupRow key={p.id} label={<span className="text-text">{p.name}</span>}>
+					<span className="min-w-0 flex-1 text-[12px] text-text-3">{p.description}</span>
+					<button type="button" className="btn shrink-0" onClick={() => setConfirm(p)}>
+						Use…
+					</button>
+				</GroupRow>
+			))}
+			{error && <FoldError>{error}</FoldError>}
 			{confirm && (
 				<ConfirmDialog
 					title={`Start again from ${confirm.name}?`}
@@ -44,7 +41,7 @@ export function StartAgain() {
 					onClose={() => setConfirm(null)}
 				/>
 			)}
-		</>
+		</Fold>
 	);
 }
 

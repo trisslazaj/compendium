@@ -16,9 +16,6 @@
 html.light .nmap {
 	--nmap-card: #fff;
 }
-.nmap > .wall-empty {
-	margin-top: 18vh;
-}
 /* The content area sizes itself to what's in it when there's no scope bar above (the shell's grid
    puts it in the "auto" row then), and the map is laid over it, not in it: it would get no height.
    So while the map is showing, the content area takes the row that fills the window. */
@@ -366,14 +363,6 @@ html.light .nmap {
 	height: 11px;
 	color: var(--color-text-2);
 }
-.nmap-hint {
-	margin: 0;
-	font-size: 12px;
-	line-height: 1.4;
-	color: var(--color-text-3);
-	pointer-events: none;
-}
-
 .nmap-zoom,
 .nmap-size {
 	position: absolute;

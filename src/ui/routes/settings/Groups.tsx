@@ -4,7 +4,8 @@ import { api } from "../../rpc";
 import type { Kind, MediumGroup } from "../../../shared/rpc";
 import { kindLabel, libraryMetaQuery, useKinds } from "../../lib/kinds";
 import { ConfirmDialog, Dialog, Menu } from "../../components/Dialog";
-import { ErrorText, Group, Heading, idFromName, InlineField, ROW, useSaveSetting } from "./parts";
+import { closeOverlay } from "../../lib/motion";
+import { Fold, FoldError, FoldHint, idFromName, InlineField, ROW, useSaveSetting } from "./parts";
 
 // Medium groups: the Library chips, Tiers rows, Stats, Browse tabs and the palette's Tab scopes.
 // Each change saves at once, like System Settings. A kind moves (never copies) from one group to
@@ -64,9 +65,9 @@ export function MediumGroups() {
 	};
 
 	return (
-		<>
-			<Heading hint="How the Library, Tiers, Stats and Browse divide your media. Click a kind to move it.">Medium Groups</Heading>
-			<Group>
+		<Fold label="Medium Groups" count={groups.length}>
+			<FoldHint>Click a kind to move it.</FoldHint>
+			<div>
 				{groups.map((g, i) => (
 					<div key={g.id} className={ROW}>
 						<InlineField
@@ -118,9 +119,9 @@ export function MediumGroups() {
 						Add Group…
 					</button>
 				</div>
-			</Group>
-			{error && <ErrorText>{error}</ErrorText>}
-			{note && <p className="mt-1.5 text-[12px] text-text-3">{note}</p>}
+			</div>
+			{error && <FoldError>{error}</FoldError>}
+			{note && <p className="border-t border-line px-3.5 py-2 text-[12px] text-text-3">{note}</p>}
 
 			{adding && (
 				<AddGroupDialog
@@ -142,7 +143,7 @@ export function MediumGroups() {
 					onClose={() => setRemoving(null)}
 				/>
 			)}
-		</>
+		</Fold>
 	);
 }
 
@@ -199,9 +200,10 @@ function AddGroupDialog({ groups, onAdd, onClose }: { groups: MediumGroup[]; onA
 			title="Add a Group"
 			onClose={onClose}
 			width={440}
+			holdEdits
 			footer={
 				<>
-					<button type="button" className="btn" onClick={onClose}>
+					<button type="button" className="btn" onClick={() => closeOverlay(onClose)}>
 						Cancel
 					</button>
 					<button type="button" className="btn-primary" disabled={busy} onClick={() => void submit()}>

@@ -1,7 +1,7 @@
 // Import: bring in the COMPENDIUM note, a Letterboxd export or a Backloggd paste, review the
-// matches, commit. Plus export (COMPENDIUM.md) and backups at the bottom.
+// matches, commit. (Export and backups live in Settings › Data.)
 // See docs/SPEC.md, "Import" and "Export and backup".
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../rpc";
@@ -10,8 +10,7 @@ import { kindYear, plural, relDay, STATUS_LABEL, stars } from "../lib/format";
 import { kindLabel } from "../lib/kinds";
 import type { CatalogHit, HitRef, ImportItemView, ImportOrigin, ImportSessionView } from "../../shared/rpc";
 import { RoughDatesHint } from "./RoughlyWhen";
-import { ConfirmDialog } from "../components/Dialog";
-import { useRestore } from "../lib/restore";
+import { Menu, type MenuItem } from "../components/Dialog";
 
 type Choice = { hit: HitRef } | { manual: true } | { skip: true };
 type SessionData = { session: ImportSessionView; items: ImportItemView[] };
@@ -39,11 +38,10 @@ const rise = "animate-[rise-in_300ms_cubic-bezier(.2,.8,.2,1)_both]";
 export function ImportPage() {
 	const [sessionId, setSessionId] = useState<string | null>(null);
 	return (
-		<div className="max-w-[920px] px-9 pb-20 pt-7">
-			<h1 className="serif text-[28px] font-semibold leading-tight">Import</h1>
-			<p className="mt-1 text-[12.5px] text-text-2">Nothing touches your library until you commit.</p>
-			{sessionId ? <SessionPanel key={sessionId} id={sessionId} onClose={() => setSessionId(null)} /> : <StartPanel onOpen={setSessionId} />}
-			<DataTools />
+		<div className="page">
+			<div className="measure">
+				{sessionId ? <SessionPanel key={sessionId} id={sessionId} onClose={() => setSessionId(null)} /> : <StartPanel onOpen={setSessionId} />}
+			</div>
 		</div>
 	);
 }
@@ -67,6 +65,8 @@ function StartPanel({ onOpen }: { onOpen: (id: string) => void }) {
 		onSuccess: (r) => {
 			if (!r.ok) return setError(r.error);
 			qc.invalidateQueries({ queryKey: ["importSessions"] });
+			// Lines it isn't sure about wait on Review too (and in its count in the sidebar).
+			qc.invalidateQueries({ queryKey: ["review"] });
 			onOpen(r.sessionId);
 		},
 		onError: (e) => setError(String(e)),
@@ -74,7 +74,7 @@ function StartPanel({ onOpen }: { onOpen: (id: string) => void }) {
 	const ready = Boolean(path) || text.trim().length > 0;
 
 	return (
-		<section className={`mt-7 ${rise}`}>
+		<section>
 			<div className="seg" role="group" aria-label="Import from">
 				{ORIGINS.map((o) => (
 					<button
@@ -91,7 +91,7 @@ function StartPanel({ onOpen }: { onOpen: (id: string) => void }) {
 					</button>
 				))}
 			</div>
-			<p className="mt-3 max-w-[620px] text-[12.5px] leading-relaxed text-text-2">{HELP[origin]}</p>
+			<p className="mt-3 text-[13px] leading-relaxed text-text-2">{HELP[origin]}</p>
 
 			{path ? (
 				<div className="mt-4 flex items-center gap-2 rounded-md bg-fill px-3 py-2">
@@ -126,7 +126,7 @@ function StartPanel({ onOpen }: { onOpen: (id: string) => void }) {
 
 			{(sessions.data?.length ?? 0) > 0 && (
 				<div className="mt-10">
-					<SectionTitle>Earlier imports</SectionTitle>
+					<h2 className="sh">Earlier Imports</h2>
 					<ul className="divide-y divide-line border-y border-line">
 						{sessions.data!.slice(0, 8).map((s) => (
 							<li key={s.id}>
@@ -171,7 +171,10 @@ function SessionPanel({ id, onClose }: { id: string; onClose: () => void }) {
 		onSuccess: (r) => {
 			if (!r.ok) setError(r.error);
 		},
-		onSettled: () => qc.invalidateQueries({ queryKey: key }),
+		onSettled: () => {
+			qc.invalidateQueries({ queryKey: key });
+			qc.invalidateQueries({ queryKey: ["review"] });
+		},
 	});
 	const commit = useMutation({
 		mutationFn: () => api.commitImport({ sessionId: id }),
@@ -195,12 +198,20 @@ function SessionPanel({ id, onClose }: { id: string; onClose: () => void }) {
 	const ready = [...matched, ...library].filter((i) => !i.committed).length;
 	const choose = (item: ImportItemView, choice: Choice) => resolve.mutate({ itemId: item.id, choice });
 
+	// Matching settles lines into "to review" in the background: Review's list follows once it's done.
+	const matching = Boolean(data?.session.matching);
+	const wasMatching = useRef(matching);
+	useEffect(() => {
+		if (wasMatching.current && !matching) void qc.invalidateQueries({ queryKey: ["review"] });
+		wasMatching.current = matching;
+	}, [matching, qc]);
+
 	if (q.isLoading) return <p className="mt-8 text-text-3">Loading…</p>;
 	if (!data) {
 		return (
 			<p className="mt-8 text-text-2">
 				That import is gone.{" "}
-				<button type="button" className="text-accent" onClick={onClose}>
+				<button type="button" className="text-text underline-offset-2 hover:underline" onClick={onClose}>
 					Start another
 				</button>
 			</p>
@@ -209,7 +220,7 @@ function SessionPanel({ id, onClose }: { id: string; onClose: () => void }) {
 	const { session } = data;
 
 	return (
-		<section className={`mt-6 ${rise}`}>
+		<section className={rise}>
 			<div className="flex items-center gap-3">
 				<button type="button" className="btn-ghost -ml-2" onClick={onClose}>
 					‹ New Import
@@ -222,7 +233,7 @@ function SessionPanel({ id, onClose }: { id: string; onClose: () => void }) {
 			{session.matching ? (
 				<MatchingProgress done={session.matchedSoFar} total={session.total} />
 			) : (
-				<p className="serif mt-4 text-[18px] leading-snug text-text">
+				<p className="serif mt-4 text-[17px] leading-snug text-text">
 					{plural(session.total, "line")}: {matched.length} matched
 					{library.length ? `, ${library.length} already in your library` : ""}
 					{review.length ? `, ${review.length} to review` : ""}
@@ -242,15 +253,19 @@ function SessionPanel({ id, onClose }: { id: string; onClose: () => void }) {
 			{error && <p className="mt-2 text-[12.5px] text-danger">{error}</p>}
 
 			{review.length > 0 && (
-				<Section title="Needs review" count={review.length}>
+				<Section title="Needs Review" count={review.length}>
 					{session.committedAt === null && ready === 0 && (
-						<p className="-mt-1 mb-3 text-[12.5px] text-text-2">
-							These also wait on <Link to="/review" className="text-accent">Review</Link>, where a pick goes straight into your library.
+						<p className="-mt-1 mb-3 text-[13px] text-text-2">
+							These also wait on{" "}
+							<Link to="/review" className="text-text underline-offset-2 hover:underline">
+								Review
+							</Link>
+							, where a pick goes straight into your library.
 						</p>
 					)}
-					<div className="flex flex-col gap-3">
+					<div className="divide-y divide-line">
 						{review.map((item) => (
-							<ReviewCard key={item.id} item={item} onChoose={(c) => choose(item, c)} />
+							<ReviewLine key={item.id} item={item} onChoose={(c) => choose(item, c)} />
 						))}
 					</div>
 				</Section>
@@ -261,7 +276,7 @@ function SessionPanel({ id, onClose }: { id: string; onClose: () => void }) {
 				</Section>
 			)}
 			{library.length > 0 && (
-				<Section title="Already in library" count={library.length} hint="Committing updates status, progress, rating and ♥. Notes stay as they are.">
+				<Section title="Already in Library" count={library.length} hint="Committing updates status, progress, rating and ♥. Notes stay as they are.">
 					<CompactList items={library} onChoose={choose} />
 				</Section>
 			)}
@@ -287,7 +302,7 @@ function MatchingProgress({ done, total }: { done: number; total: number }) {
 			<div className="mt-2 h-1 overflow-hidden rounded-full bg-fill-2">
 				<div className="h-full rounded-full bg-accent transition-[width] duration-500 ease-[cubic-bezier(.2,.8,.2,1)]" style={{ width: `${pct}%` }} />
 			</div>
-			<p className="mt-2 text-[12px] text-text-3">Lookups go through each source's rate limit, so big imports take a little while. You can leave this page.</p>
+			<p className="mt-2 text-[12px] text-text-3">You can leave this page.</p>
 		</div>
 	);
 }
@@ -306,8 +321,8 @@ function CommitBar(p: {
 		const parts = [r.created && `added ${r.created}`, r.updated && `updated ${r.updated}`].filter(Boolean).join(", ");
 		return (
 			<>
-				<div className={`mt-5 flex items-center gap-3 rounded-lg bg-fill px-4 py-3 ${rise}`}>
-					<span className="text-accent">✓</span>
+				<div className={`mt-5 flex items-center gap-3 border-y border-line py-3 ${rise}`}>
+					<span className="text-text-2">✓</span>
 					<span className="text-text">
 						{parts ? `Done: ${parts}.` : "Nothing new to add."}
 						{r.pending ? ` ${r.pending} still need review.` : ""}
@@ -332,27 +347,33 @@ function CommitBar(p: {
 			<button type="button" className="btn-primary" disabled={p.disabled || p.busy} onClick={p.onCommit}>
 				{p.busy ? "Committing…" : `Commit ${plural(p.ready, "Item")}`}
 			</button>
-			{p.pending > 0 && <span className="text-[12.5px] text-text-2">{p.pending} still need review; they'll wait here for later.</span>}
+			<span className="text-[12px] text-text-3">Nothing touches your library until you commit.</span>
+			{p.pending > 0 && <span className="ml-auto text-[12px] text-text-2">{p.pending} to review</span>}
 		</div>
 	);
 }
 
-// --- review cards ----------------------------------------------------------------------------
+// --- review rows -----------------------------------------------------------------------------
+
+/** "- One Piece — Ch. 1130" and "One Piece" say the same: the line as written shows only when it says more than the title. */
+const sameAsTitle = (item: ImportItemView) => item.raw.trim().replace(/^[-*•]\s*/, "") === item.title.trim();
 
 export function ParsedLine({ item }: { item: ImportItemView }) {
 	const bits = [kindLabel(item.kind), STATUS_LABEL[item.status], item.progressLabel, item.rating ? stars(item.rating) : null, item.note ? `“${item.note}”` : null];
 	return (
 		<>
-			<div className="truncate font-mono text-[11.5px] text-text-3" title={item.raw}>
-				{item.lineNo > 0 && <span className="mr-2 text-text-3/70">{item.lineNo}</span>}
-				{item.raw}
-			</div>
-			<div className="mt-1 flex flex-wrap items-baseline gap-x-2">
-				<span className="text-[14px] font-medium text-text">{item.title}</span>
-				<span className="text-[12px] text-text-2">{bits.filter(Boolean).join(" · ")}</span>
+			{!sameAsTitle(item) && (
+				<div className="mb-1 truncate font-mono text-[11.5px] text-text-3" title={item.raw}>
+					{item.lineNo > 0 && <span className="mr-2 text-text-3/70">{item.lineNo}</span>}
+					{item.raw}
+				</div>
+			)}
+			<div className="flex flex-wrap items-baseline gap-x-2">
+				<span className="text-[15px] font-medium text-text">{item.title}</span>
+				<span className="text-[13px] text-text-2">{bits.filter(Boolean).join(" · ")}</span>
 			</div>
 			{item.warnings.map((w) => (
-				<div key={w} className="mt-0.5 text-[12px] text-accent">
+				<div key={w} className="mt-0.5 text-[12px] text-text-2">
 					{w}
 				</div>
 			))}
@@ -360,9 +381,10 @@ export function ParsedLine({ item }: { item: ImportItemView }) {
 	);
 }
 
-function ReviewCard({ item, onChoose }: { item: ImportItemView; onChoose: (c: Choice) => void }) {
+/** One line to decide, between hairlines: what the line says, then the covers to pick from. */
+function ReviewLine({ item, onChoose }: { item: ImportItemView; onChoose: (c: Choice) => void }) {
 	return (
-		<div className={`rounded-lg border border-line px-4 py-3 ${rise}`}>
+		<div className="py-4 first:pt-1">
 			<ParsedLine item={item} />
 			<Candidates item={item} onChoose={onChoose} />
 		</div>
@@ -371,39 +393,69 @@ function ReviewCard({ item, onChoose }: { item: ImportItemView; onChoose: (c: Ch
 
 const sameHit = (c: CatalogHit, choice: Choice | null) => Boolean(choice && "hit" in choice && choice.hit.source === c.source && choice.hit.sourceId === c.sourceId);
 
-export function Candidates({ item, onChoose, extra }: { item: ImportItemView; onChoose: (c: Choice) => void; extra?: ReactNode }) {
+/**
+ * The covers to pick from, top-aligned, with Skip beside them and the rarer ways out (Add by Hand,
+ * and whatever the page adds in `more`) in a ⋯ menu, like the work page's.
+ */
+export function Candidates({ item, onChoose, more = [] }: { item: ImportItemView; onChoose: (c: Choice) => void; more?: { label: string; run: () => void }[] }) {
+	const [menu, setMenu] = useState<HTMLElement | null>(null);
+	const items: MenuItem[] = [
+		...more.map((m, i) => ({ label: m.label, value: String(i) })),
+		...(more.length ? ["-" as const] : []),
+		{ label: "Add by Hand", value: "manual", on: Boolean(item.choice && "manual" in item.choice) },
+	];
 	return (
-		<div className="mt-3 flex flex-wrap items-end gap-4">
-			{item.candidates.length === 0 && <p className="self-center text-[12.5px] text-text-3">No matches from the sources.</p>}
-			{item.candidates.slice(0, 5).map((c) => (
-				<button
-					key={`${c.source}:${c.sourceId}`}
-					type="button"
-					className="card w-[84px] text-left"
-					aria-selected={sameHit(c, item.choice)}
-					onClick={() => onChoose({ hit: { source: c.source, sourceId: c.sourceId, kind: c.kind } })}
-					title={[c.title, ...c.altTitles.slice(0, 2)].join(" / ")}
-				>
-					<HitCover title={c.title} kind={c.kind} url={c.thumbUrl ?? c.coverUrl} width={84} />
-					<div className="mt-2 line-clamp-2 text-[11.5px] font-medium leading-tight text-text">{c.title}</div>
-					<div className="mt-0.5 truncate text-[11px] text-text-3">{c.subtitle || kindYear(c.kind, c.year)}</div>
-				</button>
-			))}
-			{/* One column of identical buttons; picking a cover is the main action, these are the alternatives. */}
-			<div className="ml-auto flex w-[120px] flex-col gap-1.5 self-center [&>button]:w-full">
-				{extra}
-				<button type="button" className={`btn ${item.choice && "manual" in item.choice ? "bg-accent! text-white!" : ""}`} onClick={() => onChoose({ manual: true })}>
-					Add by Hand
-				</button>
+		<div className="mt-3 flex items-start gap-4">
+			<div className="flex min-w-0 flex-1 flex-wrap items-start gap-4">
+				{item.candidates.length === 0 && <p className="text-[13px] text-text-3">No matches from the sources.</p>}
+				{item.candidates.slice(0, 5).map((c) => (
+					<button
+						key={`${c.source}:${c.sourceId}`}
+						type="button"
+						className="card w-[84px] text-left"
+						aria-selected={sameHit(c, item.choice)}
+						onClick={() => onChoose({ hit: { source: c.source, sourceId: c.sourceId, kind: c.kind } })}
+						title={[c.title, ...c.altTitles.slice(0, 2)].join(" / ")}
+					>
+						<HitCover title={c.title} kind={c.kind} url={c.thumbUrl ?? c.coverUrl} width={84} />
+						<div className="mt-2 line-clamp-2 text-[11.5px] font-medium leading-tight text-text">{c.title}</div>
+						<div className="mt-0.5 truncate text-[11.5px] text-text-3">{c.subtitle || kindYear(c.kind, c.year)}</div>
+					</button>
+				))}
+			</div>
+			<div className="flex shrink-0 items-center gap-1">
 				<button type="button" className="btn" onClick={() => onChoose({ skip: true })}>
 					Skip
 				</button>
+				<button
+					type="button"
+					title="More"
+					aria-label="More"
+					aria-haspopup="menu"
+					className={`grid h-7 w-[30px] place-items-center rounded-[7px] text-text-2 hover:bg-fill hover:text-text ${menu ? "bg-fill-2" : ""}`}
+					onClick={(e) => setMenu(menu ? null : e.currentTarget)}
+				>
+					<svg viewBox="0 0 16 16" fill="currentColor" className="h-4 w-4">
+						<circle cx="3.5" cy="8" r="1.3" />
+						<circle cx="8" cy="8" r="1.3" />
+						<circle cx="12.5" cy="8" r="1.3" />
+					</svg>
+				</button>
 			</div>
+			{menu && (
+				<Menu
+					anchor={menu}
+					align="right"
+					items={items}
+					onPick={(v) => (v === "manual" ? onChoose({ manual: true }) : more[Number(v)]?.run())}
+					onClose={() => setMenu(null)}
+				/>
+			)}
 		</div>
 	);
 }
 
-/** One row per item: what it'll become, with Change (shows the candidates again) and Skip. */
+/** One row per item: what it'll become, with Change (shows the candidates again) and Skip. A skipped line (often a header) gets no cover. */
 function CompactList({ items, onChoose }: { items: ImportItemView[]; onChoose: (item: ImportItemView, c: Choice) => void }) {
 	const [open, setOpen] = useState<string | null>(null);
 	return (
@@ -421,9 +473,13 @@ function CompactList({ items, onChoose }: { items: ImportItemView[]; onChoose: (
 									? `${kindLabel(item.choice.hit.kind)} · ${item.choice.hit.source}`
 									: kindLabel(item.kind);
 				return (
-					<li key={item.id} className={rise}>
+					<li key={item.id}>
 						<div className="flex items-center gap-3 py-1.5">
-							<HitCover title={chosen?.title ?? item.title} kind={chosen?.kind ?? item.kind} url={chosen ? (chosen.thumbUrl ?? chosen.coverUrl) : null} width={26} />
+							{item.state === "skipped" ? (
+								<span className="w-[26px] shrink-0" />
+							) : (
+								<HitCover title={chosen?.title ?? item.title} kind={chosen?.kind ?? item.kind} url={chosen ? (chosen.thumbUrl ?? chosen.coverUrl) : null} width={26} />
+							)}
 							<div className="min-w-0 flex-1">
 								<div className="truncate text-text">
 									{chosen?.title ?? item.title}
@@ -459,124 +515,16 @@ function CompactList({ items, onChoose }: { items: ImportItemView[]; onChoose: (
 	);
 }
 
-// --- export and backups --------------------------------------------------------------------
-
-function DataTools() {
-	const qc = useQueryClient();
-	const backups = useQuery({ queryKey: ["backups"], queryFn: () => api.listBackups({}) });
-	const [note, setNote] = useState<{ text: string; tone: "ok" | "error" } | null>(null);
-	const [confirm, setConfirm] = useState<string | null>(null);
-
-	const show = (r: { ok: true; path: string } | { ok: false; error: string }, what: string) =>
-		setNote(r.ok ? { text: `${what} ${r.path}`, tone: "ok" } : { text: r.error, tone: "error" });
-	const exportMd = useMutation({ mutationFn: () => api.exportCompendium({}), onSuccess: (r) => show(r, "Exported to") });
-	const backup = useMutation({
-		mutationFn: () => api.backupNow({}),
-		onSuccess: (r) => {
-			show(r, "Backed up to");
-			qc.invalidateQueries({ queryKey: ["backups"] });
-		},
-	});
-	// Restore: a backup from the list below, or any file you choose (a .json backup or an Export Everything .zip).
-	const [picked, setPicked] = useState<string | null>(null);
-	const restore = useRestore((text, ok) => {
-		setConfirm(null);
-		setNote(ok ? { text: `${text} Your library before the restore was saved as a backup too.`, tone: "ok" } : { text, tone: "error" });
-	});
-	const chooseFile = async () => {
-		const { path } = await api.pickRestoreFile({});
-		if (path) setPicked(path);
-	};
-
-	return (
-		<section className="mt-16 border-t border-line pt-7">
-			<SectionTitle>Export and backups</SectionTitle>
-			<p className="max-w-[620px] text-[12.5px] leading-relaxed text-text-2">
-				COMPENDIUM.md is your library in your note's layout, readable anywhere and importable again. Backups are JSON, written daily, on quit and after each import.
-				Restore from one below, or choose a backup or an Export Everything ZIP from another Mac.
-			</p>
-			<div className="mt-4 flex items-center gap-2">
-				<button type="button" className="btn" disabled={exportMd.isPending} onClick={() => exportMd.mutate()}>
-					{exportMd.isPending ? "Exporting…" : "Export COMPENDIUM.md"}
-				</button>
-				<button type="button" className="btn" disabled={backup.isPending} onClick={() => backup.mutate()}>
-					{backup.isPending ? "Backing up…" : "Back Up Now"}
-				</button>
-				<button type="button" className="btn" disabled={restore.isPending} onClick={() => void chooseFile()}>
-					{restore.isPending ? "Restoring…" : "Restore from a File…"}
-				</button>
-			</div>
-			{restore.isPending ? (
-				<p className="mt-2 text-[12px] text-text-2">Restoring. A big library can take a minute.</p>
-			) : (
-				note && <p className={`mt-2 select-text break-all font-mono text-[11.5px] ${note.tone === "error" ? "text-danger" : "text-text-2"} ${rise}`}>{note.text}</p>
-			)}
-			{picked && (
-				<ConfirmDialog
-					title="Replace your library?"
-					body={
-						<>
-							<p className="select-text break-all font-mono text-[12px] text-text">{picked.split("/").pop()}</p>
-							<p className="mt-2">Everything in your library is replaced by this file. Your library as it is now is saved first, so you can go back.</p>
-						</>
-					}
-					confirm="Restore"
-					onConfirm={() => restore.mutate(picked)}
-					onClose={() => setPicked(null)}
-				/>
-			)}
-
-			{(backups.data?.length ?? 0) > 0 && (
-				<ul className="mt-5 divide-y divide-line border-y border-line">
-					{backups.data!.map((b) => {
-						const name = b.path.split("/").pop() ?? b.path;
-						return (
-							<li key={b.path} className="flex items-center gap-3 py-1.5">
-								<span className="w-28 shrink-0 text-text">{relDay(b.at)}</span>
-								<span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-text-3" title={b.path}>
-									{name}
-								</span>
-								<span className="text-[11.5px] text-text-3">{formatBytes(b.bytes)}</span>
-								{confirm === b.path ? (
-									<>
-										<span className="text-[12px] text-text-2">Replace your library with this?</span>
-										<button type="button" className="btn-primary" disabled={restore.isPending} onClick={() => restore.mutate(b.path)}>
-											{restore.isPending ? "Restoring…" : "Restore"}
-										</button>
-										<button type="button" className="btn-ghost" onClick={() => setConfirm(null)}>
-											Cancel
-										</button>
-									</>
-								) : (
-									<button type="button" className="btn-ghost" onClick={() => setConfirm(b.path)}>
-										Restore…
-									</button>
-								)}
-							</li>
-						);
-					})}
-				</ul>
-			)}
-		</section>
-	);
-}
-
-const formatBytes = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 
 // --- bits ----------------------------------------------------------------------------------
-
-function SectionTitle({ children }: { children: ReactNode }) {
-	return <h2 className="serif mb-3 text-[21px] font-semibold leading-tight text-text">{children}</h2>;
-}
 
 function Section({ title, count, hint, children }: { title: string; count: number; hint?: string; children: ReactNode }) {
 	return (
 		<div className="mt-9">
-			<div className="mb-3 flex items-baseline gap-2">
-				<h2 className="serif text-[21px] font-semibold leading-tight text-text">{title}</h2>
-				<span className="text-[12.5px] text-text-3">{count}</span>
-				{hint && <span className="ml-auto text-[11.5px] text-text-3">{hint}</span>}
-			</div>
+			<h2 className="sh" title={hint}>
+				{title}
+				<span>{count}</span>
+			</h2>
 			{children}
 		</div>
 	);

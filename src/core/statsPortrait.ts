@@ -12,9 +12,10 @@
 // - Genres are grouped case-insensitively and shown in their most common spelling. Tags aren't
 //   used: they mix themes with source bookkeeping ("series:…", "form:novel").
 import type { KindRegistry } from "../shared/kinds";
-import type { EntryCard, Kind, MediumGroup, Status, StatsRow, StatsSection, StatsSpreadBar, Tier } from "../shared/rpc";
+import type { EntryCard, Kind, MediumGroup, Status, StatsCount, StatsRow, StatsSection, StatsSpreadBar, Tier } from "../shared/rpc";
 import type { Db } from "./db/database";
 import { toCard, type CardContext, type CardRow } from "./library";
+import type { OddsItem } from "./statsOdds";
 import {
 	avgStars,
 	cap,
@@ -32,14 +33,11 @@ import {
 
 // --- thresholds --------------------------------------------------------------------
 
-/** "What you rate highest" needs one rating; a kind needs this many for a row of its own. */
-const KIND_ROW_MIN = 3;
 /** Kind averages are compared only for kinds with this many ratings (and at least two such kinds). */
 const KIND_AVG_MIN = 5;
-/** A kind's row of favourites: everything at its top rating, filled up to this many with four stars or more. */
+/** The row of favourites: everything at your top rating (to a limit), filled up to this many with four stars or more. */
 const TOP_ROW = 8;
-const TOP_ROW_MAX = 12;
-const TOP_ROWS = 6;
+const TOP_ROW_MAX = 30;
 /** "How you rate" needs five ratings; "generous" or "harsh" and the spread of bars need ten. */
 const RATE_MIN = 5;
 const SPREAD_MIN = 10;
@@ -87,47 +85,53 @@ const ROW_COVERS = 8;
 
 // --- reading the library -----------------------------------------------------------
 
-export interface Item {
+export interface Item extends OddsItem {
 	card: EntryCard;
-	/** The rating Stats counts: null when unrated, or provisional and not asked for. */
-	rating: number | null;
 	kind: Kind;
 	status: Status;
-	loved: boolean;
-	year: number | null;
-	genres: string[];
 	country: string | null;
-	/** Everyone credited except publishers, once each: key is the name lowercased. */
-	creators: { key: string; name: string }[];
 	createdAt: string;
 	timesCompleted: number;
 }
 
-type Row = CardRow & { genres: string; country: string | null };
+type Row = CardRow & { genres: string; country: string | null; work_unit: string | null; details: string | null };
 
 /** Every entry with what the portrait needs, by title. */
 export function loadItems(db: Db, ctx: CardContext, includeProvisional: boolean): Item[] {
 	const rows = db
 		.query(
 			`SELECT e.*, w.kind, w.title, w.year, w.creators, w.cover_file, w.cover_color, w.updated_at AS work_updated_at,
-			        w.total_units AS total_units, w.genres AS genres, w.country AS country
+			        w.total_units AS total_units, w.genres AS genres, w.country AS country, w.unit AS work_unit, w.details AS details
 			 FROM entries e JOIN works w ON w.id = e.work_id
 			 ORDER BY w.title COLLATE NOCASE, e.id`,
 		)
 		.all() as Row[];
-	return rows.map((r) => ({
-		card: toCard(r, ctx),
-		rating: r.rating !== null && (includeProvisional || r.rating_provisional === 0) ? r.rating : null,
-		kind: r.kind,
-		status: r.status,
-		loved: r.loved === 1,
-		year: r.year && r.year > 0 ? r.year : null,
-		genres: stringsOf(r.genres),
-		country: r.country?.trim() ? r.country.trim() : null,
-		creators: creditsOf(r.creators),
-		createdAt: r.created_at,
-		timesCompleted: r.times_completed,
-	}));
+	return rows.map((r) => {
+		// Finished at least once (the rule in stats.ts), and how far through it you are in its own unit.
+		const finished = r.status === "completed" || r.times_completed > 0;
+		const unit = r.work_unit === "chapter" || r.work_unit === "episode" ? r.work_unit : null;
+		const logged = r.progress_season === null && (r.progress_unit ?? unit) === unit ? (r.progress_value ?? 0) : 0;
+		const through = unit === null ? 0 : r.status === "completed" ? (r.total_units ?? logged) : logged;
+		const runtime = (parse(r.details) as { runtime_minutes?: unknown } | null)?.runtime_minutes;
+		return {
+			card: toCard(r, ctx),
+			title: r.title,
+			rating: r.rating !== null && (includeProvisional || r.rating_provisional === 0) ? r.rating : null,
+			kind: r.kind,
+			status: r.status,
+			loved: r.loved === 1,
+			year: r.year && r.year > 0 ? r.year : null,
+			finishedYear: finished && r.finished_on ? Number(r.finished_on.slice(0, 4)) || null : null,
+			minutes: finished && r.work_unit !== "chapter" && r.work_unit !== "episode" && r.total_units === null && typeof runtime === "number" && runtime > 0 ? runtime : null,
+			chapters: unit === "chapter" ? through : 0,
+			episodes: unit === "episode" ? through : 0,
+			genres: stringsOf(r.genres),
+			country: r.country?.trim() ? r.country.trim() : null,
+			creators: creditsOf(r.creators),
+			createdAt: r.created_at,
+			timesCompleted: r.times_completed,
+		};
+	});
 }
 
 function parse(json: string | null): unknown {
@@ -234,8 +238,12 @@ export function portrait(c: Ctx): StatsSection[] {
 	const builders = [library, top, loved, ratings, creators, genres, decades, countries, backlog, endings];
 	const seen = new Set<string>();
 	const out: StatsSection[] = [];
+	// The portrait is about what you've spent time on. What's only waiting in the backlog is counted
+	// in its own section, and by the creators (how many more of theirs wait), nowhere else.
+	const spent = c.items.filter((i) => i.status !== "backlog");
+	const whole: unknown[] = [creators, backlog];
 	for (const build of builders) {
-		const s = build({ ...c, seen });
+		const s = build({ ...c, items: whole.includes(build) ? c.items : spent, seen });
 		if (!s) continue;
 		out.push(s);
 		for (const r of s.rows) for (const card of r.cards) seen.add(card.entryId);
@@ -255,13 +263,30 @@ function freshFirst(items: Item[], c: Ctx): Item[] {
 	return [...sorted.filter((i) => !c.seen?.has(i.card.entryId)), ...sorted.filter((i) => c.seen?.has(i.card.entryId))];
 }
 
-const section = (id: StatsSection["id"], statement: string, detail: string[], rows: StatsRow[] = [], spread: StatsSpreadBar[] | null = null): StatsSection => ({
+const section = (
+	id: StatsSection["id"],
+	statement: string,
+	detail: string[],
+	rows: StatsRow[] = [],
+	spread: StatsSpreadBar[] | null = null,
+	more: { figure?: StatsSection["figure"]; list?: StatsCount[] } = {},
+): StatsSection => ({
 	id,
 	statement,
 	detail: detail.filter(Boolean).join(" "),
 	rows: rows.filter((r) => r.cards.length > 0),
 	spread,
+	figure: more.figure ?? null,
+	list: more.list ?? [],
 });
+
+/** How many rows a section's list has at most. */
+const LIST_ROWS = 6;
+/** A list of counts cut to its rows: the first five and one row for everything after them. */
+function withRest(list: StatsCount[], rest: string): StatsCount[] {
+	if (list.length <= LIST_ROWS) return list;
+	return [...list.slice(0, LIST_ROWS - 1), { key: "rest", label: rest, n: list.slice(LIST_ROWS - 1).reduce((sum, x) => sum + x.n, 0) }];
+}
 
 /** The opening: how many things, the mix of kinds, and where they stand. */
 function library(c: Ctx): StatsSection | null {
@@ -312,7 +337,10 @@ function library(c: Ctx): StatsSection | null {
 		const said = st.map(([n, w], k) => (k === 0 ? `${ns[k]} ${n === 1 ? "is" : "are"} ${w}` : `${ns[k]} ${w}`));
 		detail.push(`Of those, ${listWords(said)}.`);
 	}
-	return section("library", statement, detail);
+	return section("library", statement, detail, [], null, {
+		figure: { value: total.toLocaleString("en-US"), label: total === 1 ? "thing" : "things" },
+		list: withRest(kinds.map(([k, n]) => ({ key: k, label: c.kinds.info(k).pluralLabel, n })), "Other"),
+	});
 }
 
 /** What you rate highest: the five-star count, kinds compared, and a row of favourites per kind. */
@@ -351,30 +379,11 @@ function top(c: Ctx): StatsSection | null {
 		else detail.push(`${cap(names(hi))} average ${r(hi[0]!)} stars, the highest of any kind; ${names(lo)} average ${r(lo[0]!)}, the lowest.`);
 	}
 
-	// A row per kind with enough ratings: everything at its top rating, filled with four stars and up.
-	const rowKinds = perKind
-		.filter((k) => k.xs.length >= KIND_ROW_MIN)
-		.map((k) => {
-			// At the same rating, the ones you haven't loved first: the loved have their own row next.
-			const sorted = [...k.xs].sort((a, b) => b.rating! - a.rating! || Number(a.loved) - Number(b.loved));
-			const topRating = sorted[0]!.rating!;
-			return { ...k, sorted, topRating, atTop: sorted.filter((i) => i.rating === topRating).length };
-		})
-		.sort((a, b) => b.topRating - a.topRating || b.atTop - a.atTop || b.avg - a.avg);
-	const kindsInLibrary = new Set(c.items.map((i) => i.kind)).size;
-	let rows: StatsRow[] = rowKinds.slice(0, TOP_ROWS).map((k) => {
-		const good = k.sorted.filter((i) => i.rating! >= 8).length;
-		const take = Math.min(TOP_ROW_MAX, Math.max(k.atTop, Math.min(TOP_ROW, good)));
-		return {
-			key: k.kind,
-			label: kindsInLibrary > 1 ? c.kinds.info(k.kind).pluralLabel : null,
-			sub: kindsInLibrary > 1 ? `${k.xs.length} rated · ${avgStars(k.avg)} average` : null,
-			caption: "rating",
-			cards: cards(k.sorted, take),
-		};
-	});
-	if (!rows.length) rows = [{ key: "best", label: null, sub: null, caption: "rating", cards: cards(atBest, TOP_ROW_MAX) }];
-	return section("top", statement, detail, rows);
+	// One row: everything at the highest rating, filled to a short shelf with four stars and up.
+	const good = all.filter((i) => i.rating! >= 8).length;
+	const take = Math.min(TOP_ROW_MAX, Math.max(atBest.length, Math.min(TOP_ROW, good)));
+	const rows: StatsRow[] = [{ key: "best", label: null, sub: null, caption: "rating", cards: cards(byRating(all), take) }];
+	return section("top", statement, detail, rows, null, { figure: { value: String(atBest.length), label: `with ${starsWords(best)}` } });
 }
 
 /** The loved ones (♥), and how they line up with the stars. */
@@ -413,7 +422,7 @@ function loved(c: Ctx): StatsSection | null {
 			detail.push(`The lowest rated ${lows.length === 1 ? "is" : "are"} ${listWords(lows.map((i) => i.card.title))}, at ${starsWords(low)}.`);
 		}
 	}
-	return section("loved", statement, detail, [{ key: "loved", label: null, sub: null, caption: "rating", cards: cards(list) }]);
+	return section("loved", statement, detail, [{ key: "loved", label: null, sub: null, caption: "rating", cards: cards(list) }], null, { figure: { value: String(n), label: "loved" } });
 }
 
 /** The most common value and how often it comes up (the higher value wins a tie). */
@@ -479,7 +488,9 @@ function ratings(c: Ctx): StatsSection | null {
 					return { rating: r, n: at(r), label: tierLabel(c, r), common: range !== null && r >= range[0] && r <= range[1] };
 				})
 			: null;
-	return section("ratings", statement, detail, [], spread);
+	return section("ratings", statement, detail, [], spread, {
+		figure: { value: avgStars(average), label: `average of ${n.toLocaleString("en-US")} ${n === 1 ? "rating" : "ratings"}` },
+	});
 }
 
 interface Creator {
@@ -571,7 +582,7 @@ function creators(c: Ctx): StatsSection | null {
 		if (p.waiting) bits.push(`${p.waiting} waiting`);
 		return { key: p.key, label: p.name, sub: bits.join(" · "), caption: "rating", cards: cards(byRating(p.items), CREATOR_COVERS) };
 	});
-	return section("creators", statement, detail, rows);
+	return section("creators", statement, detail, rows, null, { list: shown.slice(0, LIST_ROWS).map((p) => ({ key: p.key, label: p.name, n: p.items.length })) });
 }
 
 /** Genres: what you have most of against what you rate highest. */
@@ -622,7 +633,7 @@ function genres(c: Ctx): StatsSection | null {
 		const seen = new Set([...(c.seen ?? []), ...(rows[0]?.cards.map((x) => x.entryId) ?? [])]);
 		rows.push({ key: "most", label: most.name, sub, caption: "rating", cards: cards(freshFirst(most.items, { ...c, seen }), ROW_COVERS) });
 	}
-	return section("genres", statement, detail, rows);
+	return section("genres", statement, detail, rows, null, { list: byCount.slice(0, LIST_ROWS).map((g) => ({ key: g.name.toLowerCase(), label: cap(g.name), n: g.items.length })) });
 }
 
 /** When the things were made: decades of release, the oldest, and a decade you rate higher. */
@@ -665,7 +676,9 @@ function decades(c: Ctx): StatsSection | null {
 		if (top.avg - overall >= DECADE_GAP) detail.push(`Things from ${name(top.decade)} rate highest, ${avgStars(top.avg)} stars on average.`);
 	}
 	const byAge = [...dated].sort((a, b) => a.year! - b.year!);
-	return section("decades", statement, detail, [{ key: "oldest", label: null, sub: null, caption: "year", cards: cards(byAge, ROW_COVERS) }]);
+	// The list runs back in time, not by size: a decade's place is part of what it says.
+	const byTime = [...per].sort((a, b) => b.decade - a.decade).map((d) => ({ key: String(d.decade), label: `${d.decade}s`, n: d.items.length }));
+	return section("decades", statement, detail, [{ key: "oldest", label: null, sub: null, caption: "year", cards: cards(byAge, ROW_COVERS) }], null, { list: withRest(byTime, "Earlier") });
 }
 
 // Country names come from ISO codes. A few need "the", and a few old codes get their old names.
@@ -733,7 +746,9 @@ function countries(c: Ctx): StatsSection | null {
 		const label = cap(p.name.replace(/^the /, ""));
 		rows.push({ key: p.code, label, sub: null, caption: "kindYear", cards: cards(byRating(p.items), take) });
 	}
-	return section("countries", statement, detail, rows);
+	return section("countries", statement, detail, rows, null, {
+		list: withRest(per.map((p) => ({ key: p.code, label: cap(p.name.replace(/^the /, "")), n: p.items.length })), "Elsewhere"),
+	});
 }
 
 /** The backlog: how big, what kinds, what's by creators you already rate highly, what's waited longest. */

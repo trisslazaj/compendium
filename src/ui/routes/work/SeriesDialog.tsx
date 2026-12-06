@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { SeriesView } from "../../../shared/rpc";
 import { api } from "../../rpc";
+import { closeOverlay } from "../../lib/motion";
 import { useUiActions } from "../../state";
 import { Dialog } from "../../components/Dialog";
 import { relationsKey } from "./Related";
@@ -103,11 +104,10 @@ export function SeriesDialog({ workId, title, current, onClose }: { workId: stri
 						<option key={s.id} value={s.name} />
 					))}
 				</datalist>
-				<p className="text-[12px] text-text-3">The number sets the reading order. A name you haven't used yet makes a new series.</p>
 				{error && <p className="text-[12px] text-danger">{error}</p>}
 				{/* Inside the form (as in WorkForm), so ↩ in a field submits. */}
 				<div className="-mx-5 -mb-5 mt-1 flex justify-end gap-2 border-t border-line px-5 py-3">
-					<button type="button" className="btn" onClick={onClose}>
+					<button type="button" className="btn" onClick={() => closeOverlay(onClose)}>
 						Cancel
 					</button>
 					<button type="submit" className="btn-primary" disabled={busy}>

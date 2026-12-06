@@ -2,18 +2,17 @@
 // One click decides a line and adds it to the library straight away; Re-match searches again
 // (useful after adding a key in Settings).
 import { useEffect, useRef, useState } from "react";
-import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ImportChoice, ImportOrigin, ReviewItemView } from "../../shared/rpc";
 import { api } from "../rpc";
 import { SourcePicker } from "../components/FindOnSources";
+import { PageChrome } from "../components/Shell";
 import { plural } from "../lib/format";
 import { useRefreshLibrary } from "../lib/mutations";
 import { useUiActions } from "../state";
 import { Candidates, ParsedLine } from "./Import";
 
 const ORIGIN_LABEL: Record<ImportOrigin, string> = { compendium: "COMPENDIUM note", letterboxd: "Letterboxd", backloggd: "Backloggd" };
-const rise = "animate-[rise-in_300ms_cubic-bezier(.2,.8,.2,1)_both]";
 type Data = { items: ReviewItemView[] };
 
 export function ReviewPage() {
@@ -73,47 +72,39 @@ export function ReviewPage() {
 	}
 
 	return (
-		<div className="max-w-[920px] px-9 pb-20 pt-7">
-			<div className="flex items-end gap-4">
-				<div className="min-w-0 flex-1">
-					<h1 className="serif text-[28px] font-semibold leading-tight">Review</h1>
-					<p className="mt-1 text-[12.5px] text-text-2">
-						Imported lines Compendium wasn't sure about. Pick the right one and it goes straight into your library.
-					</p>
-				</div>
-				{items.length > 0 && (
-					<button
-						type="button"
-						className="btn"
-						disabled={rematch.isPending || searching > 0}
-						onClick={() => rematch.mutate(undefined)}
-						title="Search the sources again for every line here, with the keys you have now"
-					>
-						{searching > 0 ? `Searching… ${items.length - searching}/${items.length}` : "Re-match All"}
-					</button>
-				)}
-			</div>
-
-			{q.isLoading ? (
-				<p className="mt-8 text-text-3">Loading…</p>
-			) : items.length === 0 ? (
-				<div className={`mt-16 text-center ${rise}`}>
-					<p className="serif text-[20px] text-text">Nothing to review.</p>
-					<p className="mt-1 text-[12.5px] text-text-2">
-						Lines from an <Link to="/import" className="text-accent">import</Link> that need your call show up here.
-					</p>
+		<div className="page">
+			<PageChrome
+				title="Review"
+				subtitle={items.length ? `${items.length} to review` : undefined}
+				tools={
+					items.length > 0 ? (
+						<button
+							type="button"
+							className="btn"
+							disabled={rematch.isPending || searching > 0}
+							onClick={() => rematch.mutate(undefined)}
+							title="Search the sources again for every line here, with the keys you have now"
+						>
+							{searching > 0 ? `Searching… ${items.length - searching}/${items.length}` : "Re-match All"}
+						</button>
+					) : undefined
+				}
+			/>
+			{q.isLoading ? null : items.length === 0 ? (
+				<div className="empty">
+					<b>Nothing to review</b>
+					Lines from an import that need your call show up here.
 				</div>
 			) : (
-				<>
-					<p className="mt-5 text-[12px] text-text-3">{plural(items.length, "line")}</p>
+				<div className="measure">
 					{sessions.map((s) => (
-						<section key={s.id} className="mt-5">
+						<section key={s.id} className="mb-8">
 							{sessions.length > 1 && (
-								<h2 className="mb-2 text-[11.5px] font-semibold uppercase tracking-wide text-text-3">
+								<h2 className="eyebrow mb-1">
 									{ORIGIN_LABEL[s.origin]} · {plural(s.items.length, "line")}
 								</h2>
 							)}
-							<div className="flex flex-col gap-3">
+							<div className="divide-y divide-line">
 								{s.items.map((item) => (
 									<ReviewRow
 										key={item.id}
@@ -126,7 +117,7 @@ export function ReviewPage() {
 							</div>
 						</section>
 					))}
-				</>
+				</div>
 			)}
 
 			{searchFor && (
@@ -152,27 +143,22 @@ export function ReviewPage() {
 	);
 }
 
+/** One line, between hairlines: what it says, the covers to pick from, Skip, and the rest under ⋯. */
 function ReviewRow(p: { item: ReviewItemView; onChoose: (c: ImportChoice) => void; onSearch: () => void; onRematch: () => void }) {
 	const { item } = p;
 	return (
-		<div className={`rounded-lg border border-line px-4 py-3 ${rise}`}>
+		<div className="py-4 first:pt-1">
 			<ParsedLine item={item} />
 			{item.searching ? (
-				<p className="mt-3 animate-pulse text-[12.5px] text-text-3">Searching the sources…</p>
+				<p className="mt-3 animate-pulse text-[13px] text-text-3">Searching the sources…</p>
 			) : (
 				<Candidates
 					item={item}
 					onChoose={p.onChoose}
-					extra={
-						<>
-							<button type="button" className="btn" onClick={p.onSearch}>
-								Search…
-							</button>
-							<button type="button" className="btn" onClick={p.onRematch} title="Search the sources again for this line">
-								Re-match
-							</button>
-						</>
-					}
+					more={[
+						{ label: "Search…", run: p.onSearch },
+						{ label: "Re-match", run: p.onRematch },
+					]}
 				/>
 			)}
 		</div>

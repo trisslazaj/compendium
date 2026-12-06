@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "../../rpc";
 import type { Kind } from "../../../shared/rpc";
 import { libraryMetaQuery, useKinds } from "../../lib/kinds";
-import { ErrorText, Group, Heading, InlineField, useSaveSetting } from "./parts";
+import { Fold, FoldError, FoldHint, InlineField, useSaveSetting } from "./parts";
 
 /**
  * The ⌘K palette's kind prefixes: "mg: berserk" searches manga only. One field per kind; an empty
@@ -26,11 +26,10 @@ export function PalettePrefixes() {
 	};
 
 	return (
-		<>
-			<Heading hint="Type one and a colon in ⌘K to search just that kind, as in “mg: berserk”. 1 to 3 letters.">Palette Prefixes</Heading>
+		<Fold label="Palette Prefixes" count={rows.length}>
+			<FoldHint>Type one and a colon in ⌘K to search just that kind, as in “mg: berserk”. 1 to 3 letters.</FoldHint>
 			{/* Two columns: thirteen-odd short rows read better side by side than as one tall list. */}
-			<Group>
-				<div className="grid grid-cols-2">
+			<div className="grid grid-cols-2">
 					{kinds.all.map((k, i) => (
 						<div key={k.id} className={`flex min-h-[40px] items-center gap-3 border-line px-3.5 py-1.5 ${i >= 2 ? "border-t" : ""} ${i % 2 === 0 ? "border-r" : ""}`}>
 							<span className="min-w-0 flex-1 truncate text-text-2">{k.label}</span>
@@ -39,9 +38,8 @@ export function PalettePrefixes() {
 							</span>
 						</div>
 					))}
-				</div>
-			</Group>
-			{error && <ErrorText>{error}</ErrorText>}
-		</>
+			</div>
+			{error && <FoldError>{error}</FoldError>}
+		</Fold>
 	);
 }

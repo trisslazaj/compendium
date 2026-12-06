@@ -53,7 +53,22 @@ describe("lengthOf", () => {
 describe("pick", () => {
 	test("an empty pool says so", () => {
 		const { db } = setup();
-		expect(pick(db, { from: "backlog" })).toEqual({ pick: null, pool: 0, fits: 0, genres: [], wrapped: false });
+		expect(pick(db, { from: "backlog" })).toEqual({ pick: null, others: [], pool: 0, fits: 0, genres: [], wrapped: false });
+	});
+
+	test("the next best come back with the pick, best first, without it or anything already handed out", () => {
+		const { db, add } = setup();
+		add("Berserk", "manga", "completed", { creators: miura }, { rating: 10 });
+		add("Slop Isekai", "manga", "completed", {}, { rating: 4 });
+		const giganto = add("Gigantomakhia", "manga", "backlog", { creators: miura });
+		add("Aaa", "manga", "backlog");
+		add("Bbb", "manga", "backlog");
+		const r = pick(db, { from: "backlog" }, best);
+		expect(r.pick?.card.title).toBe("Gigantomakhia");
+		expect(r.others.map((c) => c.title)).toEqual(["Aaa", "Bbb"]);
+		const next = pick(db, { from: "backlog", seen: [giganto.entryId] }, best);
+		expect(next.pick?.card.title).toBe("Aaa");
+		expect(next.others.map((c) => c.title)).toEqual(["Bbb"]);
 	});
 
 	test("prefers a creator you rated highly, and says why", () => {

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 // Small pieces every part of the work page uses: section headings, label/value rows, the chevron
 // on popup buttons, little tags, and a couple of formatting helpers.
@@ -8,14 +8,49 @@ export const RELEASE_LABEL = { releasing: "Releasing", finished: "Finished", hia
 /** A Date as YYYY-MM-DD in local time (the calendar day you'd say it happened on). */
 export const localDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
+/** A section of the page: the shared .sh heading (serif 21) with an optional count. */
 export function Section({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
 	return (
 		<section className="mt-[34px]">
-			<h2 className="serif mb-3 flex items-baseline gap-2 text-[18px] font-semibold leading-tight">
+			<h2 className="sh">
 				{title}
-				{count !== undefined && <span className="font-sans text-[12px] font-normal text-text-3">{count}</span>}
+				{count !== undefined && <span>{count}</span>}
 			</h2>
 			{children}
+		</section>
+	);
+}
+
+/** A group inside a section (the About disclosure's Who Made It, Details…): the shared .sh3 heading. */
+export function Group({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
+	return (
+		<div className="mt-6 first:mt-1">
+			<h3 className="sh3">
+				{title}
+				{count !== undefined && <span>{count}</span>}
+			</h3>
+			{children}
+		</div>
+	);
+}
+
+/**
+ * One quiet disclosure row, like a Finder disclosure triangle: the .sh heading with a chevron that
+ * turns, and its contents easing in under it. Closed until you open it, on every visit.
+ */
+export function Disclosure({ title, children }: { title: string; children: ReactNode }) {
+	const [open, setOpen] = useState(false);
+	return (
+		<section className="mt-[34px]">
+			<h2 className="sh">
+				<button type="button" className="w-disclose" aria-expanded={open} onClick={() => setOpen(!open)}>
+					<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+						<path d="m3.5 2 3 3-3 3" />
+					</svg>
+					{title}
+				</button>
+			</h2>
+			{open && <div className="w-disclosed">{children}</div>}
 		</section>
 	);
 }
@@ -33,8 +68,9 @@ export function Rows({ rows }: { rows: [string, ReactNode][] }) {
 	);
 }
 
+/** "Show All", "Show Less": a quiet text button (the accent is kept for the page's primary action). */
 export const LinkButton = ({ onClick, children }: { onClick: () => void; children: ReactNode }) => (
-	<button type="button" className="mt-1.5 text-[12px] text-accent hover:underline" onClick={onClick}>
+	<button type="button" className="mt-1.5 text-[12px] font-medium text-text-2 hover:text-text" onClick={onClick}>
 		{children}
 	</button>
 );

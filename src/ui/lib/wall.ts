@@ -113,31 +113,40 @@ export interface SectionedLayout extends WallLayout {
  * px above every heading but the first. `counts` says how many of `aspects` each section takes, in
  * order. Tiles and rows come back as one list, so the wall draws and scrolls as a single thing. Every
  * section sits on the same columns: a short row takes the height and spacing of a full row of posters.
+ * `size` and `edgeRoom` may be given per section (the Library's lead band is a size larger).
  */
 export function sectionedLayout(
 	aspects: number[],
 	counts: number[],
 	width: number,
-	size: WallSize,
-	edgeRoom = 0,
+	size: WallSize | WallSize[],
+	edgeRoom: number | number[] = 0,
 	head: { height: number; gap: number } | null = null,
 ): SectionedLayout {
 	const out: SectionedLayout = { tiles: [], rows: [], height: 0, heads: [] };
 	if (width <= 0 || aspects.length === 0) return out;
 	const poster = 2 / 3;
-	const full = wallLayout(Array(Math.ceil(width / (size.rowHeight * poster)) + 2).fill(poster), width, size);
-	const seed = full.rows.length > 1 && full.tiles.length > 1 ? { h: full.tiles[0]!.h, step: full.tiles[1]!.x - full.tiles[0]!.w } : undefined;
+	const seeds = new Map<WallSize, { h: number; step: number } | undefined>();
+	const seedFor = (sz: WallSize) => {
+		if (!seeds.has(sz)) {
+			const full = wallLayout(Array(Math.ceil(width / (sz.rowHeight * poster)) + 2).fill(poster), width, sz);
+			seeds.set(sz, full.rows.length > 1 && full.tiles.length > 1 ? { h: full.tiles[0]!.h, step: full.tiles[1]!.x - full.tiles[0]!.w } : undefined);
+		}
+		return seeds.get(sz);
+	};
+	const pick = <T,>(v: T | T[], i: number): T => (Array.isArray(v) ? (v[i] ?? v[v.length - 1]!) : v);
 
 	let from = 0;
 	let y = 0;
-	for (const count of counts) {
+	for (const [i, count] of counts.entries()) {
 		if (count <= 0) continue;
+		const sz = pick(size, i);
 		if (head) {
 			if (from > 0) y += head.gap;
 			out.heads.push(y);
 			y += head.height;
-		} else if (from > 0) y += size.rowGap;
-		const part = wallLayout(aspects.slice(from, from + count), width, size, edgeRoom, seed);
+		} else if (from > 0) y += sz.rowGap;
+		const part = wallLayout(aspects.slice(from, from + count), width, sz, pick(edgeRoom, i), seedFor(sz));
 		for (const t of part.tiles) out.tiles.push({ ...t, y: t.y + y });
 		for (const r of part.rows) out.rows.push({ y: r.y + y, h: r.h, from: r.from + from, to: r.to + from });
 		y += part.height;

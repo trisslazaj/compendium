@@ -4,7 +4,7 @@ import { api } from "../../rpc";
 import type { KeyFieldStatus, Result, SourceStatus } from "../../../shared/rpc";
 import { kindLabel } from "../../lib/kinds";
 import { keyNeedSentence, useKeyNeeds } from "../../components/KeyHint";
-import { ErrorText, Group, GroupRow, Heading, StatusDot } from "./parts";
+import { ErrorText, Fold, Group, GroupRow, Heading, StatusDot } from "./parts";
 
 const kindList = (kinds: string[]) => kinds.map(kindLabel).join(", ");
 
@@ -22,8 +22,8 @@ export function Sources() {
 			<Heading
 				hint={
 					<>
-						Stored in the macOS Keychain. Once saved, a key is never shown again, anywhere.
-						{needs && <span className="mt-0.5 block text-text-2">{needs} Nothing else finds them.</span>}
+						Kept in the Keychain.
+						{needs && <span className="text-text-2"> {needs}</span>}
 					</>
 				}
 			>
@@ -37,14 +37,15 @@ export function Sources() {
 				))}
 			</div>
 
-			<Heading>Sources Without Keys</Heading>
-			<Group>
-				{keyless.map((s) => (
-					<GroupRow key={s.id} label={s.name}>
-						<span className="min-w-0 flex-1 truncate text-[12px] text-text-3">{kindList(s.covers)}</span>
-						<TestButton sourceId={s.id} />
-					</GroupRow>
-				))}
+			<Group className="mt-3">
+				<Fold label="Sources Without Keys" count={keyless.length}>
+					{keyless.map((s) => (
+						<GroupRow key={s.id} label={s.name}>
+							<span className="min-w-0 flex-1 truncate text-[12px] text-text-3">{kindList(s.covers)}</span>
+							<TestButton sourceId={s.id} />
+						</GroupRow>
+					))}
+				</Fold>
 			</Group>
 		</>
 	);
@@ -58,19 +59,16 @@ function KeyedSource({ source }: { source: SourceStatus }) {
 				<span className="font-medium">{source.name}</span>
 				<span className="min-w-0 flex-1 truncate text-[12px] text-text-3">{kindList(source.covers)}</span>
 				{source.getKeyUrl && (
-					<button type="button" className="shrink-0 text-[12px] text-accent hover:underline" onClick={() => api.openKeyPage({ sourceId: source.id })}>
+					<button type="button" className="shrink-0 text-[12px] text-text-2 hover:text-text" onClick={() => api.openKeyPage({ sourceId: source.id })}>
 						Get a key ↗
 					</button>
 				)}
+				<TestButton sourceId={source.id} disabled={!source.enabled} />
 			</div>
 			{source.note && <p className="border-t border-line px-3.5 py-2 text-[12px] text-text-2">{source.note}</p>}
 			{source.keys.map((k) => (
 				<KeyField key={k.account} field={k} />
 			))}
-			<div className="flex min-h-[40px] items-center gap-3 border-t border-line px-3.5 py-1.5">
-				<span className="min-w-0 flex-1 text-[12px] text-text-3">{source.enabled ? "On" : "Off until every key is saved"}</span>
-				<TestButton sourceId={source.id} disabled={!source.enabled} />
-			</div>
 		</Group>
 	);
 }
@@ -169,7 +167,7 @@ function KeyField({ field }: { field: KeyFieldStatus }) {
 							placeholder="Paste key"
 							className="field min-w-0 flex-1 !py-1 font-mono"
 						/>
-						<button type="submit" disabled={!value.trim() || save.isPending} className="btn-primary">
+						<button type="submit" disabled={!value.trim() || save.isPending} className={value.trim() ? "btn-primary" : "btn"}>
 							{save.isPending ? "Saving…" : "Save"}
 						</button>
 						{field.saved && (

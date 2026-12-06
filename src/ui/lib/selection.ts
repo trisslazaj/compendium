@@ -47,6 +47,10 @@ export interface GridSelection {
 }
 
 const remembered = new Map<string, string>();
+// Pages where you have picked something yourself (hovered, clicked, arrowed). Until then the first
+// card is only where the arrows will start from: it isn't drawn as selected, so a page you just
+// opened has no ring on it that you didn't put there.
+const picked = new Set<string>();
 
 // One window listener remembers where the pointer last was, for every page (it stays on once
 // added), so a grid can tell real movement from a move event at the same spot. Grids subscribe.
@@ -86,6 +90,7 @@ export function useGridSelection<T extends { key: string }>(items: T[], opts: Gr
 	const page = opts.id ?? path;
 	const [chosen, setChosen] = useState<string | null>(() => remembered.get(page) ?? null);
 	const [qlOpen, setQlOpen] = useState(false);
+	const [shows, setShows] = useState(() => picked.has(page));
 
 	// The selection must be something on the page. If it vanished (filtered out, moved to another
 	// tab), take the card that sat in its place; with nothing chosen, the first card.
@@ -110,15 +115,18 @@ export function useGridSelection<T extends { key: string }>(items: T[], opts: Gr
 	const selected = useMemo(() => items.find((x) => x.key === selectedKey) ?? null, [items, selectedKey]);
 
 	const goalX = useRef<number | null>(null);
-	const live = useRef({ items, selectedKey, selected, opts, qlOpen, page, path });
-	live.current = { items, selectedKey, selected, opts, qlOpen, page, path };
+	const live = useRef({ items, selectedKey, selected, opts, qlOpen, page, path, shows });
+	live.current = { items, selectedKey, selected, opts, qlOpen, page, path, shows };
 	/** The item Quick Look is showing (it can outlive its card: see above). */
 	const qlShown = useRef<T | null>(null);
 
 	const select = useCallback((key: string | null) => {
 		setChosen(key);
-		if (key) remembered.set(live.current.page, key);
-		else remembered.delete(live.current.page);
+		if (key) {
+			remembered.set(live.current.page, key);
+			picked.add(live.current.page);
+			setShows(true);
+		} else remembered.delete(live.current.page);
 	}, []);
 
 	const cardEl = (key: string | null) => (key ? document.querySelector<HTMLElement>(`[data-sel-key="${CSS.escape(key)}"]`) : null);
@@ -174,6 +182,7 @@ export function useGridSelection<T extends { key: string }>(items: T[], opts: Gr
 		const item = live.current.selected;
 		const q = item && qlItem(item);
 		if (!item || !q) return;
+		if (!live.current.shows) select(item.key);
 		// Zoom out of the card only when it's on screen; a card scrolled away has nothing to zoom from.
 		const from = onScreen(cardEl(item.key)) ? q.vt : undefined;
 		void viewTransition(
@@ -185,7 +194,7 @@ export function useGridSelection<T extends { key: string }>(items: T[], opts: Gr
 				}),
 			"ql-open",
 		);
-	}, [qlItem, show]);
+	}, [qlItem, show, select]);
 
 	// Quick Look follows the selection while it's open; when its own card has left the page (the
 	// selection has fallen back to a neighbour), it stays on its work until the arrows move on.
@@ -199,7 +208,7 @@ export function useGridSelection<T extends { key: string }>(items: T[], opts: Gr
 
 	// --- moving ---
 	const move = useCallback(
-		(dir: Dir) => {
+		(dir: Dir, repeat = false) => {
 			const { items, selectedKey, opts } = live.current;
 			const keys = new Set(items.map((x) => x.key));
 			const placed: Placed[] = [];
@@ -213,8 +222,16 @@ export function useGridSelection<T extends { key: string }>(items: T[], opts: Gr
 			const rows = layoutRows(placed);
 			const vertical = dir === "up" || dir === "down";
 			const cur = placed.find((p) => p.key === selectedKey);
-			// A selection scrolled out of sight comes back into view first, as in Finder.
-			if (cur && !live.current.qlOpen && !onScreen(cur.el)) {
+			// The first arrow on a page shows where you are; the next one moves.
+			if (cur && !live.current.shows) {
+				select(cur.key);
+				reveal(cur.el);
+				return;
+			}
+			// A selection scrolled out of sight comes back into view first, as in Finder. Not for a held
+			// key: its own smooth scroll hasn't caught up yet, and reading that as "scrolled away"
+			// swallowed most of the repeats.
+			if (cur && !live.current.qlOpen && !repeat && !onScreen(cur.el)) {
 				reveal(cur.el);
 				return;
 			}
@@ -223,7 +240,7 @@ export function useGridSelection<T extends { key: string }>(items: T[], opts: Gr
 			if (!vertical) goalX.current = null;
 			if (!next) return;
 			select(next.key);
-			reveal(next.el);
+			reveal(next.el, repeat);
 		},
 		[select],
 	);
@@ -233,11 +250,16 @@ export function useGridSelection<T extends { key: string }>(items: T[], opts: Gr
 		const onKey = (e: KeyboardEvent) => {
 			if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
 			if (isTyping(e.target) || dialogOpen()) return;
-			const { selected, qlOpen, opts } = live.current;
+			const { selected, qlOpen, opts, shows } = live.current;
+			// A control you tabbed to keeps its own Enter and Space (a tab, a pop-up button, a sidebar link).
+			if (e.key === "Enter" || e.key === " ") {
+				const control = e.target instanceof Element ? e.target.closest("button, a[href], select, summary, [role=button], [role=tab], [role=menuitem]") : null;
+				if (control && !control.closest("[data-sel-key]") && control.matches(":focus-visible")) return;
+			}
 			const dir = DIRS[e.key];
 			if (dir) {
 				e.preventDefault();
-				move(dir);
+				move(dir, e.repeat);
 				return;
 			}
 			if (e.key === " ") {
@@ -251,7 +273,8 @@ export function useGridSelection<T extends { key: string }>(items: T[], opts: Gr
 				closeQuickLook();
 				return;
 			}
-			if (!selected) return;
+			// Nothing is drawn as selected yet, so Enter and the card keys have nothing to act on.
+			if (!selected || (!shows && !qlOpen)) return;
 			if (e.key === "Enter") {
 				e.preventDefault();
 				open(qlOpen ? (qlShown.current ?? selected) : selected);
@@ -284,9 +307,9 @@ export function useGridSelection<T extends { key: string }>(items: T[], opts: Gr
 				};
 				handlers.current.set(key, h);
 			}
-			return { "data-sel-key": key, "aria-selected": key === selectedKey, ...h };
+			return { "data-sel-key": key, "aria-selected": shows && key === selectedKey, ...h };
 		},
-		[selectedKey, select, open],
+		[selectedKey, shows, select, open],
 	);
 
 	// Pointing at a card selects it, as the arrows would, but never scrolls: a half-visible card at
@@ -315,7 +338,7 @@ export function useGridSelection<T extends { key: string }>(items: T[], opts: Gr
 		[select],
 	);
 
-	return { selectedKey, select, bind, quickLookOpen: qlOpen };
+	return { selectedKey: shows ? selectedKey : null, select, bind, quickLookOpen: qlOpen };
 }
 
 /** Is (most of) this card inside the scrolling content area, where the eye can follow a cover from it? */

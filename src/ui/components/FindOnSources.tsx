@@ -94,7 +94,7 @@ export function FindOnSources({ work, onClose }: { work: WorkView; onClose: () =
 	return (
 		<SourcePicker
 			title="Find on Sources"
-			intro="Pick the matching title. Its cover and details replace these; your status, rating, notes and history stay."
+			intro="Your status, rating and notes stay."
 			query={work.title}
 			kind={work.kind}
 			selfWorkId={work.id}

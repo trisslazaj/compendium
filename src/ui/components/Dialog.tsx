@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { EASE, reducedMotion } from "../lib/motion";
+import { closeOverlay, EASE, reducedMotion } from "../lib/motion";
 
 // Overlay primitives shared by the work page, the palette and the forms: a frosted in-app dialog
 // (never a system alert) and a native-style popup menu.
@@ -12,13 +12,32 @@ export function scaleIn(el: Element | null | undefined, { from = 0.97, duration 
 
 const PANEL_SHADOW = "shadow-[0_0_0_0.5px_rgba(0,0,0,0.55),inset_0_0_0_0.5px_rgba(255,255,255,0.1),0_30px_80px_rgba(0,0,0,0.45)]";
 
-/** In-app modal. Esc or a click outside closes it. `data-dialog` makes page shortcuts stand down. */
+/**
+ * Every overlay's veil (dialogs, the palette, Hotkeys, Quick Look): one strength, fading in with the
+ * panel. Closing fades it out with the panel (closeOverlay, on the element marked data-overlay).
+ */
+export const VEIL = "bg-[rgb(0_0_0/0.22)] animate-[veil-in_180ms_cubic-bezier(.2,.8,.2,1)_both]";
+
+/**
+ * Puts keyboard focus back where it was before an overlay opened, unless what replaced the overlay
+ * (a page it navigated to, another overlay) has already taken it. Call with what was focused on open.
+ */
+export function restoreFocus(prev: Element | null, overlay: Element | null | undefined) {
+	const now = document.activeElement;
+	if (prev instanceof HTMLElement && prev.isConnected && (!now || now === document.body || overlay?.contains(now) || !now.isConnected)) prev.focus({ preventScroll: true });
+}
+
+/**
+ * In-app modal. Esc or a click outside closes it, fading out (closeOverlay); a Cancel button should
+ * close it the same way. `data-dialog` makes page shortcuts stand down.
+ */
 export function Dialog({
 	title,
 	onClose,
 	children,
 	width = 560,
 	footer,
+	holdEdits = false,
 }: {
 	title: string;
 	onClose: () => void;
@@ -26,31 +45,48 @@ export function Dialog({
 	width?: number;
 	/** Buttons pinned under the body, right-aligned. */
 	footer?: ReactNode;
+	/**
+	 * For a form: once anything in it has been typed or changed, a click outside no longer closes it,
+	 * so a stray click can't throw the form away. Esc and Cancel still close it.
+	 */
+	holdEdits?: boolean;
 }) {
+	const veil = useRef<HTMLDivElement>(null);
 	const panel = useRef<HTMLDivElement>(null);
 	const close = useRef(onClose);
 	close.current = onClose;
+	const edited = useRef(false);
 
 	useLayoutEffect(() => scaleIn(panel.current, { from: 0.97, y: -4 }), []);
 	useEffect(() => {
-		const prev = document.activeElement as HTMLElement | null;
+		const prev = document.activeElement;
+		const el = veil.current;
 		const first =
 			panel.current?.querySelector<HTMLElement>("[data-autofocus]") ?? panel.current?.querySelector<HTMLElement>("input, select, textarea, button");
 		first?.focus();
 		const onKey = (e: KeyboardEvent) => {
 			if (e.key !== "Escape" || e.defaultPrevented) return;
 			e.preventDefault();
-			close.current();
+			closeOverlay(() => close.current());
 		};
 		window.addEventListener("keydown", onKey);
 		return () => {
 			window.removeEventListener("keydown", onKey);
-			prev?.focus?.();
+			restoreFocus(prev, el);
 		};
 	}, []);
 
 	return (
-		<div data-dialog className="fixed inset-0 z-[70] flex items-start justify-center overflow-y-auto bg-black/25 py-[9vh]" onMouseDown={onClose}>
+		<div
+			ref={veil}
+			data-dialog
+			data-overlay
+			className={`fixed inset-0 z-[70] flex items-start justify-center overflow-y-auto py-[9vh] ${VEIL}`}
+			onMouseDown={() => {
+				if (holdEdits && edited.current) return;
+				closeOverlay(() => close.current());
+			}}
+		>
 			<div
 				ref={panel}
 				role="dialog"
@@ -58,6 +94,12 @@ export function Dialog({
 				className={`frosted max-w-[calc(100vw-48px)] rounded-xl text-text ${PANEL_SHADOW}`}
 				style={{ width }}
 				onMouseDown={(e) => e.stopPropagation()}
+				onInput={() => {
+					edited.current = true;
+				}}
+				onChange={() => {
+					edited.current = true;
+				}}
 			>
 				<div className="px-5 pb-1 pt-4 text-[15px] font-semibold">{title}</div>
 				<div className="px-5 pb-5 pt-3">{children}</div>
@@ -89,7 +131,7 @@ export function ConfirmDialog({
 			width={420}
 			footer={
 				<>
-					<button type="button" onClick={onClose} className="btn">
+					<button type="button" onClick={() => closeOverlay(onClose)} className="btn">
 						Cancel
 					</button>
 					<button

@@ -105,6 +105,8 @@ export function seriesOf(db: Db, workId: string): SeriesView[] {
  * Library works by the same people, one group per creator who has any (at most two groups). A work
  * shows up once, under the first creator it matches; works in `exclude` (the work itself, its series,
  * its links) are left out so the page doesn't show them twice. Oldest first, like a bibliography.
+ * Publishers don't count (as in Stats): "More from Activision" under a FromSoftware game says nothing,
+ * so a work matches only through a credit that isn't "publisher".
  */
 export function moreFrom(db: Db, creators: string[], exclude: Iterable<string> = []): MoreFromView[] {
 	const seen = new Set(exclude);
@@ -116,7 +118,8 @@ export function moreFrom(db: Db, creators: string[], exclude: Iterable<string> =
 	const byCreator = db.query(
 		`SELECT ${RELATED_COLS}
 		 FROM works w JOIN entries e ON e.work_id = w.id
-		 WHERE EXISTS (SELECT 1 FROM json_each(w.creators) c WHERE lower(c.value ->> '$.name') = lower(?))
+		 WHERE EXISTS (SELECT 1 FROM json_each(w.creators) c
+		               WHERE lower(c.value ->> '$.name') = lower(?) AND lower(coalesce(c.value ->> '$.role', '')) <> 'publisher')
 		 ORDER BY w.year IS NULL, w.year, w.title COLLATE NOCASE`,
 	);
 	const groups: MoreFromView[] = [];
@@ -202,7 +205,7 @@ export function getWorkRelations(db: Db, workId: string): WorkRelations {
 	if (!row) return { series: [], moreFrom: [], links: [], suggestions: [] };
 	const series = seriesOf(db, workId);
 	const links = linksOf(db, workId);
-	const creators = (JSON.parse(row.creators) as { name: string }[]).map((c) => c.name);
+	const creators = (JSON.parse(row.creators) as { name: string; role?: string }[]).filter((c) => c.role?.toLowerCase() !== "publisher").map((c) => c.name);
 	const shown = [workId, ...series.flatMap((s) => s.members.map((m) => m.workId)), ...links.map((l) => l.work.workId)];
 	return { series, moreFrom: moreFrom(db, creators, shown), links, suggestions: suggestionsFor(db, workId) };
 }

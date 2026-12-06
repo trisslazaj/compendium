@@ -10,7 +10,8 @@ import { PageChrome } from "../components/Shell";
 import { useEntryKeys } from "../lib/cardKeys";
 import { setMorphTarget, useReflow } from "../lib/motion";
 import { useGridSelection, useOpenWork, type GridSelection } from "../lib/selection";
-import { kindYear, longToday } from "../lib/format";
+import { kindYear } from "../lib/format";
+import { kindInfo } from "../lib/kinds";
 import { showLibraryTab } from "./Library";
 import { StarText } from "../components/Stars";
 import { WelcomePresets, WelcomeRestore } from "../components/Welcome";
@@ -110,7 +111,7 @@ export function HomePage() {
 
 	return (
 		<>
-			<PageChrome title="Home" subtitle={longToday()} />
+			<PageChrome title="Home" />
 			{/* Keyed by work: another work gets a fresh banner (and cover element) of its own. */}
 			{banner && (
 				<ContinueBanner
@@ -148,7 +149,7 @@ export function HomePage() {
 							<section className="section">
 								<h2 className="sh">Continue</h2>
 								{shelves.cont.length ? (
-									<Shelf cards={shelves.cont} bind={sel.bind} onPlus={entryKeys.bump} sub={(c) => c.progressLabel ?? kindYear(c.kind, c.year)} />
+									<Shelf cards={shelves.cont} bind={sel.bind} onPlus={entryKeys.bump} sub={whereAt} />
 								) : (
 									<p className="quiet">Nothing in progress. Start something from Up Next.</p>
 								)}
@@ -189,6 +190,12 @@ export function HomePage() {
 		</>
 	);
 }
+
+/**
+ * Continue's second line: where you are. A kind that counts nothing (a movie, a book, a game) has no
+ * place to be, so it says what it is instead.
+ */
+const whereAt = (c: Item) => c.progressLabel ?? (kindInfo(c.kind).unit === "none" ? kindYear(c.kind, c.year) : "Not started");
 
 /** A row of cards. */
 function Shelf({

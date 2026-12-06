@@ -35,8 +35,9 @@ export function DetailLayout({
 			className="relative min-h-full"
 			style={{ background: `linear-gradient(180deg, color-mix(in srgb, ${tint} 26%, var(--color-win)) 0, var(--color-win) 520px)` }}
 		>
-			<div className="grid max-w-[1120px] grid-cols-[auto_minmax(0,1fr)] gap-10 px-9 pb-14 pt-8">
-				<div className="sticky top-8 flex flex-col gap-3.5 self-start" style={{ width }}>
+			{/* .page: the shared 28 px gutter, so the cover starts at the same left edge as every screen. */}
+			<div className="page grid max-w-[1120px] grid-cols-[auto_minmax(0,1fr)] gap-10">
+				<div className="sticky top-[22px] flex flex-col gap-3.5 self-start" style={{ width }}>
 					<Cover
 						title={work.title}
 						kind={work.kind}

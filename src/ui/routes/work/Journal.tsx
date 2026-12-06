@@ -1,49 +1,60 @@
 import { useEffect, useRef, useState } from "react";
 import { formatDate, localDate, parseDateInput } from "../../../shared/dates";
 
-// The journal fields under the entry row ("What did it change?", Notes) and the small date inputs
-// in its meta line.
+// The journal fields under the entry row ("What did it change?", "Your take") and the small date
+// inputs in its meta line. Each saves when you leave it, and also when the page goes away with the
+// field still focused (⌘[, ⌘1–9, the menu bar): the browser sends no blur to a field that's removed.
 
-/** Borderless text that saves when you leave it. "What did it change?" sits behind a 2 px accent rule. */
-export function JournalField({
-	id,
-	label,
-	value,
-	placeholder,
-	why,
-	onSave,
-}: {
-	id: string;
-	label: string;
-	value: string | null;
-	placeholder: string;
-	why?: boolean;
-	onSave: (v: string | null) => void;
-}) {
+/**
+ * Calls `save` once on unmount with the latest arguments, if `pending()` (read at that moment) says
+ * there's something unsaved. Refs, so the cleanup sees the last render's values, not the first's.
+ */
+function useSaveOnUnmount(pending: () => boolean, save: () => void) {
+	const latest = useRef({ pending, save });
+	latest.current = { pending, save };
+	useEffect(
+		() => () => {
+			if (latest.current.pending()) latest.current.save();
+		},
+		[],
+	);
+}
+
+/**
+ * Borderless text in serif (your words), its name as the placeholder. "What did it change?" sits
+ * behind a 2 px accent rule.
+ */
+export function JournalField({ id, label, value, why, onSave }: { id: string; label: string; value: string | null; why?: boolean; onSave: (v: string | null) => void }) {
 	const [draft, setDraft] = useState(value ?? "");
 	// A saved value coming back never overwrites what you're still typing.
 	const focused = useRef(false);
+	// What blur last sent: the page can go away before it comes back as `value`, and it mustn't be sent twice.
+	const sent = useRef<string | null | undefined>(undefined);
 	useEffect(() => {
 		if (!focused.current) setDraft(value ?? "");
 	}, [value]);
-	const lines = Math.max(1, draft.split("\n").length + Math.floor(draft.length / 90));
+	const next = draft.trim() ? draft : null;
+	const save = () => {
+		if (next === value || next === sent.current) return;
+		sent.current = next;
+		onSave(next);
+	};
+	useSaveOnUnmount(() => next !== value && next !== sent.current, () => onSave(next));
+	const lines = Math.max(1, draft.split("\n").length + Math.floor(draft.length / 80));
 	return (
-		<div className="mt-6 max-w-[720px]">
-			<label htmlFor={id} className="mb-1.5 block text-[12px] font-semibold text-text-2">
-				{label}
-			</label>
+		<div className="mt-5 max-w-[720px]">
 			<textarea
 				id={id}
+				aria-label={label.replace(/…$/, "")}
 				value={draft}
-				placeholder={placeholder}
+				placeholder={label}
 				rows={Math.min(14, lines)}
 				spellCheck
 				onChange={(e) => setDraft(e.target.value)}
 				onFocus={() => (focused.current = true)}
 				onBlur={() => {
 					focused.current = false;
-					const next = draft.trim() ? draft : null;
-					if (next !== value) onSave(next);
+					save();
 				}}
 				onKeyDown={(e) => {
 					// Esc leaves the field (saving it); ⌘↩ does too.
@@ -54,12 +65,22 @@ export function JournalField({
 					}
 				}}
 				style={{ fieldSizing: "content" }}
-				className={`block min-h-[1.6em] w-full resize-none border-0 bg-transparent py-0.5 outline-none placeholder:text-text-3 ${
-					why ? "serif border-l-2 border-solid border-accent pl-3.5 text-[16px] italic leading-[1.5]" : "text-[13.5px] leading-[1.55]"
+				className={`serif block min-h-[1.6em] w-full resize-none border-0 bg-transparent py-0.5 text-[17px] leading-[1.5] outline-none placeholder:text-text-3 ${
+					why ? "border-l-2 border-solid border-accent pl-3.5 italic" : ""
 				}`}
 			/>
 		</div>
 	);
+}
+
+/** What a typed date saves as: `{ save }` with the value, `{ error }`, or null when nothing changed. */
+function readDate(draft: string, value: string | null): { save: string | null } | { error: string } | null {
+	const v = draft.trim();
+	if (v === formatDate(value)) return null;
+	if (v === "") return { save: null };
+	const r = parseDateInput(v, localDate());
+	if (!r.ok) return { error: r.error };
+	return r.value === value ? null : { save: r.value };
 }
 
 /**
@@ -72,17 +93,30 @@ export function DateInput({ value, onChange }: { value: string | null; onChange:
 	const shown = formatDate(value);
 	const [draft, setDraft] = useState(shown);
 	const [error, setError] = useState<string | null>(null);
+	const sent = useRef<string | null | undefined>(undefined);
+	// Esc puts the shown date back; the blur that follows it in the same event mustn't save the typing.
+	const reverting = useRef(false);
 	useEffect(() => setDraft(formatDate(value)), [value]);
 	const commit = () => {
-		const v = draft.trim();
-		if (v === shown) return setError(null);
-		if (v === "") return onChange(null);
-		const r = parseDateInput(v, localDate());
-		setError(r.ok ? null : r.error);
-		if (!r.ok) return;
-		setDraft(formatDate(r.value));
-		if (r.value !== value) onChange(r.value);
+		if (reverting.current) return void (reverting.current = false);
+		const r = readDate(draft, value);
+		if (!r) return setError(null);
+		if ("error" in r) return setError(r.error);
+		setError(null);
+		setDraft(formatDate(r.save));
+		sent.current = r.save;
+		onChange(r.save);
 	};
+	useSaveOnUnmount(
+		() => {
+			const r = readDate(draft, value);
+			return Boolean(r && "save" in r && r.save !== sent.current);
+		},
+		() => {
+			const r = readDate(draft, value);
+			if (r && "save" in r) onChange(r.save);
+		},
+	);
 	return (
 		<input
 			value={draft}
@@ -93,6 +127,7 @@ export function DateInput({ value, onChange }: { value: string | null; onChange:
 			onKeyDown={(e) => {
 				if (e.key === "Enter" || e.key === "Escape") {
 					if (e.key === "Escape") {
+						reverting.current = true;
 						setDraft(shown);
 						setError(null);
 					}

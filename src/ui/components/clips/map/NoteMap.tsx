@@ -60,6 +60,7 @@ export function NoteMap({
 	focusNote,
 	filterWork,
 	onOpenWork,
+	onShowList,
 }: {
 	/** /commonplace?work=<id>: that work's notes stay lit. */
 	workId: string | null;
@@ -70,6 +71,8 @@ export function NoteMap({
 	/** The work a new note starts attached to, when the map is kept to one. */
 	filterWork: PickedWork | null;
 	onOpenWork: (workId: string) => void;
+	/** Back to the list, where two notes are related (the empty map's one button). */
+	onShowList: () => void;
 }) {
 	const actions = useClipActions();
 	const { toast } = useUiActions();
@@ -657,13 +660,18 @@ export function NoteMap({
 	}, [selectedId]);
 
 	if (!map.data) return <div className="nmap" />;
-	if (notes.length === 0) {
+	// The map is drawn from threads. With none, it would be every note at once, too small to read.
+	if (pairs.length === 0) {
 		return (
 			<div className="nmap">
-				<div className="wall-empty">
-					<b>Nothing kept yet</b>A quote, a thought, a picture or a link: write one in the list and it shows up here.
-					<br />
-					Notes you relate to each other are drawn together.
+				<div className="empty">
+					<b>{notes.length === 0 ? "Nothing kept yet" : "No threads yet"}</b>
+					{notes.length === 0 ? "Notes you write in the list show up here." : "In the list, relate one note to another with the button beside it, and they're drawn here."}
+					<div className="actions">
+						<button type="button" className="btn" onClick={onShowList}>
+							Show the List
+						</button>
+					</div>
 				</div>
 			</div>
 		);
@@ -682,7 +690,6 @@ export function NoteMap({
 		if (ia === selectedId || ib === selectedId || ia === hoverId || ib === hoverId) return "lit";
 		return lit && !lit.has(a) && !lit.has(b) ? "dim" : "";
 	};
-	const hint = pairs.length === 0 && notes.length > 1 ? "Drag one note onto another to relate them." : null;
 
 	return (
 		<div className="nmap">
@@ -757,7 +764,6 @@ export function NoteMap({
 					</svg>
 					New Note
 				</button>
-				{hint && <p className="nmap-hint">{hint}</p>}
 			</div>
 
 			{(note || composing) && (
@@ -968,7 +974,8 @@ const MapCard = memo(function MapCard({
 	onOpenKey: (id: string) => void;
 }) {
 	const work = note.works[0];
-	const label = note.source === "clip" ? null : ENTRY_LABEL[note.source];
+	// As in the list: "What it changed" is said; an entry's take is just your words.
+	const label = note.source === "entry_why" ? ENTRY_LABEL.entry_why : null;
 	const flags = [mini ? "mini" : shape.big && "big", note.image && !note.body && "only", note.source === "entry_why" && "why", selected && "sel", kin && "kin", tied && "tied", dim && "dim", dragging && "from", drop && "drop"];
 	const first = note.body.trim().split("\n")[0] ?? "";
 	return (

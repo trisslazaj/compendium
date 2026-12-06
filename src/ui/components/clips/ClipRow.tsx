@@ -58,7 +58,8 @@ export const ClipRow = memo(function ClipRow({
 	const image = clip.image;
 	const cropped = image ? image.height / image.width > MAX_PICTURE_RATIO : false;
 	const works = clip.works.slice(0, 3);
-	const label = clip.source === "clip" ? null : ENTRY_LABEL[clip.source];
+	// "What it changed" is said; an entry's take is just your words, like a note.
+	const label = clip.source === "entry_why" ? ENTRY_LABEL.entry_why : null;
 
 	return (
 		<article

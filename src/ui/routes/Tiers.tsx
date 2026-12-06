@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { flushSync } from "react-dom";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { TierCard, TierGroup, TierSection } from "../../shared/rpc";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { TierCard, TierChange, TierGroup, TierSection } from "../../shared/rpc";
 import { api } from "../rpc";
 import { useUiActions } from "../state";
 import { CoverCard } from "../components/CoverCard";
@@ -11,12 +11,15 @@ import { useEntryKeys } from "../lib/cardKeys";
 import { dialogOpen, isTyping } from "../lib/keys";
 import { libraryMetaQuery } from "../lib/kinds";
 import { contentEl, EASE, reducedMotion, reflow } from "../lib/motion";
+import { tierPeek } from "../lib/peek";
+import { sharesOf } from "../lib/wave";
 import { useGridSelection, useOpenWork, type GridSelection } from "../lib/selection";
 import { useSaveSetting } from "./settings/parts";
-import { TierHeader } from "./tiers/TierHeader";
+import { TierDigest } from "./tiers/Digest";
+import { TierHeader, type TierFigures } from "./tiers/TierHeader";
 
 type Item = TierCard & { key: string };
-type TiersData = { tiers: TierSection[]; unrated: TierGroup[] };
+type TiersData = { tiers: TierSection[]; unrated: TierGroup[]; changes: TierChange[] };
 type Sort = "My order" | "Title" | "Recently rated";
 
 interface Move {
@@ -43,7 +46,8 @@ export function TiersPage() {
 	const [open, setOpen] = useState(remembered.open);
 	const [sort, setSort] = useState<Sort>(remembered.sort);
 	useEffect(() => { Object.assign(remembered, { lovedOnly, group, open, sort }); }, [lovedOnly, group, open, sort]);
-	const data = useQuery({ queryKey: ["tiers", lovedOnly], queryFn: () => api.tiers({ lovedOnly }) });
+	// The other answer to "Loved only" keeps the scale on screen until it's here, rather than blanking it.
+	const data = useQuery({ queryKey: ["tiers", lovedOnly], queryFn: () => api.tiers({ lovedOnly }), placeholderData: keepPreviousData });
 	const meta = useQuery(libraryMetaQuery);
 	const save = useSaveSetting();
 	const [moves, setMoves] = useState<Move[]>([]);
@@ -77,6 +81,18 @@ export function TiersPage() {
 		return [...tiers.map((t) => section(t.rating, t.label, t.groups)), section(null, "Unrated", unrated)];
 	}, [data.data, group, moves, sort]);
 	const counts = useMemo(() => sections.filter((s) => s.rating !== null).map((s) => s.count), [sections]);
+	// Everything rated that the filters leave: what the header's wave and the columns under the scale are about.
+	const rated = useMemo(() => sections.filter((s) => s.rating !== null).flatMap((s) => s.groups.flatMap((g) => g.cards)), [sections]);
+	// The header's wave (lib/wave.ts) for the whole scale and for each tier.
+	const figures = useMemo<TierFigures>(
+		() => ({ all: sharesOf(rated), by: Object.fromEntries(sections.map((s) => [s.id, sharesOf(s.groups.flatMap((g) => g.cards))])) }),
+		[sections, rated],
+	);
+	const changes = useMemo(() => (data.data?.changes ?? []).filter((c) => !group || c.card.groupId === group), [data.data, group]);
+	useEffect(() => () => tierPeek.set(null), []);
+	// The scale is set in two columns, read down the first and then the second. An open tier's
+	// contents take the full width under its row, so both columns move down together.
+	const half = Math.ceil(sections.length / 2);
 	const groups = meta.data?.groups ?? [];
 	const toggle = (id: string) => {
 		reflow(() => {
@@ -99,7 +115,7 @@ export function TiersPage() {
 				// A focused control owns its activation keys. The grid handles them on the reading surface.
 				if ((e.target as Element).closest("button, select, input") && ["Enter", " "].includes(e.key)) e.stopPropagation();
 			}}>
-				<TierHeader counts={counts} />
+				<TierHeader counts={counts} figures={figures} open={open} />
 				<div className="tier-index">
 					<div className="tier-filters">
 						<h2>Rating scale</h2>
@@ -110,13 +126,16 @@ export function TiersPage() {
 					</div>
 					{data.isPending && <p role="status" className="tier-empty">Loading your scale…</p>}
 					{data.isError && <p role="alert" className="tier-empty">Couldn’t load your scale. <button className="btn" onClick={() => void data.refetch()}>Retry</button></p>}
-					{sections.map((s) => {
+					<div className="tier-leaves" onPointerLeave={() => tierPeek.set(null)}>
+					{sections.map((s, i) => {
 						const expanded = open === s.id;
-						return <section key={s.id} className="tier-leaf" data-open={expanded} data-unrated={s.rating === null}>
-							<h3>
+						const place = { "--col": i < half ? 1 : 2, "--row": (i % half) * 2 + 1, "--row1": i * 2 + 1 } as CSSProperties;
+						return <section key={s.id} className="tier-leaf" data-open={expanded} data-unrated={s.rating === null} style={place}>
+							<h3 data-last={i === half - 1 || i === sections.length - 1 || undefined}>
 								<button type="button" className="tier-line" id={`tier-heading-${s.id}`} aria-expanded={expanded}
 									aria-controls={expanded ? `tier-content-${s.id}` : undefined}
-									onClick={() => toggle(s.id)} data-vt={`tier-heading-${s.id}`}>
+									onClick={() => toggle(s.id)} data-vt={`tier-heading-${s.id}`}
+									onPointerEnter={() => tierPeek.set(s.id)} onFocus={() => tierPeek.set(s.id)} onBlur={() => tierPeek.set(null)}>
 									<span className="tier-sentence">{s.label}</span>
 									<span className="tier-stars" aria-label={s.rating ? `${s.rating / 2} ${s.rating === 2 ? "star" : "stars"}` : undefined}><span aria-hidden="true"><Stars rating={s.rating} /></span></span>
 									<span className="tier-total">{s.count}<span className="tier-count-unit"> {s.count === 1 ? "work" : "works"}</span></span>
@@ -127,6 +146,8 @@ export function TiersPage() {
 								filtered={!!group || lovedOnly} onClose={() => { document.getElementById(`tier-heading-${s.id}`)?.focus(); toggle(s.id); }} />}
 						</section>;
 					})}
+					</div>
+					<TierDigest cards={rated} changes={changes} />
 				</div>
 			</article>
 		</>

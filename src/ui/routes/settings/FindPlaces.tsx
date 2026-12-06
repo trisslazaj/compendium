@@ -6,7 +6,7 @@ import { api } from "../../rpc";
 import { Menu, type MenuItem } from "../../components/Dialog";
 import { findJump, findPlacesQuery } from "../../components/WhereToFind";
 import { useKinds } from "../../lib/kinds";
-import { ErrorText, Group, Heading, InlineField, ROW, useSaveSetting } from "./parts";
+import { Fold, FoldError, InlineField, ROW, useSaveSetting } from "./parts";
 
 const ALL = "\u0000all";
 
@@ -22,8 +22,8 @@ export function FindPlaces() {
 	const [draft, setDraft] = useState<FindPlace | null>(null);
 	const rows = places.data?.places ?? [];
 	const heading = useRef<HTMLDivElement>(null);
-
-	// "Edit Places…" in the menu lands here.
+	// "Edit Places…" in the menu lands here, with the list open.
+	const [jumped] = useState(() => findJump.pending);
 	useEffect(() => {
 		if (!findJump.pending) return;
 		findJump.pending = false;
@@ -38,13 +38,8 @@ export function FindPlaces() {
 	const edit = (i: number, patch: Partial<FindPlace>) => commit(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
 
 	return (
-		<>
-			<div ref={heading} className="scroll-mt-4">
-				<Heading hint="Where a work's “Where to Find” menu can send you. Each is a search link: put {title} where the title goes ({creator} and {year} work too).">
-					Where to Find
-				</Heading>
-			</div>
-			<Group>
+		<div ref={heading} className="scroll-mt-4 border-line [&+&]:border-t">
+			<Fold label="Where to Find" count={rows.length} defaultOpen={jumped}>
 				{rows.map((r, i) => (
 					<div key={i} className={ROW}>
 						<InlineField value={r.name} onCommit={(name) => edit(i, { name })} maxLength={40} aria-label="Place name" className="w-[140px] shrink-0" />
@@ -86,9 +81,9 @@ export function FindPlaces() {
 						Add Place
 					</button>
 				</div>
-			</Group>
-			{error && <ErrorText>{error}</ErrorText>}
-		</>
+				{error && <FoldError>{error}</FoldError>}
+			</Fold>
+		</div>
 	);
 }
 
@@ -158,6 +153,7 @@ function NewPlace({ draft, onChange, onSave, onCancel }: { draft: FindPlace; onC
 			<input
 				className="field min-w-0 flex-1 !py-1"
 				placeholder="https://example.com/search?q={title}"
+				title="A search link: put {title} where the title goes ({creator} and {year} work too)."
 				aria-label="Search link"
 				maxLength={500}
 				spellCheck={false}

@@ -5,8 +5,8 @@ import { roll } from "../lib/motion";
 import { nextStep, progressFraction, progressText } from "../routes/work/progress";
 import { Cover, coverSrc, placeholderColor, previewSrc } from "./Cover";
 
-/** The banner's cover: a shelf card's size, so the thumbnail is still sharp on a 2× display. */
-const COVER = 150;
+/** The banner's cover: lead size, so it clearly outranks the 150 px shelf below. */
+const COVER = 220;
 
 interface Props {
 	/** The first Continue card: the most recently touched work in progress. */

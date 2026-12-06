@@ -30,6 +30,8 @@ interface Props {
 	inLibrary?: boolean;
 	/** Hover text, when the line under the title is a summary of something longer (Home's Lately). */
 	tip?: string;
+	/** The cover without its pills (progress, "Why?", ×2): for a shelf that's about something else (Stats). */
+	bare?: boolean;
 }
 
 /**
@@ -37,10 +39,10 @@ interface Props {
  * Quick Look and on the work page. Selection (lift, accent ring, tinted glow) is styled from
  * aria-selected in theme.css.
  */
-export const CoverCard = memo(function CoverCard({ card, width = 150, bind, variant = "grid", captions, sub, onPlus, inLibrary, tip }: Props) {
+export const CoverCard = memo(function CoverCard({ card, width = 150, bind, variant = "grid", captions, sub, onPlus, inLibrary, tip, bare }: Props) {
 	const openWork = useOpenWork();
 	const wall = variant === "wall";
-	const pills = (variant === "grid" || wall) && width >= 120;
+	const pills = !bare && (variant === "grid" || wall) && width >= 120;
 	const glow = card.coverColor ?? placeholderColor(card.title, card.kind);
 	const live = card.status === "in_progress" || card.status === "caught_up";
 
@@ -148,6 +150,7 @@ function sameCard(a: Props, b: Props) {
 		a.onPlus === b.onPlus &&
 		a.inLibrary === b.inLibrary &&
 		a.tip === b.tip &&
+		a.bare === b.bare &&
 		a.bind?.["aria-selected"] === b.bind?.["aria-selected"] &&
 		a.bind?.onClick === b.bind?.onClick
 	);

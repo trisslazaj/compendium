@@ -9,7 +9,11 @@ interface Props {
 	label: string | null;
 	tiers?: Tier[];
 	onChange: (rating: number | null) => void;
+	/** For the outer span: how it sits in its row (the work page lets it fill the row's free space). */
+	className?: string;
 }
+
+const FIVE_STARS = "Would you hand this to someone who doesn't like the genre?";
 
 /** How much of star `i` (0-based) a rating fills: 0, 1 (half) or 2 (full). */
 const fillOf = (rating: number | null, i: number) => Math.max(0, Math.min(2, (rating ?? 0) - i * 2));
@@ -20,7 +24,7 @@ const fillOf = (rating: number | null, i: number) => Math.max(0, Math.min(2, (ra
  * of the first star gives ★: there's no half-star rating.
  * When the rating grows, the stars that gained fill pop one after another, 45 ms apart.
  */
-export const RatingPicker = forwardRef<HTMLDivElement, Props>(function RatingPicker({ value, provisional, label, tiers, onChange }, ref) {
+export const RatingPicker = forwardRef<HTMLDivElement, Props>(function RatingPicker({ value, provisional, label, tiers, onChange, className = "" }, ref) {
 	const [hover, setHover] = useState<number | null>(null);
 	const [draft, setDraft] = useState<number | null | undefined>(undefined);
 	const settled = draft === undefined ? value : draft;
@@ -63,7 +67,7 @@ export const RatingPicker = forwardRef<HTMLDivElement, Props>(function RatingPic
 	const dim = provisional && hover === null && draft === undefined;
 
 	return (
-		<span className="group/rate inline-flex items-center gap-2.5">
+		<span className={`group/rate inline-flex items-center gap-2.5 ${className}`}>
 			<div
 				ref={ref}
 				tabIndex={0}
@@ -77,7 +81,7 @@ export const RatingPicker = forwardRef<HTMLDivElement, Props>(function RatingPic
 				onKeyDown={onKey}
 				onBlur={() => draft !== undefined && commit(draft)}
 				onMouseLeave={() => setHover(null)}
-				className="-ml-1 inline-flex items-center gap-0.5 rounded-md px-1 py-0.5 outline-none focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-accent)_45%,transparent)] focus-visible:outline-none"
+				className="-ml-1 inline-flex shrink-0 items-center gap-0.5 rounded-md px-1 py-0.5 outline-none focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-accent)_45%,transparent)] focus-visible:outline-none"
 			>
 				{dim && value !== null && <span className="mr-0.5 text-[15px] text-text-3">~</span>}
 				{[0, 1, 2, 3, 4].map((i) => {
@@ -89,6 +93,8 @@ export const RatingPicker = forwardRef<HTMLDivElement, Props>(function RatingPic
 								stars.current[i] = el;
 							}}
 							className="relative inline-block h-[22px] w-5 text-[20px] leading-[22px] text-fill-2"
+							// The question five stars answers, where you'd reach for them.
+							title={i === 4 ? FIVE_STARS : undefined}
 						>
 							<span aria-hidden>★</span>
 							<span
@@ -109,12 +115,15 @@ export const RatingPicker = forwardRef<HTMLDivElement, Props>(function RatingPic
 					);
 				})}
 			</div>
-			<span className="serif text-[14px] italic text-text-2">{shown ? (shownLabel ?? "") : "Not rated yet"}</span>
+			{/* A long label gives way (an ellipsis) rather than push the row onto two lines. */}
+			<span className="serif min-w-0 truncate text-[14px] italic text-text-2" title={shownLabel ?? undefined}>
+				{shown ? (shownLabel ?? "") : ""}
+			</span>
 			{value !== null && hover === null && draft === undefined && (
 				<button
 					type="button"
 					tabIndex={-1}
-					className="text-[11.5px] text-text-3 opacity-0 transition-opacity duration-150 hover:text-text group-hover/rate:opacity-100"
+					className="shrink-0 text-[11.5px] text-text-3 opacity-0 transition-opacity duration-150 hover:text-text group-hover/rate:opacity-100"
 					onClick={() => commit(null)}
 				>
 					Clear

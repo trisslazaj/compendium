@@ -18,6 +18,7 @@ import { TiersPage } from "./routes/Tiers";
 import { WorkPage } from "./routes/Work";
 import { api, onNavigate } from "./rpc";
 import { queryClient } from "./queryClient";
+import { markNavigation } from "./lib/motion";
 
 // The system-wide command bar's window (routes/Bar.tsx) shows the palette alone: no sidebar, no toolbar.
 const rootRoute = createRootRoute({ component: IN_BAR ? Outlet : Shell });
@@ -56,8 +57,9 @@ const routeTree = rootRoute.addChildren([
 		getParentRoute: () => rootRoute,
 		path: "/c/$source/$kind/$sourceId",
 		component: CataloguePage,
-		// Wait at most 600 ms for the source: long enough for the morph when it's quick (or cached),
-		// short enough that a slow source never freezes the click. The page shows its own loading state.
+		// Wait only briefly for the source (it's often cached): the page draws at once from what the hit
+		// already knows (cover, title, kind, year) and fills in the rest when it arrives, so a slow source
+		// never holds the click.
 		loader: ({ params }) =>
 			Promise.race([
 				queryClient
@@ -67,7 +69,7 @@ const routeTree = rootRoute.addChildren([
 						staleTime: 5 * 60_000,
 					})
 					.catch(() => undefined),
-				new Promise((resolve) => setTimeout(resolve, 600)),
+				new Promise((resolve) => setTimeout(resolve, 200)),
 			]),
 	}),
 ]);
@@ -75,6 +77,10 @@ const routeTree = rootRoute.addChildren([
 // Hash history: the app is served from views://mainview/index.html, so routes live after the #.
 // Every navigation runs in a view transition: the page fades and rises, covers morph (theme.css).
 export const router = createRouter({ routeTree, history: createHashHistory(), defaultViewTransition: true });
+
+// While a page change is in flight, reflows apply at once rather than cut its transition off (lib/motion.ts).
+router.subscribe("onBeforeNavigate", markNavigation);
+router.subscribe("onResolved", markNavigation);
 
 // A page the command bar opened ("show me") shows here, in the main window.
 if (!IN_BAR) onNavigate((to) => router.history.push(to));

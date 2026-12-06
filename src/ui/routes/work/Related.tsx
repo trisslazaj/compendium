@@ -280,12 +280,18 @@ function SuggestionRow({ workId, s }: { workId: string; s: LinkSuggestionView })
 			meta={
 				<>
 					{s.relation === "sequel_of" && "Prequel · "}
-					{s.known ? <Facts work={s.known} /> : `Suggested by ${sourceName}`}
+					{s.known ? <Facts work={s.known} /> : kindYear(s.target.kind, null)}
 				</>
 			}
 			onOpen={open}
 		>
-			<button type="button" className="btn-ghost !text-[12px]" disabled={busy} onClick={dismiss} title="Hide this suggestion for good">
+			<button
+				type="button"
+				className="btn-ghost !text-[12px] opacity-0 transition-opacity duration-150 focus-visible:opacity-100 group-hover:opacity-100"
+				disabled={busy}
+				onClick={dismiss}
+				title="Hide this suggestion for good"
+			>
 				Dismiss
 			</button>
 			<button type="button" className="btn !h-6 !px-2.5 !text-[12px]" disabled={busy} onClick={confirm} title={`Link ${title} to this work`}>

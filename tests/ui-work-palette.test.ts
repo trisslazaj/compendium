@@ -3,7 +3,15 @@ import type { HistoryEvent, Kind, Progress } from "../src/shared/rpc";
 
 // The UI modules import the RPC client, which opens a connection when it loads. These tests only
 // cover pure helpers, so the client is replaced before anything imports it.
-mock.module("../src/ui/rpc", () => ({ api: {}, inApp: false, onMenu: () => () => {} }));
+mock.module("../src/ui/rpc", () => ({
+	api: {},
+	inApp: false,
+	onMenu: () => () => {},
+	// The work page now names itself in the toolbar, so it imports the Shell, which listens for these.
+	onInvalidate: () => () => {},
+	onQueue: () => () => {},
+	onNavigate: () => () => {},
+}));
 const { parsePaletteQuery } = await import("../src/ui/components/palette/useSearch");
 const { ALL_ACTIONS, matchActions } = await import("../src/ui/components/palette/actions");
 const { amountSuggestions } = await import("../src/ui/components/palette/suggest");

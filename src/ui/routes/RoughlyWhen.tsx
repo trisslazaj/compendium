@@ -9,7 +9,7 @@ import { Cover } from "../components/Cover";
 import { Menu, type MenuItem } from "../components/Dialog";
 import { PageChrome, PopButton, type PopOption } from "../components/Shell";
 import { kindYear } from "../lib/format";
-import { isSquare, kindLabel } from "../lib/kinds";
+import { kindLabel } from "../lib/kinds";
 import { useKeys } from "../lib/keys";
 import { ENTRY_QUERY_KEYS } from "../lib/mutations";
 import { useOpenWork } from "../lib/selection";
@@ -151,7 +151,6 @@ export function RoughlyWhenPage() {
 				{rows && items.length === 0 && (
 					<div className="empty">
 						<b>Every finish has a date</b>
-						Nothing to do here.
 						<div className="actions">
 							<Link to="/stats" className="btn">
 								Open Stats
@@ -160,11 +159,8 @@ export function RoughlyWhenPage() {
 					</div>
 				)}
 				{items.length > 0 && (
-					<div className="max-w-[980px]">
-						<p className="serif m-0 max-w-[640px] text-[17px] leading-[1.5] text-text-2">
-							When did you finish these? A year is enough, and a month if you remember it.
-						</p>
-						<p className="quiet mb-5 mt-1.5">Click a year (the one set apart is when it came out), or type one (2019, Mar 2019) and press ↩ · ← → change the year · ↑ ↓ move</p>
+					<div className="max-w-[820px]">
+						<p className="serif measure mb-4 mt-0 text-[17px] leading-[1.5] text-text-2">When did you finish these?</p>
 						<div>
 							{items.map((item, i) => (
 								<Row
@@ -190,12 +186,7 @@ export function RoughlyWhenPage() {
 								</Row>
 							))}
 						</div>
-						{(index < 0 || left === 0) && (
-							<p className="quiet mt-4">
-								{index < 0 ? "That's the last one. " : ""}
-								{left === 0 ? "Every one has a date now, so Stats can place them." : ""}
-							</p>
-						)}
+						{left === 0 && <p className="quiet mt-4">All dated.</p>}
 					</div>
 				)}
 			</div>
@@ -210,7 +201,7 @@ function suggest(item: EntryCard, last: string | null): string {
 	return item.year !== null && year < item.year ? "" : String(year);
 }
 
-/** One entry: small cover, title, kind and release year; then its picker (the active row) or the date it got. */
+/** One entry: its cover, title, kind and release year; then, on a second line, its picker (the active row), or at the right the date it got. */
 const Row = memo(function Row({
 	item,
 	value,
@@ -233,7 +224,7 @@ const Row = memo(function Row({
 	return (
 		<div
 			ref={ref}
-			className={`-mx-2 grid min-h-[40px] scroll-my-12 grid-cols-[26px_minmax(0,1fr)_auto] items-center gap-2.5 rounded-[7px] px-2 py-1 transition-colors duration-150 ${active ? "bg-fill" : "hover:bg-fill"}`}
+			className={`-mx-2 grid scroll-my-12 grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-x-3.5 rounded-[7px] px-2 py-[5px] transition-colors duration-150 ${active ? "bg-fill-2" : "hover:bg-fill"}`}
 			onMouseDown={(e) => {
 				// A click on the row itself (not a button or the field) keeps the cursor in a field, so
 				// the browser's default focus change doesn't steal it from the row that just opened.
@@ -243,13 +234,16 @@ const Row = memo(function Row({
 			}}
 		>
 			<span className="flex justify-center" onDoubleClick={() => onOpen(item.workId)}>
-				<Cover title={item.title} kind={item.kind} src={item.thumb} width={isSquare(item.kind) ? 26 : 20} creator={item.creator} className="flat" />
+				<Cover title={item.title} kind={item.kind} src={item.thumb} width={40} creator={item.creator} className="flat" />
 			</span>
-			<span className="flex min-w-0 items-baseline gap-2" onDoubleClick={() => onOpen(item.workId)} title={item.title}>
-				<b className="min-w-0 truncate font-medium">{item.title}</b>
-				<span className="flex-none text-[11.5px] text-text-3">{kindYear(item.kind, item.year)}</span>
+			<span className="min-w-0">
+				<span className="flex min-w-0 items-baseline gap-2" onDoubleClick={() => onOpen(item.workId)} title={item.title}>
+					<b className="min-w-0 truncate text-[15px] font-medium">{item.title}</b>
+					<span className="flex-none text-[11.5px] text-text-3">{kindYear(item.kind, item.year)}</span>
+				</span>
+				{active && <span className="mt-1.5 block">{children}</span>}
 			</span>
-			{active ? children : <span className="pr-1 text-[12.5px] text-text">{formatDate(value)}</span>}
+			{!active && <span className="pr-1 text-[13px] text-text">{formatDate(value)}</span>}
 		</div>
 	);
 });
@@ -324,7 +318,7 @@ function Picker({
 	const releaseApart = released !== null && released < years[0]! ? released : null;
 
 	return (
-		<span className="flex items-center gap-2">
+		<span className="flex flex-wrap items-center gap-2">
 			{releaseApart !== null && (
 				<span className="seg" role="group" aria-label="The year it came out">
 					<button type="button" className={releaseApart === draftYear ? "on" : "hover:text-text"} title={`${item.title} came out in ${releaseApart}`} onClick={() => commit(String(releaseApart))}>
@@ -351,7 +345,7 @@ function Picker({
 				value={draft}
 				placeholder="Year"
 				aria-label={`When you finished ${item.title}`}
-				title={error ?? "2019, Mar 2019 or 3/2019. ↩ saves; empty skips."}
+				title={error ?? "Click a year (the one set apart is when it came out), or type one (2019, Mar 2019) and press ↩. ← → change the year, ↑ ↓ move. Empty skips."}
 				onChange={(e) => {
 					setDraft(e.target.value);
 					setError(null);
@@ -400,7 +394,7 @@ export function RoughDatesHint() {
 	return (
 		<p className="mt-2 text-[12.5px] text-text-2">
 			{count.data === 1 ? "1 finished entry has no finish date. " : `${count.data} finished entries have no finish date. `}
-			<Link to="/roughly-when" className="text-accent hover:underline">
+			<Link to="/roughly-when" className="text-text underline-offset-2 hover:underline">
 				Roughly when?
 			</Link>
 		</p>

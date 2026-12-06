@@ -52,6 +52,15 @@ const ALL: LibraryQuery = { status: "all", group: null, kind: null, q: "", sort:
 
 const VIEW_NAME: Record<string, string> = Object.fromEntries(NAV.map((n) => [n.to, n.label]));
 
+/** Pages that hang off one sidebar view, however you got to them: that view stays highlighted. */
+const PARENT_VIEW: Record<string, string> = { "/diary": "/", "/roughly-when": "/stats" };
+
+/**
+ * Past this much scroll, the main column is marked data-scrolled. A page whose own heading has
+ * scrolled away can then show its name in the toolbar: wrap the PageChrome title in .tb-late.
+ */
+const SCROLLED_PAST = 150;
+
 export function Shell() {
 	const navigate = useNavigate();
 	const router = useRouter();
@@ -59,7 +68,10 @@ export function Shell() {
 	const canGoBack = useCanGoBack();
 	const { addOpen, paletteOpen } = useUiValues();
 	const { setAddOpen, setPaletteOpen, setQueue } = useUiActions();
-	const path = useRouterState({ select: (s) => s.location.pathname });
+	// The page on screen, not the one being loaded: `location` changes the moment a navigation starts,
+	// while the old page is still mounted. Keyed on that, the scroll restore below scrolled the page
+	// you were leaving (and saved the wrong position for it). `resolvedLocation` changes with the page.
+	const path = useRouterState({ select: (s) => (s.resolvedLocation ?? s.location).pathname });
 	// State setters are stable, so React hands each slot element over once.
 	const [titleEl, setTitleEl] = useState<HTMLElement | null>(null);
 	const [toolsEl, setToolsEl] = useState<HTMLElement | null>(null);
@@ -73,17 +85,20 @@ export function Shell() {
 	const lastList = useRef("/library");
 	const isList = path in VIEW_NAME;
 	if (isList) lastList.current = path;
-	const navPath = isList ? path : lastList.current;
+	const navPath = isList ? path : (PARENT_VIEW[path] ?? lastList.current);
 
-	const lib = useQuery({ queryKey: ["library", ALL], queryFn: () => api.listLibrary(ALL) });
-	const total = lib.data?.counts.all;
+	// Loaded up front, so the Library opens with its wall already there.
+	useQuery({ queryKey: ["library", ALL], queryFn: () => api.listLibrary(ALL) });
 
 	// Each page keeps its scroll position when you come back to it.
 	const scroll = useRef(new Map<string, number>());
 	const pathRef = useRef(path);
 	useLayoutEffect(() => {
 		pathRef.current = path;
-		if (content.current) content.current.scrollTop = scroll.current.get(path) ?? 0;
+		const el = content.current;
+		if (!el) return;
+		el.scrollTop = scroll.current.get(path) ?? 0;
+		el.parentElement?.toggleAttribute("data-scrolled", el.scrollTop > SCROLLED_PAST);
 	}, [path]);
 
 	useEffect(() => {
@@ -153,7 +168,6 @@ export function Shell() {
 		<Link key={n.to} to={n.to} className={`side-item${navPath === n.to ? " on" : ""}`} title={`${n.label} (⌘${n.key})`}>
 			{ICONS[n.action]}
 			{n.label}
-			{n.action === "library" && total !== undefined && <span className="n">{total}</span>}
 			{n.action === "review" && review.data ? <span className="n due">{review.data}</span> : null}
 		</Link>
 	);
@@ -210,7 +224,8 @@ export function Shell() {
 						<div className="tb-title">
 							<div className="tb-title-slot" ref={setTitleEl} />
 							<div className="tb-title-default">
-								<b>{VIEW_NAME[navPath] ?? ""}</b>
+								{/* A page that isn't a sidebar view (a work, a Browse hit) names itself, or shows nothing. */}
+								<b>{isList ? VIEW_NAME[path] : ""}</b>
 							</div>
 						</div>
 						<div className="tb-tools">
@@ -228,7 +243,11 @@ export function Shell() {
 						className="content"
 						data-content
 						tabIndex={-1}
-						onScroll={(e) => scroll.current.set(pathRef.current, e.currentTarget.scrollTop)}
+						onScroll={(e) => {
+							const top = e.currentTarget.scrollTop;
+							scroll.current.set(pathRef.current, top);
+							e.currentTarget.parentElement?.toggleAttribute("data-scrolled", top > SCROLLED_PAST);
+						}}
 					>
 						<Outlet />
 					</main>

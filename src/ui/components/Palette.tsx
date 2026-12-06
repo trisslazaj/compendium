@@ -1,12 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { noteMention, pasteIsNote, readNote, splitActionWord, titleWords } from "../../shared/command";
 import type { CommandAction } from "../../shared/rpc";
 import { clipImageInput } from "../lib/clips";
+import { rememberHit } from "../lib/hits";
 import { libraryMetaQuery } from "../lib/kinds";
 import { api } from "../rpc";
-import { scaleIn } from "./Dialog";
+import { closeOverlay } from "../lib/motion";
+import { restoreFocus, scaleIn, VEIL } from "./Dialog";
 import { KeyHint } from "./KeyHint";
 import { WorkForm } from "./WorkForm";
 import { ALL_ACTIONS, matchActions } from "./palette/actions";
@@ -61,6 +63,7 @@ const onlyALink = (text: string) => /^\s*\S+:\/\/\S+\s*$/.test(text);
 
 export function Palette({ onClose }: { onClose: () => void }) {
 	const navigate = useNavigate();
+	const qc = useQueryClient();
 	const [action, setAction] = useState<ActionChip | null>(null);
 	const [title, setTitle] = useState<TitleChip | null>(null);
 	const [input, setInput] = useState("");
@@ -87,6 +90,8 @@ export function Palette({ onClose }: { onClose: () => void }) {
 	const [ownLine] = useState(() => typeof document !== "undefined" && !document.querySelector(".notices"));
 	const inputRef = useRef<FieldElement>(null);
 	const panel = useRef<HTMLDivElement>(null);
+	// What had the keyboard when the bar opened (read before the field takes it).
+	const opener = useRef(typeof document !== "undefined" ? document.activeElement : null);
 	const list = useRef<HTMLDivElement>(null);
 	// Where the caret goes once the field shows the next value (a note settling, an @ taken).
 	const pendingCaret = useRef<number | null>(null);
@@ -113,6 +118,8 @@ export function Palette({ onClose }: { onClose: () => void }) {
 
 	// --- what happens ---------------------------------------------------------------------------
 	const close = onClose;
+	/** A plain dismissal (Esc, a click outside): the bar fades out. Closing for a result or a command is immediate. */
+	const dismiss = () => closeOverlay(onClose);
 	const openWork = (workId: string) => {
 		close();
 		void navigate({ to: "/work/$workId", params: { workId }, viewTransition: true });
@@ -213,6 +220,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
 		if (row.type === "card") return openWork(row.card.workId);
 		if (row.hit.inLibrary) return openWork(row.hit.inLibrary.workId);
 		close();
+		rememberHit(qc, row.hit);
 		void navigate({ to: "/c/$source/$kind/$sourceId", params: { source: row.hit.source, kind: row.hit.kind, sourceId: row.hit.sourceId }, viewTransition: true });
 	};
 
@@ -307,7 +315,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
 		/** Esc: an @'s list goes away first (the @ stays as typed); otherwise the bar closes. */
 		escape() {
 			if (mode === "note" && note.mention) return setDismissedAt(note.mention.at);
-			close();
+			dismiss();
 		},
 		/** Whether Backspace at the very start of the field takes a chip off rather than a character. */
 		backTakesChip() {
@@ -480,6 +488,14 @@ export function Palette({ onClose }: { onClose: () => void }) {
 		inputRef.current?.focus();
 		scaleIn(panel.current, { from: 0.97, y: -4, duration: 170 });
 	}, []);
+	// Closing gives the keyboard back to what had it before ⌘K (a field, the page), unless a page the
+	// bar opened has taken it.
+	const veil = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		const prev = opener.current;
+		const el = veil.current;
+		return () => restoreFocus(prev, el);
+	}, []);
 	// A chip settling or going back keeps the caret in the field.
 	useLayoutEffect(() => {
 		inputRef.current?.focus();
@@ -648,10 +664,12 @@ export function Palette({ onClose }: { onClose: () => void }) {
 
 	return (
 		<div
+			ref={veil}
 			data-dialog
 			data-palette
-			className="fixed inset-0 z-[60] flex items-start justify-center bg-black/20 pt-[12vh]"
-			onMouseDown={close}
+			data-overlay
+			className={`fixed inset-0 z-[60] flex items-start justify-center pt-[12vh] ${VEIL}`}
+			onMouseDown={dismiss}
 			onDragOver={dragOver}
 			onDragLeave={(e) => e.relatedTarget === null && setDropping(false)}
 			onDrop={(e) => keys.drop(e)}

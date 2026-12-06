@@ -56,11 +56,18 @@ export function useClipActions() {
 		[refresh, toast],
 	);
 
-	/** Deletes at once, no confirm: the notice offers Undo (the last delete only). */
+	/**
+	 * Deletes at once, no confirm: the notice offers Undo (the last delete only). `exit` is the note
+	 * folding away (NoteList's collapseNote): the delete runs alongside it, and the views refresh once
+	 * both are done, so the note isn't pulled out mid-fold. A refused delete unfolds it.
+	 */
 	const remove = useCallback(
-		async (clip: ClipView) => {
-			const r = await api.deleteClip({ id: clip.id });
-			if (!r.ok) return toast(r.error, "error");
+		async (clip: ClipView, exit?: Animation | null) => {
+			const [r] = await Promise.all([api.deleteClip({ id: clip.id }), exit?.finished.catch(() => {})]);
+			if (!r.ok) {
+				exit?.cancel();
+				return toast(r.error, "error");
+			}
 			refresh();
 			notify("Note deleted.", {
 				action: {

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { KindRegistry } from "../shared/kinds";
-import type { EntryCard, Kind, LibraryQuery, MediumGroup, Status as StatusT, TierCard, TierGroup, TierSection } from "../shared/rpc";
+import type { EntryCard, Kind, LibraryQuery, MediumGroup, Status as StatusT, TierCard, TierChange, TierGroup, TierSection } from "../shared/rpc";
 import { getKinds } from "./customKinds";
 import { transaction, type Db } from "./db/database";
 import { EntryError, formatProgress, planTierMove, setTierRank, type EntryRow } from "./entries";
@@ -184,8 +184,18 @@ export function sortCards<T extends SortRow>(rows: T[], sort: LibraryQuery["sort
 /** Order inside a tier row: your ranked entries by rank, then the unranked ones by title (id breaks ties). */
 const tierOrder = (alias: string, title: string) => `${alias}.tier_rank ASC NULLS LAST, ${title} COLLATE NOCASE, ${alias}.id`;
 
-/** One section per tier (10 → 2), one row per medium group in your saved order; then completed-but-unrated, by title. */
-export function tiers(db: Db, lovedOnly: boolean): { tiers: TierSection[]; unrated: TierGroup[] } {
+/** The most changed ratings the Tiers page is given. */
+const CHANGES = 6;
+
+/** What you wrote about an entry, for Tiers: the "why" of a five-star rating, else your note. */
+const saidOf = (r: CardRow) => (r.rating === 10 && r.why?.trim() ? r.why.trim() : r.note?.trim() ? r.note.trim() : null);
+
+/**
+ * One section per tier (10 → 2), one row per medium group in your saved order; then
+ * completed-but-unrated, by title; then the ratings you changed most recently (a rating event that
+ * replaced an earlier rating), newest first, one per work and only while it still has that rating.
+ */
+export function tiers(db: Db, lovedOnly: boolean): { tiers: TierSection[]; unrated: TierGroup[]; changes: TierChange[] } {
 	const ctx = cardContext(db);
 	const labels = getSetting(db, "tiers");
 	const loved = lovedOnly ? "AND e.loved = 1" : "";
@@ -195,10 +205,30 @@ export function tiers(db: Db, lovedOnly: boolean): { tiers: TierSection[]; unrat
 		FROM (${CARD_SELECT} WHERE e.rating IS NOT NULL ${loved}) c
 		ORDER BY ${tierOrder("c", "c.title")}
 	`).all() as (CardRow & { rated_at: string })[];
-	const rated = ratedRows.map((r) => ({ ...toCard(r, ctx), ratedAt: r.rated_at, why: r.rating === 10 ? r.why : null }));
+	const rated = ratedRows.map((r) => ({ ...toCard(r, ctx), ratedAt: r.rated_at, why: r.rating === 10 ? r.why : null, said: saidOf(r) }));
 	const unratedCards = (
 		db.query(`${CARD_SELECT} WHERE e.rating IS NULL AND e.status = 'completed' ${loved} ORDER BY w.title COLLATE NOCASE`).all() as CardRow[]
-	).map((r) => ({ ...toCard(r, ctx), ratedAt: null, why: null }));
+	).map((r) => ({ ...toCard(r, ctx), ratedAt: null, why: null, said: saidOf(r) }));
+
+	// from_value and to_value are JSON: a number, or null for "no rating".
+	const events = db.query("SELECT entry_id, from_value, to_value FROM events WHERE type = 'rating' ORDER BY at DESC, id DESC").all() as {
+		entry_id: string;
+		from_value: string | null;
+		to_value: string | null;
+	}[];
+	const byEntry = new Map(rated.map((c) => [c.entryId, c]));
+	const latest = new Set<string>();
+	const changes: TierChange[] = [];
+	for (const ev of events) {
+		if (latest.has(ev.entry_id)) continue;
+		latest.add(ev.entry_id);
+		const card = byEntry.get(ev.entry_id);
+		const from = Number(ev.from_value);
+		const to = Number(ev.to_value);
+		if (!card || !from || !to || from === to || card.rating !== to || changes.length >= CHANGES) continue;
+		const { ratedAt: _ratedAt, why: _why, said: _said, ...plain } = card;
+		changes.push({ card: plain, from, to });
+	}
 
 	const byGroup = (cards: TierCard[]): TierGroup[] =>
 		ctx.groups.map((g) => ({ id: g.id, name: g.name, cards: cards.filter((c) => c.groupId === g.id) }));
@@ -208,6 +238,7 @@ export function tiers(db: Db, lovedOnly: boolean): { tiers: TierSection[]; unrat
 			.sort((a, b) => b.rating - a.rating)
 			.map((t) => ({ rating: t.rating, label: t.label, groups: byGroup(rated.filter((c) => c.rating === t.rating)) })),
 		unrated: byGroup(unratedCards),
+		changes,
 	};
 }
 

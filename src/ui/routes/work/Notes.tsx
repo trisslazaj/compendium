@@ -17,7 +17,7 @@ import { commonplaceFor, commonplaceMapFor } from "../../components/clips/route"
 // The work page's Notes: the Commonplace notes attached to this work, in reading order, each with
 // where you were when you wrote it ("Ch. 249") in the margin; and a one-line field, always open,
 // that keeps a new one on ↩ (a pasted picture too), attached to this work and stamped where you are.
-// Not the entry's own one-liner ("Your take", in the entry panel above): that's one line about the
+// Not the entry's own one-liner ("Your take…", in the entry panel further up): that's one line about the
 // whole thing; these are as many as you like, along the way.
 
 export function WorkNotes({ workId, position }: { workId: string; position: string | null }) {
@@ -32,11 +32,11 @@ export function WorkNotes({ workId, position }: { workId: string; position: stri
 
 	return (
 		<section className="wnotes">
-			<h2 className="serif mb-3 flex items-baseline gap-2 text-[18px] font-semibold leading-tight">
+			<h2 className="sh">
 				Notes
-				{list.length > 0 && <span className="font-sans text-[12px] font-normal text-text-3">{list.length}</span>}
+				{list.length > 0 && <span>{list.length}</span>}
 				{list.length > 0 && (
-					<button type="button" className="ml-auto font-sans text-[12px] font-medium text-text-2 hover:text-text" onClick={() => void navigate(commonplaceFor(workId))}>
+					<button type="button" className="sh-link" onClick={() => void navigate(commonplaceFor(workId))}>
 						Open in Commonplace
 					</button>
 				)}

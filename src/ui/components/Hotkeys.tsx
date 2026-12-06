@@ -4,11 +4,12 @@ import { api } from "../rpc";
 import { COMMAND_EXAMPLES, COMMAND_SHAPE, hotkeyRows, keyCaps } from "../lib/shortcuts";
 import { formatShortcut } from "../../shared/shortcut";
 import { HOTKEYS } from "../nav";
+import { closeOverlay } from "../lib/motion";
 import { scaleIn } from "./Dialog";
 
 // The Hotkeys overlay: the app's few keys and a command bar cheat sheet on one small frosted card
-// (the list is lib/shortcuts.ts). Opened from the sidebar or with ? (Shell.tsx); Esc, ? again or a
-// click outside closes it. While it's open it owns the keyboard, like the palette: `data-dialog`
+// (the list is lib/shortcuts.ts, less its own ? row). Opened from the sidebar or with ? (Shell.tsx);
+// Esc, ? again or a click outside closes it, fading out. While it's open it owns the keyboard, like the palette: `data-dialog`
 // makes page keys stand down (lib/keys.ts dialogOpen), and a capture-phase listener keeps every
 // other key from the page.
 
@@ -20,7 +21,8 @@ export function Hotkeys({ onClose }: { onClose: () => void }) {
 	// The system-wide command bar's shortcut, listed only while it is switched on (same query key as Settings).
 	const bar = useQuery({ queryKey: ["settings", "globalBar"], queryFn: () => api.getGlobalBar({}) });
 	const globalShortcut = bar.data?.available && bar.data.enabled ? formatShortcut(bar.data.shortcut) : null;
-	const rows = hotkeyRows({ globalShortcut });
+	// The sheet doesn't list the key that opens it: you're already here.
+	const rows = hotkeyRows({ globalShortcut }).filter((row) => row.keys !== HOTKEYS.key);
 
 	useLayoutEffect(() => scaleIn(panel.current, { from: 0.97, duration: 180 }), []);
 	useEffect(() => {
@@ -34,7 +36,7 @@ export function Hotkeys({ onClose }: { onClose: () => void }) {
 			e.stopPropagation();
 			if (e.key === "Escape" || e.key === HOTKEYS.key) {
 				e.preventDefault();
-				close.current();
+				closeOverlay(() => close.current());
 			} else if (e.key === "Tab") e.preventDefault(); // nothing in here to tab to
 		};
 		window.addEventListener("keydown", onKey, true);
@@ -47,13 +49,10 @@ export function Hotkeys({ onClose }: { onClose: () => void }) {
 	}, []);
 
 	return (
-		<div className="hk" data-dialog onMouseDown={(e) => e.target === e.currentTarget && close.current()}>
+		<div className="hk" data-dialog data-overlay onMouseDown={(e) => e.target === e.currentTarget && closeOverlay(() => close.current())}>
 			<div ref={panel} className="hkp" role="dialog" aria-modal="true" aria-label={HOTKEYS.label} tabIndex={-1}>
 				<header className="hk-head">
 					<h2>{HOTKEYS.label}</h2>
-					<span>
-						<kbd className="hk-cap">{HOTKEYS.key}</kbd> or <kbd className="hk-cap">Esc</kbd> to close
-					</span>
 				</header>
 				{/* Two grid cells a row: what to press, then what it does. */}
 				<div className="hk-rows">

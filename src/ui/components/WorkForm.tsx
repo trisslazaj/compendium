@@ -3,6 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { isDate } from "../../shared/dates";
 import type { CoverInput, Creator, Kind, Status, Unit, WorkInput, WorkView } from "../../shared/rpc";
 import { api } from "../rpc";
+import { closeOverlay } from "../lib/motion";
 import { useRefreshLibrary } from "../lib/mutations";
 import { ROLES, ROLE_LABEL, STATUS_LABEL, STATUS_ORDER, UNIT_LABEL } from "../lib/format";
 import { kindInfo, useKinds } from "../lib/kinds";
@@ -88,7 +89,7 @@ export function WorkForm({ work, onClose, initialTitle }: { work?: WorkView; onC
 	};
 
 	return (
-		<Dialog title={editing ? "Edit Details" : "Add Manually"} onClose={onClose} width={600}>
+		<Dialog title={editing ? "Edit Details" : "Add Manually"} onClose={onClose} width={600} holdEdits>
 			<form
 				className="flex flex-col gap-3.5"
 				onSubmit={(e) => {
@@ -97,7 +98,7 @@ export function WorkForm({ work, onClose, initialTitle }: { work?: WorkView; onC
 				}}
 			>
 				<Field label="Title">
-					<input className={input} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Berserk" />
+					<input className={input} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title" />
 				</Field>
 				<div className="grid grid-cols-2 gap-3">
 					<Field label="Kind">
@@ -138,7 +139,7 @@ export function WorkForm({ work, onClose, initialTitle }: { work?: WorkView; onC
 								<input
 									className="field min-w-0 flex-1"
 									value={c.name}
-									placeholder="Kentaro Miura"
+									placeholder="Name"
 									onChange={(e) => setCreators((cs) => cs.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))}
 								/>
 								<select
@@ -160,7 +161,7 @@ export function WorkForm({ work, onClose, initialTitle }: { work?: WorkView; onC
 					</div>
 				</Field>
 				{kind === "show" ? (
-					<Field label="Episodes per season" hint="So +1 rolls S4 E10 over to S5 E1. Like: 10, 10, 10, 8">
+					<Field label="Episodes per season">
 						<input className={input} value={seasons} onChange={(e) => setSeasons(e.target.value)} placeholder="10, 10, 10, 10" />
 					</Field>
 				) : (
@@ -174,12 +175,12 @@ export function WorkForm({ work, onClose, initialTitle }: { work?: WorkView; onC
 								))}
 							</select>
 						</Field>
-						<Field label="Total" hint="Leave empty if ongoing">
-							<input className={input} value={totalUnits} onChange={(e) => setTotalUnits(e.target.value)} inputMode="numeric" disabled={unit === "none"} />
+						<Field label="Total">
+							<input className={input} value={totalUnits} onChange={(e) => setTotalUnits(e.target.value)} placeholder="Ongoing" inputMode="numeric" disabled={unit === "none"} />
 						</Field>
 					</div>
 				)}
-				<Field label="Cover" hint="A file, or a link to an image (https). It's downloaded once.">
+				<Field label="Cover">
 					<div className="flex items-center gap-2">
 						<button
 							type="button"
@@ -211,7 +212,7 @@ export function WorkForm({ work, onClose, initialTitle }: { work?: WorkView; onC
 				</Field>
 				{error && <p className="text-[12.5px] text-danger">{error}</p>}
 				<div className="-mx-5 -mb-5 mt-1 flex justify-end gap-2 border-t border-line px-5 py-3">
-					<button type="button" onClick={onClose} className="btn">
+					<button type="button" onClick={() => closeOverlay(onClose)} className="btn">
 						Cancel
 					</button>
 					<button type="submit" disabled={busy} className="btn-primary">
@@ -225,12 +226,11 @@ export function WorkForm({ work, onClose, initialTitle }: { work?: WorkView; onC
 
 const input = "field w-full disabled:opacity-40";
 
-function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+function Field({ label, children }: { label: string; children: ReactNode }) {
 	return (
 		<div className="flex flex-col gap-1">
 			<span className="text-[12px] font-semibold text-text-2">{label}</span>
 			{children}
-			{hint && <span className="text-[11.5px] text-text-3">{hint}</span>}
 		</div>
 	);
 }

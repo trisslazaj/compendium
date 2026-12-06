@@ -10,9 +10,10 @@ import { useKeys } from "../lib/keys";
 import { useRefreshLibrary } from "../lib/mutations";
 import { STATUS_LABEL } from "../lib/format";
 import { kindInfo, kindLabel } from "../lib/kinds";
+import { PageChrome } from "../components/Shell";
 import { AddRow } from "./work/AddRow";
 import { EntryPanel } from "./work/EntryRow";
-import { Hero } from "./work/Hero";
+import { HeroAbout, HeroHead } from "./work/Hero";
 import { HistoryDiary } from "./work/History";
 import { DetailLayout, useBack } from "./work/Layout";
 import { RelatedSections, relationsKey } from "./work/Related";
@@ -22,6 +23,9 @@ import { SeriesDialog } from "./work/SeriesDialog";
 
 // The work page (/work/$workId). Each part of the page lives in routes/work/; the layout pieces
 // (DetailLayout, Hero, WorkSections, AddRow) are shared with the catalogue page for hits not in the library.
+// Top to bottom it reads what this is → your record → about it: kind, title and creator; your entry
+// row and journal; genres and synopsis; your notes; the cover strips; the source's facts folded into
+// one About; the history.
 
 // The pure helpers are re-exported for the tests that import them from here.
 export { historyDiary, phrase } from "./work/History";
@@ -60,8 +64,8 @@ export function WorkPage() {
 		goBack();
 	});
 
-	if (data.isLoading) return <p className="px-7 py-6 text-text-3">Loading…</p>;
-	if (!data.data) return <p className="px-7 py-6 text-text-2">This work isn't in your library any more.</p>;
+	if (data.isLoading) return <p className="page text-text-3">Loading…</p>;
+	if (!data.data) return <p className="page text-text-2">This work isn't in your library any more.</p>;
 	const { work, entry, history } = data.data;
 	const findable = work.source === "manual" || !work.cover.full;
 	// Sources sometimes file things oddly (TVmaze lists Vinland Saga as a show). Your pick sticks:
@@ -84,18 +88,15 @@ export function WorkPage() {
 			dashed={entry?.provisional}
 			underCover={
 				findable && (
-					<div className="flex flex-col gap-1.5">
-						<button type="button" className="btn w-full justify-center" onClick={() => setFinding(true)}>
-							Find Cover &amp; Details
-						</button>
-						<p className="px-1 text-center text-[11.5px] leading-snug text-text-3">
-							{work.source === "manual" ? "Added by hand. Match it to a source for a cover and details." : "No cover yet. Match it to a source for one."}
-						</p>
-					</div>
+					<button type="button" className="btn w-full justify-center" onClick={() => setFinding(true)}>
+						Find Cover &amp; Details
+					</button>
 				)
 			}
 		>
-			<Hero work={work} onKind={entry ? changeKind : undefined} />
+			{/* The name joins the toolbar once the title has scrolled away. */}
+			<PageChrome title={<span className="tb-late">{work.title}</span>} />
+			<HeroHead work={work} onKind={entry ? changeKind : undefined} />
 			{entry ? (
 				<EntryPanel
 					key={entry.id}
@@ -110,10 +111,12 @@ export function WorkPage() {
 			) : (
 				<AddRow busy={adding} onAdd={add} />
 			)}
+			<HeroAbout work={work} where={!entry} />
 			<WorkNotes workId={work.id} position={entry?.progressLabel ?? null} />
-			<WorkSections work={work} onFind={() => setFinding(true)} />
 			<RelatedSections workId={work.id} data={relations.data} />
-			{entry && history.length > 0 && <HistoryDiary events={history} work={work} />}
+			<WorkSections work={work} />
+			{/* "Added" alone says nothing yet. */}
+			{entry && history.some((e) => e.type !== "created") && <HistoryDiary events={history} work={work} />}
 			{editing && <WorkForm work={work} onClose={() => setEditing(false)} />}
 			{finding && <FindOnSources work={work} onClose={() => setFinding(false)} />}
 			{seriesOpen && <SeriesDialog workId={work.id} title={work.title} current={relations.data?.series ?? []} onClose={() => setSeriesOpen(false)} />}

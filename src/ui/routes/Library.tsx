@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { EntryCard, Kind, LibraryQuery, Sort, Status } from "../../shared/rpc";
 import { api } from "../rpc";
 import { useUiActions } from "../state";
@@ -8,9 +8,9 @@ import { Cover } from "../components/Cover";
 import { quickLook } from "../components/QuickLook";
 import { PageChrome, PopButton, type PopOption } from "../components/Shell";
 import { useEntryKeys } from "../lib/cardKeys";
-import { contentEl, useReflow } from "../lib/motion";
+import { contentEl, swap, useReflow } from "../lib/motion";
 import { useGridSelection, useOpenWork, type GridSelection } from "../lib/selection";
-import { kindYear, LIBRARY_TABS, plural, relDay, STATUS_LABEL, STATUS_ORDER, tabForStatus, type LibraryTab } from "../lib/format";
+import { kindYear, LIBRARY_TABS, relDay, STATUS_LABEL, STATUS_ORDER, tabForStatus, type LibraryTab } from "../lib/format";
 import { isSquare, kindInfo, kindLabel } from "../lib/kinds";
 import { rowsBetween, sectionedLayout, type WallLayout, type WallSize } from "../lib/wall";
 import { Stars } from "../components/Stars";
@@ -18,8 +18,9 @@ import { Stars } from "../components/Stars";
 // The Library: a wall of covers (or a list) for one status tab, in one order. The core sorts
 // (src/core/library.ts); the wall and the list share that one order, so "sorted by" means the same
 // in both. Each sort has a natural direction; choosing the sort that's already on flips it.
-// A tab that holds several statuses (All; In Progress with Caught Up and Hiatus) shows the wall in
-// one section per status, each in the chosen order; the list has a Status column instead.
+// A tab that holds several statuses (In Progress with Caught Up and Hiatus) shows the wall in one
+// section per status, each in the chosen order; All shows one section per tab, In Progress first and
+// a size larger (the lead). The list has a Status column instead.
 
 const SORTS: { id: Sort; label: string; asc: boolean }[] = [
 	{ id: "updated", label: "Updated", asc: false },
@@ -61,9 +62,16 @@ const LIST_COLS: { label: string; sort?: Sort; right?: boolean }[] = [
 ];
 
 type Item = EntryCard & { key: string };
-/** One status's run of covers in the wall, in order. */
-type Section = { status: Status; count: number };
+/** One heading's run of covers in the wall, in order: a status's, or on All, a tab's. */
+type Section = { id: string; label: string; count: number };
 const NO_SECTIONS: Section[] = [];
+const NO_CARDS: Item[] = [];
+
+/**
+ * The query for these filters, with `reverse` only when it's on: the default view is then the very
+ * query the Shell loads up front, so the wall is there the moment you arrive.
+ */
+const libraryQuery = (q: LibraryQuery): LibraryQuery => (q.reverse ? q : { status: q.status, group: q.group, kind: q.kind, q: q.q, sort: q.sort });
 
 // Filters survive leaving and coming back to the Library.
 const remembered: {
@@ -88,6 +96,7 @@ const qlShowing = () => quickLook.get() !== null;
 
 export function LibraryPage() {
 	const { setPaletteOpen } = useUiActions();
+	const qc = useQueryClient();
 	const openWork = useOpenWork();
 	const entryKeys = useEntryKeys();
 	const [tab, setTab] = useState(remembered.status);
@@ -110,7 +119,7 @@ export function LibraryPage() {
 
 	const meta = useQuery({ queryKey: ["libraryMeta"], queryFn: () => api.getLibraryMeta({}) });
 	// Every status at once: tabs filter here, so switching tabs can animate without waiting.
-	const query: LibraryQuery = { status: "all", group, kind, q: debouncedQ, sort, reverse };
+	const query = libraryQuery({ status: "all", group, kind, q: debouncedQ, sort, reverse });
 	const lib = useQuery({ queryKey: ["library", query], queryFn: () => api.listLibrary(query), placeholderData: (prev) => prev });
 	const counts = lib.data?.counts;
 	const all = useMemo<Item[]>(() => (lib.data?.cards ?? []).map((c) => ({ ...c, key: c.workId })), [lib.data]);
@@ -121,13 +130,19 @@ export function LibraryPage() {
 	const shownTab: LibraryTab = tab !== "all" && counts && !tabCount(tab) ? "all" : tab;
 	const tabStatuses = shownTab === "all" ? STATUS_ORDER : LIBRARY_TABS.find((x) => x.id === shownTab)!.statuses;
 	const live = useMemo(() => all.filter((c) => tabStatuses.includes(c.status)), [all, tabStatuses]);
-	// The wall groups a tab's statuses under headings (the chosen order runs inside each); one status
-	// alone needs no heading, and the list stays one run.
+	// The wall groups a tab's statuses under headings (the chosen order runs inside each), and All its
+	// four tabs; one group alone needs no heading, and the list stays one run.
 	const sectioned = useMemo(() => {
-		const groups = view === "list" ? [] : tabStatuses.map((s) => live.filter((c) => c.status === s)).filter((g) => g.length > 0);
+		const heads =
+			view === "list"
+				? []
+				: shownTab === "all"
+					? LIBRARY_TABS.map((t) => ({ id: t.id, label: t.label, statuses: t.statuses }))
+					: tabStatuses.map((s) => ({ id: s, label: STATUS_LABEL[s], statuses: [s] }));
+		const groups = heads.map((h) => ({ ...h, cards: h.statuses.flatMap((s) => live.filter((c) => c.status === s)) })).filter((g) => g.cards.length > 0);
 		if (groups.length < 2) return { cards: live, sections: NO_SECTIONS };
-		return { cards: groups.flat(), sections: groups.map((g): Section => ({ status: g[0]!.status, count: g.length })) };
-	}, [live, tabStatuses, view]);
+		return { cards: groups.flatMap((g) => g.cards), sections: groups.map((g): Section => ({ id: g.id, label: g.label, count: g.cards.length })) };
+	}, [live, tabStatuses, view, shownTab]);
 
 	// Quick Look edits the selected entry in place. While it's open the wall holds still: cards update
 	// where they are (even one that no longer belongs in its section or on this tab), and move once it closes.
@@ -143,8 +158,9 @@ export function LibraryPage() {
 	}, [sectioned, all, hold]);
 	const sections = hold ? hold.sections : sectioned.sections;
 
-	// Choosing something else to look at (a tab, a sort, a size, a medium, the filter) swaps the wall at
-	// once. Covers slide only when the same view changes under you: an entry edited, bumped or removed.
+	// Choosing something else to look at (a tab, a sort, a size, a medium) cross-fades the wall (`show`
+	// below), and typing in the filter swaps it at once; nothing slides. Covers slide only when the
+	// same view changes under you: an entry edited, bumped or removed.
 	const wantData = `${debouncedQ}|${group}|${kind}|${sort}|${reverse}`;
 	const dataCtx = useRef(wantData);
 	const thisData = lib.isPlaceholderData ? dataCtx.current : wantData;
@@ -156,11 +172,16 @@ export function LibraryPage() {
 		shownContext.current = context;
 	});
 	const signature = useMemo(
-		() => `${context}|${sections.map((s) => `${s.status}${s.count}`).join(",")}|${ordered.map((c) => c.key).join(",")}`,
+		() => `${context}|${sections.map((s) => `${s.id}${s.count}`).join(",")}|${ordered.map((c) => c.key).join(",")}`,
 		[context, sections, ordered],
 	);
-	const next = useMemo(() => [{ cards: ordered, size, sections }], [ordered, size, sections]);
-	const [{ cards: shown, size: shownSize, sections: shownSections }] = useReflow(next, signature, animate);
+	// On All, In Progress leads at Medium (with its progress pills) above the dense wall.
+	const lead = shownTab === "all" && size === "wall" && sections[0]?.id === "active";
+	// No cards is no wall at all, not a wall of none: useReflow then puts the first cards up at once,
+	// rather than holding the empty wall (and "No results") for a frame to slide them in.
+	const next = useMemo(() => (ordered.length ? [{ cards: ordered, size, sections, lead }] : []), [ordered, size, sections, lead]);
+	const [wall] = useReflow(next, signature, animate);
+	const shown = wall?.cards ?? NO_CARDS;
 
 	const sel = useGridSelection(shown, {
 		onOpen: (c) => void openWork(c.workId),
@@ -180,12 +201,26 @@ export function LibraryPage() {
 		const el = contentEl();
 		if (el) el.scrollTop = 0;
 	};
+	/**
+	 * Shows another view of the library (a tab, a sort, a size, a medium, the list): the page under
+	 * the toolbar cross-fades into it. One that needs other data waits for it first (a local read),
+	 * so the fade goes straight to the new wall instead of to the old one and then a cut.
+	 */
+	const show = (set: () => void, data?: Partial<LibraryQuery>) => {
+		const go = () => swap(set);
+		if (!data) return go();
+		const want = libraryQuery({ ...query, ...data });
+		void qc.fetchQuery({ queryKey: ["library", want], queryFn: () => api.listLibrary(want) }).then(go, go);
+	};
 	const pickSort = (s: Sort) => {
-		if (s === sort) setReverse((r) => !r);
-		else {
-			setSort(s);
-			setReverse(false);
-		}
+		const flip = s === sort ? !reverse : false;
+		show(
+			() => {
+				setSort(s);
+				setReverse(flip);
+			},
+			{ sort: s, reverse: flip },
+		);
 	};
 	const arrow = ascending(sort, reverse) ? "↑" : "↓";
 	const groups = meta.data?.groups ?? [];
@@ -206,16 +241,18 @@ export function LibraryPage() {
 			title={title}
 			aria-label={title}
 			aria-pressed={v === "list" ? view === "list" : view === "grid" && size === v}
-			onClick={() => {
-				if (v === "list") {
-					if (view !== "list") toTop();
-					setView("list");
-				} else {
-					if (view === "list") toTop();
-					setView("grid");
-					setSize(v);
-				}
-			}}
+			onClick={() =>
+				show(() => {
+					if (v === "list") {
+						if (view !== "list") toTop();
+						setView("list");
+					} else {
+						if (view === "list") toTop();
+						setView("grid");
+						setSize(v);
+					}
+				})
+			}
 		>
 			{icon}
 		</button>
@@ -225,7 +262,6 @@ export function LibraryPage() {
 		<>
 			<PageChrome
 				title="Library"
-				subtitle={lib.data ? plural(total, "work") : undefined}
 				tools={
 					<>
 						<div className="seg">
@@ -272,10 +308,12 @@ export function LibraryPage() {
 											key={x.id}
 											type="button"
 											className={`tab${shownTab === x.id ? " on" : ""}`}
-											onClick={() => {
-												toTop();
-												setTab(x.id);
-											}}
+											onClick={() =>
+												show(() => {
+													toTop();
+													setTab(x.id);
+												})
+											}
 										>
 											{x.label}
 											<span>{tabCount(x.id)}</span>
@@ -297,8 +335,11 @@ export function LibraryPage() {
 									options={mediaOptions}
 									onPick={(v) => {
 										const [t, g, k] = v.split(":");
-										setGroup(t ? g! : null);
-										setKind(t === "k" ? (k as Kind) : null);
+										const media = { group: t ? g! : null, kind: t === "k" ? (k as Kind) : null };
+										show(() => {
+											setGroup(media.group);
+											setKind(media.kind);
+										}, media);
 									}}
 								/>
 							</div>
@@ -306,7 +347,8 @@ export function LibraryPage() {
 					) : null
 				}
 			/>
-			<div className={`page${view === "list" && shown.length ? " list" : ""}`}>
+			{/* The region show() cross-fades is the scrolled area around this page (theme.css, .page.library). */}
+			<div className={`page library${view === "list" && shown.length ? " list" : ""}`}>
 				{lib.error && <p className="text-danger">{String(lib.error)}</p>}
 				{lib.data && total === 0 && !filtered && (
 					<div className="empty">
@@ -328,10 +370,15 @@ export function LibraryPage() {
 								<button
 									type="button"
 									className="btn"
-									onClick={() => {
-										setGroup(null);
-										setKind(null);
-									}}
+									onClick={() =>
+										show(
+											() => {
+												setGroup(null);
+												setKind(null);
+											},
+											{ group: null, kind: null },
+										)
+									}
 								>
 									Show All Media
 								</button>
@@ -343,7 +390,7 @@ export function LibraryPage() {
 					(view === "list" ? (
 						<ListView cards={shown} bind={sel.bind} sort={sort} asc={ascending(sort, reverse)} onSort={pickSort} />
 					) : (
-						<Wall cards={shown} sections={shownSections} size={shownSize} bind={sel.bind} selectedKey={sel.selectedKey} facts={facts} onPlus={entryKeys.bump} />
+						<Wall cards={shown} sections={wall!.sections} size={wall!.size} lead={wall!.lead} bind={sel.bind} selectedKey={sel.selectedKey} facts={facts} onPlus={entryKeys.bump} />
 					))}
 			</div>
 		</>
@@ -367,6 +414,7 @@ function Wall({
 	cards,
 	sections,
 	size,
+	lead,
 	bind,
 	selectedKey,
 	facts,
@@ -375,6 +423,8 @@ function Wall({
 	cards: Item[];
 	sections: Section[];
 	size: Size;
+	/** The first section at Medium (All's In Progress) when the rest is the dense wall. */
+	lead: boolean;
 	bind: BindFn;
 	selectedKey: string | null;
 	facts: Map<string, ReactNode>;
@@ -386,18 +436,17 @@ function Wall({
 	const [view, setView] = useState(() => ({ top: remembered.scroll, height: contentEl()?.clientHeight ?? window.innerHeight }));
 	// Headings only when the sections account for every cover (they always should).
 	const heads = sections.length > 1 && sections.reduce((n, x) => n + x.count, 0) === cards.length ? sections : NO_SECTIONS;
-	const layout = useMemo(
-		() =>
-			sectionedLayout(
-				cards.map((c) => (isSquare(c.kind) ? 1 : 2 / 3)),
-				heads.length ? heads.map((x) => x.count) : [cards.length],
-				width,
-				s,
-				s.caption ? 0 : (CAPTION_MAX - (s.rowHeight * 2) / 3) / 2,
-				heads.length ? (s.caption ? HEAD_CAPTIONED : HEAD) : null,
-			),
-		[cards, heads, width, s],
-	);
+	const layout = useMemo(() => {
+		const sizes = heads.length ? heads.map((_, i) => (i === 0 && lead ? SIZES.medium : s)) : [s];
+		return sectionedLayout(
+			cards.map((c) => (isSquare(c.kind) ? 1 : 2 / 3)),
+			heads.length ? heads.map((x) => x.count) : [cards.length],
+			width,
+			sizes,
+			sizes.map((z) => (z.caption ? 0 : (CAPTION_MAX - (z.rowHeight * 2) / 3) / 2)),
+			heads.length ? (s.caption ? HEAD_CAPTIONED : HEAD) : null,
+		);
+	}, [cards, heads, width, s, lead]);
 
 	// Width from the page; the drawn rows follow the scroll (re-drawn every 80 px or so).
 	useLayoutEffect(() => {
@@ -431,6 +480,16 @@ function Wall({
 		};
 	}, []);
 
+	// Other cards (another tab, sort or medium) usually come with a scroll to the top: draw the rows
+	// for where the page is now, in this same commit, so a cross-fade's new picture isn't blank.
+	useLayoutEffect(() => {
+		const content = contentEl();
+		if (!content) return;
+		const top = content.scrollTop;
+		const height = content.clientHeight;
+		setView((v) => (Math.abs(v.top - top) < 80 && v.height === height ? v : { top, height }));
+	}, [cards]);
+
 	// A new size keeps the selected cover (or, if it's off screen, the first cover on screen) where it was.
 	const prev = useRef<{ layout: WallLayout; cards: Item[]; size: Size } | null>(null);
 	useLayoutEffect(() => {
@@ -463,8 +522,8 @@ function Wall({
 	return (
 		<div ref={box} className={`wall wall-${size}`} style={{ height: layout.height }}>
 			{heads.map((x, i) => (
-				<h2 key={x.status} className="wall-head" style={{ top: layout.heads[i] }}>
-					{STATUS_LABEL[x.status]}
+				<h2 key={x.id} className="wall-head" style={{ top: layout.heads[i] }}>
+					{x.label}
 					<span>{x.count}</span>
 				</h2>
 			))}
@@ -522,7 +581,7 @@ function ListView({ cards, bind, sort, asc, onSort }: { cards: Item[]; bind: Bin
 					<div className="muted">{c.year ?? "—"}</div>
 					<div className="muted">{STATUS_LABEL[c.status]}</div>
 					<div className="muted">{c.progressLabel ?? "—"}</div>
-					<div className="muted">{c.rating ? <Stars rating={c.rating} provisional={c.provisional} /> : "—"}</div>
+					<div className="muted">{c.rating ? <Stars className="stars-s" rating={c.rating} provisional={c.provisional} /> : "—"}</div>
 					<div>
 						<span className="love">{c.loved ? "♥" : ""}</span>
 					</div>

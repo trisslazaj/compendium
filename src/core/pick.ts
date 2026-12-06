@@ -193,6 +193,8 @@ const STATUSES: Record<PickQuery["from"], string[]> = {
 
 /** The pick is drawn from this many of the best (more when they tie). */
 const WINDOW = 5;
+/** How many of the next best come back with the pick, for the shelf under it. */
+const OTHERS = 14;
 
 export function pick(db: Db, raw: PickQuery, deps: { rng?: () => number; now?: () => Date } = {}): PickView {
 	const q = PickQueryZ.parse(raw);
@@ -223,7 +225,7 @@ export function pick(db: Db, raw: PickQuery, deps: { rng?: () => number; now?: (
 			(q.yearTo == null || (i.row.year !== null && i.row.year <= q.yearTo)),
 	);
 	const view = { pool: pool.length, fits: fits.length, genres };
-	if (!fits.length) return { ...view, pick: null, wrapped: false };
+	if (!fits.length) return { ...view, pick: null, others: [], wrapped: false };
 
 	// Once you've seen them all it starts over, though never with the one you just had.
 	const seen = new Set(q.seen ?? []);
@@ -249,6 +251,11 @@ export function pick(db: Db, raw: PickQuery, deps: { rng?: () => number; now?: (
 	return {
 		...view,
 		wrapped,
+		// The rest of the best, in order: "Another" draws from the front of these.
+		others: scored
+			.filter((x) => x.i !== chosen)
+			.slice(0, OTHERS)
+			.map((x) => toCard(x.i.row, ctx)),
 		pick: {
 			card,
 			reasons: reasonsFor(chosen, q.from, taste, card.progressLabel),

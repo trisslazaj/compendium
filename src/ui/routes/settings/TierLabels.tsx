@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "../../rpc";
 import { libraryMetaQuery } from "../../lib/kinds";
 import { Stars } from "../../components/Stars";
-import { ErrorText, Group, GroupRow, Heading, InlineField, useSaveSetting } from "./parts";
+import { Fold, FoldError, GroupRow, InlineField, useSaveSetting } from "./parts";
 
 /** How each rating reads across the app. Each label saves on its own when you leave the field. */
 export function TierLabels() {
@@ -19,9 +19,8 @@ export function TierLabels() {
 	};
 
 	return (
-		<>
-			<Heading hint="How each rating reads across the app.">Tier Labels</Heading>
-			<Group>
+		<Fold label="Tier Labels" count={tiers.length}>
+			<div>
 				{tiers.map((t) => (
 					<GroupRow
 						key={t.rating}
@@ -40,8 +39,8 @@ export function TierLabels() {
 						/>
 					</GroupRow>
 				))}
-			</Group>
-			{error && <ErrorText>{error}</ErrorText>}
-		</>
+			</div>
+			{error && <FoldError>{error}</FoldError>}
+		</Fold>
 	);
 }

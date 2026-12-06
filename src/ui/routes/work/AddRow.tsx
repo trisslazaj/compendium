@@ -6,7 +6,6 @@ import type { Status } from "../../../shared/rpc";
 export function AddRow({ busy, onAdd }: { busy: Status | null; onAdd: (status: Status) => void }) {
 	return (
 		<div className="mt-6 flex max-w-[720px] flex-wrap items-center gap-2.5 border-y border-line py-3.5">
-			<span className="mr-1 text-text-2">Not in your library</span>
 			<button type="button" className="btn-primary" disabled={busy !== null} onClick={() => onAdd("backlog")}>
 				{busy === "backlog" ? "Adding…" : "Add to Backlog"}
 			</button>

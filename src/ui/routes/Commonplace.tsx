@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import type { ClipView } from "../../shared/rpc";
 import { api } from "../rpc";
@@ -12,10 +12,10 @@ import { NoteMap } from "../components/clips/map/NoteMap";
 import { commonplaceFor, commonplaceMapFor } from "../components/clips/route";
 import { useClipActions } from "../components/clips/useClipActions";
 import { flashCard, useLinking } from "../components/clips/useLinking";
-import { NoteList } from "../components/clips/NoteList";
+import { collapseNote, NoteList } from "../components/clips/NoteList";
 import { CLIP_KEYS } from "../lib/clips";
 import { isSquare } from "../lib/kinds";
-import { contentEl } from "../lib/motion";
+import { contentEl, swap } from "../lib/motion";
 import { useUiActions } from "../state";
 import { useOpenWork } from "../lib/selection";
 
@@ -34,8 +34,11 @@ import { useOpenWork } from "../lib/selection";
 // (In the code the list is still "the wall" in a few names: CLIP_KEYS.wall, the composer's "wall"
 // variant, .wall-empty. It was a wall of cards before it was a list.)
 
-/** The search, remembered while the app is open, like the Library's filters. */
-const remembered = { q: "" };
+/**
+ * The search, remembered while the app is open, like the Library's filters; and how far down the
+ * list was when you went to the map, so coming back lands there.
+ */
+const remembered = { q: "", listTop: 0 };
 
 const PLACEHOLDER = "Something worth keeping…";
 
@@ -50,11 +53,42 @@ export function CommonplacePage(): ReactNode {
 	const openWork = useOpenWork();
 	const actions = useClipActions();
 	const { toast } = useUiActions();
+	const qc = useQueryClient();
 	const workId: string | null = useRouterState({ select: (s) => searchParam(s.location.search, "work") });
-	const onMap: boolean = useRouterState({ select: (s) => searchParam(s.location.search, "view") === "map" });
 	/** The note the map opens on (a card's "2 related"). */
 	const focusNote: string | null = useRouterState({ select: (s) => searchParam(s.location.search, "note") });
-	const setView = (map: boolean) => void navigate({ to: "/commonplace", search: { ...(workId ? { work: workId } : {}), ...(map ? { view: "map" } : {}) } });
+
+	// List or map. The address says which (?view=map), but switching is a change within the page, not
+	// a page change: the view is this page's own state, the two cross-fade in place (swap) and the
+	// address follows without a page transition. Back, or a link to the map, still sets it from the address.
+	const urlMap = useRouterState({ select: (s) => searchParam(s.location.search, "view") === "map" });
+	const [onMap, setOnMap] = useState(urlMap);
+	const [urlSeen, setUrlSeen] = useState(urlMap);
+	if (urlMap !== urlSeen) {
+		setUrlSeen(urlMap);
+		setOnMap(urlMap);
+	}
+	const setView = (map: boolean) => {
+		if (map === onMap) return;
+		const go = () =>
+			swap(() => {
+				setOnMap(map);
+				void navigate({ to: "/commonplace", search: { ...(workId ? { work: workId } : {}), ...(map ? { view: "map" } : {}) }, viewTransition: false });
+			});
+		if (!map) return go();
+		remembered.listTop = contentEl()?.scrollTop ?? 0;
+		// The map's notes first (a local read), so the fade goes to the map and not to an empty one.
+		void qc.fetchQuery({ queryKey: CLIP_KEYS.map, queryFn: () => api.getClipMap({}) }).then(go, go);
+	};
+	// Back from the map (the toggle, or Back), the list is where you left it: set in the same commit,
+	// so the cross-fade's new picture is already there.
+	const wasMap = useRef(onMap);
+	useLayoutEffect(() => {
+		const was = wasMap.current;
+		wasMap.current = onMap;
+		const el = contentEl();
+		if (was && !onMap && el) el.scrollTop = remembered.listTop;
+	}, [onMap]);
 	const [q, setQ] = useState(remembered.q);
 	const [query, setQuery] = useState(remembered.q.trim());
 	useEffect(() => {
@@ -148,17 +182,24 @@ export function CommonplacePage(): ReactNode {
 
 	const edit = useCallback((clip: ClipView) => setEditing(clip.id), []);
 	const open = useCallback((id: string) => void openWork(id), [openWork]);
-	const showOnMap = useCallback((clip: ClipView) => void navigate(commonplaceMapFor(clip.id)), [navigate]);
+	const toMapFor = useCallback(
+		(id: string) => {
+			remembered.listTop = contentEl()?.scrollTop ?? 0;
+			void navigate(commonplaceMapFor(id));
+		},
+		[navigate],
+	);
+	const showOnMap = useCallback((clip: ClipView) => toMapFor(clip.id), [toMapFor]);
 	// A related note is a click away: in the list when it's there (it may be further down than has
 	// loaded, or hidden by the search), else on the map.
 	const jump = useCallback(
 		(id: string) => {
 			const cell = document.querySelector<HTMLElement>(`[data-cell="${CSS.escape(id)}"]`);
-			if (!cell) return void navigate(commonplaceMapFor(id));
+			if (!cell) return toMapFor(id);
 			cell.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 			flashCard(id);
 		},
-		[navigate],
+		[toMapFor],
 	);
 	const peek = useCallback((id: string | null) => {
 		document.querySelectorAll(".clip.peek").forEach((el) => el.classList.remove("peek"));
@@ -172,7 +213,7 @@ export function CommonplacePage(): ReactNode {
 		return actions.relate(from.id, to);
 	});
 	const relate = linking.begin;
-	const remove = actions.remove;
+	const remove = useCallback((clip: ClipView) => void actions.remove(clip, collapseNote(clip.id)), [actions]);
 	const link = actions.openLink;
 
 	const render = (clip: ClipView) =>
@@ -252,7 +293,7 @@ export function CommonplacePage(): ReactNode {
 								<button type="button" className="wchip-title" title={`Open ${title}`} onClick={() => open(workId)}>
 									{filterWork?.title ?? "…"}
 								</button>
-								<button type="button" title="Show every note" aria-label="Show every note" onClick={() => void navigate(onMap ? { to: "/commonplace", search: { view: "map" } } : commonplaceFor(null))}>
+								<button type="button" title="Show every note" aria-label="Show every note" onClick={() => void navigate({ ...(onMap ? { to: "/commonplace" as const, search: { view: "map" } } : commonplaceFor(null)), viewTransition: false })}>
 									<XIcon />
 								</button>
 							</span>
@@ -261,7 +302,7 @@ export function CommonplacePage(): ReactNode {
 				}
 			/>
 			{onMap ? (
-				<NoteMap workId={workId} query={query} focusNote={focusNote} filterWork={filterWork} onOpenWork={open} />
+				<NoteMap workId={workId} query={query} focusNote={focusNote} filterWork={filterWork} onOpenWork={open} onShowList={() => setView(false)} />
 			) : (
 				<div className="page commonplace">
 					<Composer

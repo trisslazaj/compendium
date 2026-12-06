@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { isBuiltinKind } from "../../shared/kinds";
 import type { BrowseOptions, BrowseQuery, BrowseSort, CatalogHit, MediumGroup } from "../../shared/rpc";
@@ -10,8 +10,9 @@ import { HitCard, hitKey } from "../components/HitCard";
 import { KeyHint } from "../components/KeyHint";
 import { useGridSelection, useOpenWork } from "../lib/selection";
 import { useReflow } from "../lib/motion";
-import { useRefreshLibrary } from "../lib/mutations";
+import { markInLibrary, useRefreshLibrary } from "../lib/mutations";
 import { STATUS_LABEL } from "../lib/format";
+import { rememberHit } from "./Catalogue";
 
 // Browse (docs/design/README.md, "Browse"): titles you haven't touched yet, 30 at a time, from the
 // source that covers each medium group. The round + on a cover adds it to the Backlog; ↩ or
@@ -42,6 +43,11 @@ const isMusic = (g: MediumGroup | undefined) => Boolean(g?.kinds.includes("album
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** "a TMDB key", "an IGDB key" */
 const article = (name: string) => (/^[AEIOU]/i.test(name) ? "an" : "a");
+
+// What went wrong with a source, read from the core's words for it (sourceMessage in
+// core/sources/service.ts): only a failed connection may mean you're offline; a rejected key is fixed in Settings.
+export const isNetworkError = (error: string) => error.startsWith("Couldn't reach ");
+export const isKeyError = (error: string) => error.includes(" rejected the API key");
 
 type Page = { hits: CatalogHit[]; cursor: string | null; error: string | null };
 interface Item {
@@ -140,12 +146,13 @@ export function BrowsePage() {
 	const busy = useRef(new Set<string>());
 
 	const openHit = useCallback(
-		async (hit: CatalogHit) => {
+		(hit: CatalogHit) => {
 			if (hit.inLibrary) return void openWork(hit.inLibrary.workId);
-			// Fetch the details first (briefly), so the page arrives complete and the cover morphs into it.
+			// Start fetching the details (the route's loader waits a moment for them, so a quick source
+			// arrives complete); the page draws itself from the hit until they come.
 			const ref = { source: hit.source, kind: hit.kind, sourceId: hit.sourceId };
-			const pre = qc.prefetchQuery({ queryKey: ["preview", hit.source, hit.kind, hit.sourceId], queryFn: () => api.previewHit(ref), staleTime: 5 * 60_000 });
-			await Promise.race([pre, new Promise((r) => setTimeout(r, 150))]);
+			void qc.prefetchQuery({ queryKey: ["preview", hit.source, hit.kind, hit.sourceId], queryFn: () => api.previewHit(ref), staleTime: 5 * 60_000 });
+			rememberHit(qc, hit);
 			void navigate({ to: "/c/$source/$kind/$sourceId", params: { source: hit.source, kind: hit.kind, sourceId: hit.sourceId }, viewTransition: true });
 		},
 		[navigate, openWork, qc],
@@ -161,14 +168,8 @@ export function BrowsePage() {
 				const r = await api.addFromHit({ source: hit.source, sourceId: hit.sourceId, kind: hit.kind, status: "backlog" });
 				if (!r.ok) return notify(r.error, { tone: "error" });
 				const mark = { workId: r.workId, entryId: r.entryId };
-				// Show ✓ In Library at once, then let every browse page refetch when next shown.
-				qc.setQueriesData<InfiniteData<Page>>({ queryKey: ["browse"] }, (data) =>
-					data && {
-						...data,
-						pages: data.pages.map((p) => ({ ...p, hits: p.hits.map((h) => (hitKey(h) === key ? { ...h, inLibrary: mark } : h)) })),
-					},
-				);
-				void qc.invalidateQueries({ queryKey: ["browse"], refetchType: "none" });
+				// Show ✓ In Library at once; every browse page refetches when next shown.
+				markInLibrary(qc, hit, mark);
 				refresh();
 				notify(`Added ${hit.title} to ${STATUS_LABEL.backlog}.`, {
 					action: { label: "Open", run: () => void openWork(mark.workId) },
@@ -182,12 +183,11 @@ export function BrowsePage() {
 		[notify, openWork, qc, refresh],
 	);
 
-	const sel = useGridSelection(shown, { onOpen: (item) => void openHit(item.hit) });
+	const sel = useGridSelection(shown, { onOpen: (item) => openHit(item.hit) });
 
 	// --- chrome ---
 	const sourceName = opts?.sources.map((s) => s.name).join(", ");
-	const subtitle = group ? [group.name, canBrowse ? SORT_LABEL[sort] : null, sourceName].filter(Boolean).join(" · ") : undefined;
-	const offline = Boolean(lastError && items.length);
+	const offline = Boolean(lastError && isNetworkError(lastError) && items.length);
 
 	const scope = groups.length ? (
 		<>
@@ -267,7 +267,11 @@ export function BrowsePage() {
 	} else if (results.error && !items.length) {
 		body = <Empty title="Couldn't load these" text={message(results.error)} retry={() => void results.refetch()} />;
 	} else if (lastError && !items.length) {
-		body = <Empty title={`${sourceName ?? "The source"} didn't answer`} text={`${lastError} You may be offline.`} retry={() => void results.refetch()} />;
+		body = isKeyError(lastError) ? (
+			<Empty title={`${sourceName ?? "The source"} didn't answer`} text={lastError} action={{ label: "Open Settings", run: () => void navigate({ to: "/settings" }) }} />
+		) : (
+			<Empty title={`${sourceName ?? "The source"} didn't answer`} text={`${lastError}${isNetworkError(lastError) ? " You may be offline." : ""}`} retry={() => void results.refetch()} />
+		);
 	} else if (music && !filters.tag && !items.length) {
 		body = <Empty title="Pick a tag" text="Type a tag above, like hip-hop or jazz." />;
 	} else if (!items.length) {
@@ -278,7 +282,7 @@ export function BrowsePage() {
 
 	return (
 		<div className="page">
-			<PageChrome title="Browse" subtitle={subtitle} scope={scope} />
+			<PageChrome title="Browse" subtitle={sourceName || undefined} scope={scope} />
 			{opts?.note && canBrowse && <p className="quiet mb-4">{opts.note}</p>}
 			{/* A group nothing can browse already says so (NeedsKey); this covers a mixed group with some kinds keyless. */}
 			{canBrowse && <KeyHint scope={group?.kinds} className="quiet mb-4" onOpenSettings={() => void navigate({ to: "/settings" })} />}
@@ -359,15 +363,15 @@ function NeedsKey({ group, opts, onSettings }: { group: MediumGroup | undefined;
 	);
 }
 
-function Empty({ title, text, retry }: { title: string; text: string; retry?: () => void }) {
+function Empty({ title, text, retry, action = retry && { label: "Try Again", run: retry } }: { title: string; text: string; retry?: () => void; action?: { label: string; run: () => void } }) {
 	return (
 		<div className="empty">
 			<b>{title}</b>
 			{text}
-			{retry && (
+			{action && (
 				<div className="actions">
-					<button type="button" className="btn" onClick={retry}>
-						Try Again
+					<button type="button" className="btn" onClick={action.run}>
+						{action.label}
 					</button>
 				</div>
 			)}

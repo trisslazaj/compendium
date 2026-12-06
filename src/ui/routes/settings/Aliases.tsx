@@ -2,7 +2,7 @@ import { useRef, useState, type KeyboardEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../../rpc";
 import type { AliasRow } from "../../../shared/rpc";
-import { ErrorText, Group, Heading, InlineField, ROW, useSaveSetting } from "./parts";
+import { Fold, FoldError, FoldHint, InlineField, ROW, useSaveSetting } from "./parts";
 
 /**
  * Abbreviations the import expands before it searches: "JJK S2" is searched as "Jujutsu Kaisen S2".
@@ -23,9 +23,9 @@ export function Aliases() {
 	const edit = (i: number, field: keyof AliasRow) => (text: string) => commit(rows.map((r, j) => (j === i ? { ...r, [field]: text } : r)));
 
 	return (
-		<>
-			<Heading hint="The import expands these before it searches, so “JJK S2” is searched as “Jujutsu Kaisen S2”.">Import Abbreviations</Heading>
-			<Group>
+		<Fold label="Import Abbreviations" count={rows.length}>
+			<FoldHint>The import expands these before it searches, so “JJK S2” is searched as “Jujutsu Kaisen S2”.</FoldHint>
+			<div>
 				{rows.map((r, i) => (
 					// Keyed by position, not abbreviation: renaming one mustn't remount the row while you tab to its title.
 					<div key={i} className={ROW}>
@@ -56,9 +56,9 @@ export function Aliases() {
 						Add Abbreviation
 					</button>
 				</div>
-			</Group>
-			{error && <ErrorText>{error}</ErrorText>}
-		</>
+			</div>
+			{error && <FoldError>{error}</FoldError>}
+		</Fold>
 	);
 }
 

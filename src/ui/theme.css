@@ -107,6 +107,13 @@ textarea,
 	outline: 2px solid var(--color-accent);
 	outline-offset: 2px;
 }
+/* The scrolling content area takes focus so the keyboard can scroll it; it never shows a ring. A
+   search field's ring is drawn by its rounded wrapper, so the input inside doesn't add a second one.
+   (Out here, not in the components layer, to beat the rule above.) */
+.content:focus-visible,
+.search input:focus-visible {
+	outline: none;
+}
 
 /* --- shared component classes (keep screens consistent) ---------------------------- */
 
@@ -371,6 +378,15 @@ textarea,
 	.tb-title-slot:not(:empty) + .tb-title-default {
 		display: none;
 	}
+	/* A title that only shows once the page's own heading has scrolled away (a work page): Shell marks
+	   the column data-scrolled. */
+	.tb-late {
+		opacity: 0;
+		transition: opacity 180ms var(--ease-mac);
+	}
+	.main-col[data-scrolled] .tb-late {
+		opacity: 1;
+	}
 	.tb-tools {
 		display: flex;
 		align-items: center;
@@ -448,11 +464,16 @@ textarea,
 	.scope:empty {
 		display: none;
 	}
+	/* In a narrow window the tabs scroll sideways (trackpad, or Tab to one) rather than clip, with no bar. */
 	.tabs {
 		display: flex;
 		gap: 2px;
 		min-width: 0;
-		overflow: hidden;
+		overflow-x: auto;
+		scrollbar-width: none;
+	}
+	.tabs::-webkit-scrollbar {
+		display: none;
 	}
 	.tab {
 		flex: none;
@@ -608,6 +629,23 @@ textarea,
 	.sh > button.sh-link:hover {
 		color: var(--color-text);
 	}
+	/* A group inside a section: one step under .sh. (.wall-head is the same type, placed by the wall.) */
+	.sh3 {
+		display: flex;
+		align-items: baseline;
+		gap: 8px;
+		margin: 0 0 10px;
+		font: 600 16px/20px var(--font-serif);
+		letter-spacing: 0.003em;
+	}
+	.sh3 > span {
+		font: 400 12px var(--font-sans);
+		color: var(--color-text-3);
+	}
+	/* The one reading width, for prose and forms. */
+	.measure {
+		max-width: 640px;
+	}
 	.section {
 		margin-bottom: 34px;
 	}
@@ -637,11 +675,12 @@ textarea,
 
 	/* --- covers and cards ------------------------------------------------------------ */
 
-	/* Wrapping cover grid. Never content-visibility here: selection reads the laid-out rows. */
+	/* Wrapping cover grid (Browse): shelf-size cards in even columns from the left edge, a shelf's
+	   22 px apart at every width. Never content-visibility here: selection reads the laid-out rows. */
 	.cgrid {
 		display: grid;
 		grid-template-columns: repeat(auto-fill, 150px);
-		justify-content: space-between;
+		justify-content: start;
 		column-gap: 22px;
 		row-gap: 26px;
 	}
@@ -654,6 +693,12 @@ textarea,
 	   the row below, so nothing moves when the selection does. */
 	.wall {
 		position: relative;
+	}
+	/* Another tab, sort, size or medium cross-fades (Library.tsx, show → swap). The swapped region is
+	   the scrolled area as a whole rather than the page in it, so a switch made while scrolled down
+	   fades in place instead of the wall sliding up from where it was. */
+	html[data-vt="swap"] [data-content]:has(> .page.library) {
+		view-transition-name: swap;
 	}
 	.wall-tile {
 		position: absolute;
@@ -1047,6 +1092,7 @@ textarea,
 		text-overflow: ellipsis;
 	}
 	.lrow[aria-selected="true"] .muted,
+	.lrow[aria-selected="true"] .stars-s,
 	.lrow[aria-selected="true"] .love {
 		color: rgb(255 255 255 / 0.85);
 	}
@@ -1101,9 +1147,10 @@ textarea,
 		overflow: hidden; /* and so does its blur: never over the toolbar, the sidebar or the shelves */
 		display: flex;
 		align-items: flex-end;
-		gap: 24px;
-		height: 280px;
-		padding: 0 28px 22px;
+		gap: 28px;
+		/* Grows with its lead-size (220 px) cover: about 380 px for a poster, 360 for an album. */
+		min-height: 360px;
+		padding: 28px 28px 22px;
 	}
 	/* The background. Works have no wide art, only covers, so it's the cover itself: the thumbnail
 	   (small, cheap to blur) blown up past the edges, where the blur's soft rim gets clipped, and
@@ -1220,23 +1267,20 @@ textarea,
 	.banner + .page {
 		padding-top: 14px;
 	}
-	/* Pick (routes/Pick.tsx): Home's banner, as tall as its words need (the reason is an extra line),
-	   easing between one pick and the next. */
+	/* Pick (routes/Pick.tsx): Home's banner, dimming while a changed question is asked again (Another
+	   cross-fades it instead: lib/motion swap). */
 	.banner.pick {
-		height: auto;
-		min-height: 280px;
-		padding-top: 30px;
 		transition: opacity 160ms var(--ease-mac);
 	}
 	.banner.pick .banner-actions {
 		flex-wrap: wrap;
 	}
-	/* Why this one: the page's point, so it reads as text, not as a caption. */
+	/* Why this one: the page's point, so it leads, above the title, at the section-heading size. */
 	.pick-why {
-		margin: 10px 0 0;
-		font-size: 13.5px;
-		line-height: 1.45;
+		margin: 8px 0 10px;
+		font: 400 21px/1.3 var(--font-serif);
 		color: var(--color-text);
+		text-wrap: pretty;
 	}
 
 	.shelf {
@@ -1275,37 +1319,35 @@ textarea,
 		display: flex;
 		gap: 22px;
 	}
-	/* The Diary page: date | cover, title and medium | what happened, right-aligned so the events line up. */
+	/* The Diary page: the Commonplace list's shape (.note-list, .note-day, .note-date further down),
+	   with the same margin and column. Each row: a 40px cover, the title, and what happened under it. */
 	.diary {
-		max-width: 680px;
+		--note-margin: 92px;
+		--note-gap: 24px;
+		--note-measure: 600px;
+		--note-column: calc(var(--note-margin) + var(--note-gap) + var(--note-measure) + 98px);
 	}
-	.dgroup {
-		display: grid;
-		grid-template-columns: 76px minmax(0, 1fr);
-		gap: 10px;
-		padding: 6px 0;
+	.diary .note-day {
+		margin-bottom: 22px;
 	}
-	.dgroup + .dgroup {
-		border-top: 1px solid var(--color-line);
+	/* On the first row's title. */
+	.diary .note-date {
+		padding-top: 17px;
 	}
-	/* A day label ("Today", "Monday"), here and over Home's Lately shelf. */
+	/* A day label ("Today", "Monday") over Home's Lately shelf. */
 	.dday {
 		font-size: 12px;
 		font-weight: 600;
 		color: var(--color-text-2);
 	}
-	.dgroup > .dday {
-		padding-top: 10px;
-	}
 	.drow {
 		display: grid;
-		grid-template-columns: 26px minmax(0, 1fr) auto;
+		grid-template-columns: 40px minmax(0, 1fr);
 		align-items: center;
-		gap: 10px;
+		gap: 14px;
 		width: calc(100% + 16px);
-		min-height: 36px;
 		margin: 0 -8px;
-		padding: 3px 8px;
+		padding: 5px 8px;
 		border-radius: 7px;
 		text-align: left;
 		transition: background-color 120ms;
@@ -1315,26 +1357,24 @@ textarea,
 	}
 	.drow .title {
 		display: flex;
-		align-items: baseline;
-		gap: 8px;
+		flex-direction: column;
+		gap: 2px;
 		min-width: 0;
 	}
 	.drow b {
 		min-width: 0;
 		overflow: hidden;
+		font-size: 15px;
 		font-weight: 500;
 		white-space: nowrap;
 		text-overflow: ellipsis;
 	}
-	.drow .kind {
-		flex: none;
-		font-size: 11.5px;
-		color: var(--color-text-3);
-	}
 	.drow .what {
-		font-size: 12.5px;
+		overflow: hidden;
+		font-size: 13px;
 		color: var(--color-text-2);
 		white-space: nowrap;
+		text-overflow: ellipsis;
 	}
 	.drow .st {
 		color: var(--color-accent);
@@ -1353,56 +1393,51 @@ textarea,
 		color: var(--color-text-3);
 	}
 
-	/* The tier index has a cloth book cover, a copperplate and a ruled text block. */
+	/* The tier index has a plain header (its title in the voice of the definitions under it, and at
+	   the right a figure of the works on the scale, drawn in the accent on the page itself) and the
+	   scale: two columns of ruled lines that open. */
 	.tier-folio {
 		container-type: inline-size;
-		--folio-gutter: clamp(20px, 4.6cqi, 64px);
+		--folio-gutter: 28px; /* the shared page gutter (.page), so Tiers starts where every page does */
 		--folio-ink: color-mix(in srgb, var(--color-text) 93%, #dfbd9b);
+	}
+	/* What the app's wave is drawn in (components/Wave.tsx: across Tiers' header and the top of
+	   Stats): the accent, a little towards the text so the fine lines hold on either theme. */
+	.tier-folio, .st-page {
+		--engraving-ink: color-mix(in srgb, var(--color-accent) 82%, var(--color-text));
 	}
 	.tier-front {
 		position: relative;
-		isolation: isolate;
-		overflow: hidden;
-		background-color: #3d252b;
-		background-image: radial-gradient(ellipse at 79% 45%, #673c3c, transparent 57%),
-			repeating-linear-gradient(5deg, transparent 0 2px, rgb(255 224 195 / 0.021) 2px 3px);
-		color: #f6e9d8;
-		min-height: clamp(158px, 21cqi, 230px);
+		min-height: 156px;
 		display: flex;
 		align-items: center;
-		padding: 24px var(--folio-gutter);
+		padding: 12px var(--folio-gutter) 4px;
 	}
-	.tier-front::before, .tier-front::after {
-		content: "";
-		position: absolute;
-		left: var(--folio-gutter);
-		right: var(--folio-gutter);
-		height: 1px;
-		background: rgb(250 199 147 / 0.3);
-	}
-	.tier-front::before { top: 12px; }
-	.tier-front::after { bottom: 12px; }
-	.tier-front-type { position: relative; z-index: 1; width: 59%; overflow-wrap: anywhere; }
-	.tier-front[data-engraving="false"] .tier-front-type { width: 100%; }
+	.tier-front-type { position: relative; z-index: 1; flex: none; max-width: 52%; overflow-wrap: anywhere; }
+	.tier-front[data-engraving="false"] { min-height: 96px; }
+	.tier-front[data-engraving="false"] .tier-front-type { max-width: 100%; }
+	/* The page's name, set like the definitions it sits over (.tier-sentence) and a step larger. */
 	.tier-front h1 {
-		font: 400 clamp(44px, 7.6cqi, 106px)/0.94 var(--font-serif);
-		letter-spacing: -0.065em;
+		font: 400 clamp(30px, 3.2cqi, 40px)/1.06 var(--font-serif);
+		letter-spacing: -0.036em;
+		color: var(--folio-ink);
 		text-wrap: balance;
 	}
-	.tier-front h1 em { font-weight: 400; color: #f1bea1; }
-	.tier-front p { color: #e2c8bc; font: 500 11px/1.3 var(--font-mono); margin-top: 16px; }
-	.tier-engraving {
-		position: absolute;
-		width: 42%;
-		right: 1%;
-		top: 0;
-		height: 100%;
+	.tier-front h1 em { font-style: normal; }
+	.tier-front p { color: var(--color-text-2); font: 500 11px/1.3 var(--font-mono); margin-top: 11px; }
+	/* The wave beside the title (components/Wave.tsx), out to the page's edge. */
+	.tier-wave {
+		flex: 1;
+		min-width: 0;
+		height: 124px;
+		margin: 0 30px 0 52px;
 		pointer-events: none;
+		color: var(--engraving-ink);
 	}
 	.tier-customize {
-		position: absolute; z-index: 2; right: 8px; top: 17px;
+		position: absolute; z-index: 2; right: 8px; top: 12px;
 		display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px;
-		color: #e2c8bc; background: #3d252b; opacity: .68;
+		color: var(--color-text-2); opacity: .68;
 	}
 	.tier-customize:is(:hover, :focus-visible, [aria-expanded="true"]) { opacity: 1; }
 	.tier-header-editor { padding: 16px var(--folio-gutter); border-bottom: 1px solid var(--color-line); }
@@ -1428,25 +1463,45 @@ textarea,
 	.tier-loved span { margin-right: 3px; }
 	.tier-loved[aria-pressed="true"], .tier-edit:hover { color: var(--color-accent); }
 	.tier-loved:hover { color: var(--color-text); }
-	.tier-leaf { border-top: 1px solid var(--color-line); }
-	.tier-leaf:last-child { border-bottom: 1px solid var(--color-line); }
+	/* Two columns, read down the first and then the second (Tiers.tsx gives each leaf its column
+	   and row). A leaf is only its two parts here: the line sits in its column, and what it opens
+	   to takes the full width under its row. */
+	.tier-leaves {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		column-gap: 40px;
+	}
+	.tier-leaf { display: contents; }
+	.tier-leaf > h3 {
+		grid-column: var(--col);
+		grid-row: var(--row);
+		display: grid; /* the line fills its cell, so a short definition centres beside one that wraps */
+		border-top: 1px solid var(--color-line);
+	}
+	.tier-leaf > h3[data-last] { border-bottom: 1px solid var(--color-line); }
+	.tier-leaf > .tier-inside {
+		grid-column: 1 / -1;
+		grid-row: calc(var(--row) + 1);
+	}
 	.tier-line {
 		display: grid; width: 100%; align-items: center;
-		grid-template-columns: minmax(0, 1fr) 80px 8ch 12px;
-		column-gap: clamp(10px, 2.3cqi, 34px);
-		text-align: left; padding: 14px 3px 15px 0;
-		min-height: 61px;
+		grid-template-columns: minmax(0, 1fr) 64px 3ch 12px;
+		column-gap: 14px;
+		text-align: left; padding: 10px 3px 11px 0;
+		min-height: 49px;
 	}
+	/* In two columns a line has room for the number only; "works" comes back in one column. */
+	.tier-count-unit { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
 	.tier-sentence {
-		font: 400 clamp(23px, 3.1cqi, 43px)/1.12 var(--font-serif);
-		color: var(--folio-ink); letter-spacing: -0.034em; overflow-wrap: anywhere;
+		font: 400 clamp(19px, 1.8cqi, 20.5px)/1.16 var(--font-serif);
+		color: var(--folio-ink); letter-spacing: -0.028em; overflow-wrap: anywhere; text-wrap: balance;
 		transition: transform 250ms var(--ease-mac), color 160ms;
 	}
 	.tier-line:is(:hover,:focus-visible) .tier-sentence, .tier-leaf[data-open="true"] .tier-sentence {
 		color: color-mix(in srgb, var(--color-accent) 66%, var(--color-text));
 	}
 	.tier-line:is(:hover,:focus-visible) .tier-sentence { transform: translateX(4px); }
-	.tier-stars { text-align: right; font-size: 12px; letter-spacing: .12em; color: var(--color-text-2); white-space: nowrap; }
+	.tier-stars { text-align: right; font-size: 11px; letter-spacing: .1em; color: var(--color-text-2); white-space: nowrap; }
 	.tier-total { text-align: right; font: 12px var(--font-mono); color: var(--color-text-2); }
 	.tier-cross { width: 12px; height: 12px; position: relative; color: var(--color-text-2); }
 	.tier-cross::before, .tier-cross::after {
@@ -1455,7 +1510,7 @@ textarea,
 	.tier-cross::after { transform: rotate(90deg); transition: transform 220ms var(--ease-mac); }
 	.tier-leaf[data-open="true"] .tier-cross::after { transform: rotate(0); }
 	.tier-leaf[data-unrated="true"] .tier-sentence { font-style: italic; color: var(--color-text-2); }
-	.tier-inside { padding: 0 0 18px; }
+	.tier-inside { padding: 2px 0 20px; }
 	.tier-actions { gap: 14px; flex-wrap: wrap; }
 	.tier-sort { gap: 6px; margin-left: auto; }
 	.tier-sort select { color: var(--color-text); background: var(--color-fill); border-radius: 5px; padding: 4px 8px; }
@@ -1477,17 +1532,26 @@ textarea,
 	.tier-shelf { padding-top: 16px; }
 	.tier-shelf h4 { margin-bottom: 10px; }
 	.tcovers { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px; }
-	@keyframes tier-plate-in { from { opacity: 0; translate: 10px 0; rotate: -2deg; } }
 	@keyframes tier-page-in { from { opacity: 0; transform: translateY(-6px); } }
 	@media (prefers-reduced-motion: no-preference) {
-		.tier-engraving { animation: tier-plate-in 680ms var(--ease-mac) both; }
 		.tier-inside, .tier-note { animation: tier-page-in 220ms var(--ease-mac) both; }
 	}
 	@media (prefers-reduced-motion: reduce) {
 		.tier-line .tier-sentence, .tier-cross::after { transition: none; }
 		.tier-line:is(:hover,:focus-visible) .tier-sentence { transform: none; }
 	}
+	@container (max-width: 1000px) {
+		.tier-leaves { grid-template-columns: minmax(0, 1fr); }
+		.tier-leaf > h3 { grid-column: 1; grid-row: var(--row1); }
+		.tier-leaf > .tier-inside { grid-row: calc(var(--row1) + 1); }
+		.tier-leaf > h3[data-last] { border-bottom: 0; }
+		.tier-leaf:last-child > h3 { border-bottom: 1px solid var(--color-line); }
+		.tier-line { grid-template-columns: minmax(0, 1fr) 64px 8ch 12px; }
+		.tier-count-unit { position: static; clip-path: none; width: auto; height: auto; overflow: visible; }
+	}
 	@container (max-width: 580px) {
+		.tier-front-type { max-width: 100%; }
+		.tier-wave { display: none; }
 		.tier-line { grid-template-columns: minmax(0,1fr) 51px 3ch 10px; gap: 8px; }
 		.tier-count-unit { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
 		.tier-stars { font-size: 10px; letter-spacing: 0; }
@@ -1496,321 +1560,410 @@ textarea,
 		.tier-front h1 em { display: block; }
 	}
 
-	/* --- stats (routes/Stats.tsx, routes/stats/*) ---------------------------------------
-	   A written portrait with covers as the evidence: a small eyebrow, one serif sentence, plain
-	   sentences under it, then rows of covers. No tiles, boxes or charts; the rating spread is one
-	   quiet row of thin bars. Everything here is the Stats agent's block, start to end marker. */
-
-	/* The opening, edge to edge under the toolbar like Home's banner: your favourite covers side by
-	   side, blurred into one wash behind the first sentences, with the banner's scrim. */
-	.st-hero {
+	/* Under the scale: three short columns about how you rate (routes/tiers/Digest.tsx), set as
+	   Stats sets its blocks (.st-block, .sh3). */
+	.tier-digest {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 36px 48px;
+		margin-top: 50px;
+	}
+	/* Their names are a step larger than a Stats block's: they sit under the scale's large lines. */
+	.tier-digest .sh3 {
+		margin-bottom: 15px;
+		font-size: 20px;
+		line-height: 25px;
+		letter-spacing: -0.012em;
+	}
+	.tier-digest .sh3 > span {
+		font-size: 13px;
+	}
+	/* By Medium: the kind, a thin bar from the middle of its track (your average of everything)
+	   out to the right when you rate the kind higher and to the left when lower, its average, and
+	   how many ratings that's from. */
+	.td-media { display: grid; gap: 13px; }
+	.td-media > li {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) minmax(60px, 38%) 3ch 3ch;
+		column-gap: 14px;
+		align-items: center;
+		font-size: 14.5px;
+		line-height: 20px;
+	}
+	.td-media > li > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.td-media > li > i {
 		position: relative;
-		isolation: isolate;
-		overflow: hidden;
-		display: flex;
-		align-items: flex-end;
-		min-height: 252px;
-		padding: 64px 28px 30px;
+		height: 14px;
+		background: linear-gradient(var(--color-line), var(--color-line)) center / 100% 1px no-repeat;
 	}
-	.st-hero-art {
-		position: absolute;
-		inset: 0;
-		z-index: -1;
-		background: var(--color-win);
+	.td-media > li > i::before {
+		content: "";
+		position: absolute; left: 50%; top: 1px; bottom: 1px; width: 1px; margin-left: -0.5px;
+		background: var(--color-text-3);
 	}
-	.st-hero-strip {
-		position: absolute;
-		inset: -100px;
-		display: flex;
-		filter: blur(46px) saturate(1.4);
-		opacity: 0.8;
-		/* A layer of its own, blurred once on the GPU (as .banner-art > img). */
-		transform: translateZ(0);
+	.td-media > li > i::after {
+		content: "";
+		position: absolute; top: 4.5px; height: 5px; width: var(--w); min-width: 2px; border-radius: 2px;
+		transition: width 300ms var(--ease-mac);
 	}
-	html.light .st-hero-strip {
-		opacity: 0.5;
+	.td-media > li > i[data-side="above"]::after { left: 50%; background: var(--color-accent); }
+	.td-media > li > i[data-side="below"]::after { right: 50%; background: color-mix(in srgb, var(--color-text) 34%, transparent); }
+	.td-media > li > b { font-weight: 500; font-variant-numeric: tabular-nums; text-align: right; }
+	.td-media > li > em { font-style: normal; font-size: 13px; font-variant-numeric: tabular-nums; text-align: right; color: var(--color-text-3); }
+
+	/* In Your Words: what you wrote, set like the definitions above, beside the cover it's about. */
+	.td-words { display: grid; grid-template-columns: minmax(0, 1fr); gap: 17px; }
+	.td-words button, .td-changes button { display: flex; width: 100%; text-align: left; border-radius: 6px; }
+	.td-words button { align-items: flex-start; gap: 14px; }
+	.td-words button > span { min-width: 0; display: grid; gap: 5px; }
+	.td-words q {
+		display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+		font: 400 17px/1.3 var(--font-serif); letter-spacing: -0.016em; color: var(--folio-ink);
+		quotes: none;
 	}
-	.st-hero-strip > span {
-		flex: 1;
-		min-width: 0;
+	.td-words small {
+		display: flex; align-items: baseline; gap: 7px; min-width: 0;
+		font-size: 12.5px; line-height: 16px; color: var(--color-text-2); white-space: nowrap;
 	}
-	.st-hero-strip img {
+	.td-words button:hover q, .td-changes button:hover > span:first-of-type { color: var(--color-accent); }
+
+	/* Changed Your Mind: the work, what you gave it, and what it has now. */
+	.td-changes { display: grid; grid-template-columns: minmax(0, 1fr); gap: 11px; } /* a long title is cut short, never the stars */
+	.td-changes button { align-items: center; gap: 12px; font-size: 14.5px; line-height: 20px; }
+	.td-changes button > span:first-of-type { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.td-was, .td-now { flex: none; font-size: 11px; letter-spacing: 0.02em; }
+	.td-was { color: var(--color-text-3); }
+	.td-now { color: var(--color-accent); min-width: 5.4em; }
+	.td-was { min-width: 5.4em; text-align: right; }
+	.td-arrow { flex: none; font-size: 12px; color: var(--color-text-3); }
+	@container (max-width: 1000px) {
+		.tier-digest { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	}
+	@container (max-width: 580px) {
+		.tier-digest { grid-template-columns: minmax(0, 1fr); }
+	}
+
+	/* --- stats (routes/Stats.tsx, routes/stats/*) ---------------------------------------
+	   One page, nothing to open: a wave across the top (.st-wave, components/Wave.tsx), then
+	   blocks in three columns (two, then one, as the window narrows), each a small heading (.sh3)
+	   over a short list of counts, a chart or a few rows of facts, with the page's two shelves of
+	   covers between and under them. */
+	.st-page {
+		container-type: inline-size;
+	}
+	.st-head,
+	.st-grid {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 30px 44px;
+		margin-bottom: 34px;
+	}
+	.st-wave {
 		display: block;
 		width: 100%;
-		height: 100%;
-		object-fit: cover;
+		height: 92px;
+		margin: -10px 0 8px;
+		color: var(--engraving-ink);
 	}
-	.st-hero-art::after {
-		content: "";
-		position: absolute;
-		inset: 0;
-		background:
-			linear-gradient(180deg, transparent 25%, var(--color-win)),
-			linear-gradient(
-				90deg,
-				color-mix(in srgb, var(--color-win) 72%, transparent),
-				color-mix(in srgb, var(--color-win) 42%, transparent) 60%,
-				color-mix(in srgb, var(--color-win) 14%, transparent)
-			);
-	}
-	.st-hero-text {
-		max-width: 820px;
-	}
-	.st-hero-say {
-		margin: 0;
-		font: 600 34px/1.14 var(--font-serif);
-		letter-spacing: -0.012em;
-		text-wrap: balance;
-	}
-	.st-hero-more {
-		margin: 12px 0 0;
-		max-width: 700px;
-		font-size: 14px;
-		line-height: 1.6;
-		color: color-mix(in srgb, var(--color-text) 80%, transparent);
-		text-wrap: pretty;
-	}
-	.st-hero + .page {
-		padding-top: 38px;
-	}
-
-	/* Sections. Text keeps its own measure; rows of covers run to the page's edge, like Tiers. */
-	.st-sec {
-		margin: 0 0 64px;
-	}
-	.st-eye {
-		margin: 0 0 9px;
-		font-size: 11px;
-		color: var(--color-text-3);
-	}
-	.st-say {
-		margin: 0;
-		max-width: 760px;
-		font: 600 24px/1.25 var(--font-serif);
-		letter-spacing: -0.006em;
-		text-wrap: balance;
-	}
-	.st-more {
-		margin: 9px 0 0;
-		max-width: 660px;
-		font-size: 13.5px;
-		line-height: 1.6;
-		color: var(--color-text-2);
-		text-wrap: pretty;
-	}
-	.st-link {
-		color: var(--color-accent);
-	}
-	.st-link:hover {
-		text-decoration: underline;
-	}
-
-	/* Rows of covers: unnamed rows wrap under the sentences; named rows are the Tiers and months
-	   pattern, the name and a short line on the left, covers on the right, hairlines between. */
-	.st-rows {
-		margin-top: 24px;
-	}
-	.st-row,
-	.st-month {
-		display: grid;
-		grid-template-columns: 168px minmax(0, 1fr);
-		gap: 18px;
-		padding: 16px 0 18px;
-		border-top: 1px solid var(--color-line);
-	}
-	.st-lab b {
-		display: block;
-		font-size: 13px;
-		font-weight: 600;
-		line-height: 1.3;
-	}
-	.st-lab span {
-		display: block;
-		margin-top: 3px;
-		font-size: 11.5px;
-		line-height: 1.4;
-		color: var(--color-text-2);
-	}
-	/* One line of covers that scrolls sideways when it's longer than the page, like Home's shelves;
-	   the padding (taken back by the margins) leaves room for the selection ring and its glow. */
-	.st-covers {
+	.st-block {
+		min-width: 0;
 		display: flex;
-		align-items: flex-end;
-		gap: 16px;
-		margin: -12px -14px -30px;
-		padding: 12px 14px 30px;
-		overflow-x: auto;
-		overflow-y: hidden;
-		scroll-padding: 14px;
-		scrollbar-width: none;
-	}
-	.st-covers::-webkit-scrollbar {
-		display: none;
-	}
-	.st-covers > .card,
-	.st-group-cards > .card {
-		flex: none;
-	}
-	.st-covers.sm {
-		gap: 10px;
-	}
-	/* Covers grouped under a short name inside one shelf (countries). */
-	.st-group {
-		display: flex;
-		flex: none;
 		flex-direction: column;
-		gap: 10px;
 	}
-	.st-group + .st-group {
-		margin-left: 14px;
+	.st-wide {
+		grid-column: span 2;
 	}
-	.st-gl {
-		font-size: 12px;
-		font-weight: 600;
-		color: var(--color-text-2);
-	}
-	.st-group-cards {
-		display: flex;
-		align-items: flex-end;
-		gap: 16px;
-	}
-	.st-ct {
-		margin-top: 8px;
-		overflow: hidden;
-		font-size: 11.5px;
-		font-weight: 500;
-		white-space: nowrap;
-		text-overflow: ellipsis;
-	}
-	.st-cs {
-		display: flex;
-		align-items: center;
-		gap: 5px;
-		min-height: 15px;
-		margin-top: 1px;
-		overflow: hidden;
-		font-size: 11px;
-		color: var(--color-text-2);
-		white-space: nowrap;
-	}
-	.st-cs .love {
-		margin-left: auto;
-	}
-	.st-covers.sm .st-cs {
-		margin-top: 6px;
-		font-size: 9.5px;
-	}
-	.st-unrated {
-		color: var(--color-text-3);
-	}
-	.st-times {
-		font-weight: 600;
-		color: var(--color-text);
-	}
-	/* Who you return to: a block per creator, two to a line, smaller covers. */
-	.st-blocks {
-		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
-		gap: 26px 44px;
-		margin-top: 26px;
-	}
-	.st-block .st-lab {
+	.st-block > .sh3 {
 		margin-bottom: 12px;
 	}
 
-	/* The spread of ratings: thin bars, no axis or box; the common run in the accent, like stars. */
-	.st-spread {
-		width: max-content;
-		margin-top: 22px;
+	/* A list of counts: the name, its number at the right edge, and under them a thin bar as long
+	   as its share of the longest. The largest is in the accent. */
+	.st-rows {
+		display: grid;
+		gap: 8px;
 	}
+	.st-rows > li {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		column-gap: 12px;
+		align-items: baseline;
+		font-size: 13px;
+		line-height: 18px;
+	}
+	.st-rows > li > span {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.st-rows > li > b {
+		font-weight: 400;
+		font-variant-numeric: tabular-nums;
+		color: var(--color-text-2);
+	}
+	.st-rows > li > i {
+		grid-column: 1 / -1;
+		width: var(--w);
+		min-width: 4px;
+		height: 4px;
+		margin-top: 4px;
+		border-radius: 2px;
+		background: color-mix(in srgb, var(--color-text) 20%, transparent);
+		transform-origin: left;
+		transition: width 300ms var(--ease-mac);
+	}
+	.st-rows > li[data-top] > i {
+		background: var(--color-accent);
+	}
+
+	/* Rows of facts, no bars: what it is, then the answer at the right edge and a few quieter
+	   words after it. A hairline under each row, as in a table of contents. */
+	.st-facts > div {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 16px;
+		padding: 5px 0 6px;
+		border-bottom: 1px solid var(--color-line);
+		font-size: 13px;
+		line-height: 18px;
+	}
+	.st-facts > div:first-child {
+		padding-top: 0;
+	}
+	.st-facts dt {
+		flex: none;
+		color: var(--color-text-2);
+	}
+	.st-facts dd {
+		min-width: 0;
+		display: flex;
+		align-items: baseline;
+		gap: 7px;
+	}
+	.st-facts dd > b {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-weight: 500;
+		font-variant-numeric: tabular-nums;
+	}
+	.st-facts dd > span {
+		flex: none;
+		font-size: 12px;
+		font-variant-numeric: tabular-nums;
+		color: var(--color-text-3);
+	}
+
+	/* Ratings: one row of bars across the column, no axis or box; the common run in the accent. */
 	.st-bars {
 		display: flex;
 		align-items: flex-end;
-		gap: 5px;
-		height: 52px;
+		gap: 6px;
+		height: 150px;
 	}
 	.st-bars > i {
-		width: 14px;
-		border-radius: 2px 2px 1px 1px;
+		flex: 1;
+		border-radius: 3px 3px 1px 1px;
 		background: color-mix(in srgb, var(--color-text) 17%, transparent);
 		transform-origin: bottom;
+		transition: height 300ms var(--ease-mac);
 	}
 	.st-bars > i.on {
 		background: var(--color-accent);
 	}
-	.st-bar-ends {
+	.st-ends {
 		display: flex;
 		justify-content: space-between;
-		margin-top: 7px;
-		font-size: 9.5px;
+		margin-top: 8px;
+		font-size: 10.5px;
 		letter-spacing: 0.04em;
 		color: var(--color-text-3);
 	}
-	.st-foot {
-		margin: -30px 0 48px;
-		font-size: 12.5px;
-		color: var(--color-text-3);
-	}
 
-	/* Part 2, by year */
-	.st-part {
-		padding-top: 30px;
-		border-top: 1px solid var(--color-line);
+	/* Finished by Year: a bar a year, as tall as what you finished in it, is how a year is chosen.
+	   The bars are as tall as the row allows. */
+	.st-cols {
+		position: relative;
+		flex: 1;
+		min-height: 184px;
+		display: grid;
+		grid-auto-flow: column;
+		grid-auto-columns: minmax(0, 1fr);
 	}
-	.st-undated {
-		margin: 0 0 22px;
-		font-size: 12.5px;
+	.st-cols > button {
+		display: grid;
+		grid-template-rows: minmax(0, 1fr) auto;
+		justify-items: center;
+		row-gap: 7px;
+		padding: 0 0 2px;
+		border-radius: 5px;
+		font: 500 11px/1.3 var(--font-sans);
+		font-variant-numeric: tabular-nums;
+		color: var(--color-text-2);
+		transition: color 150ms;
+	}
+	.st-cols > button > i {
+		align-self: end;
+		width: min(64%, 22px);
+		border-radius: 3px 3px 1px 1px;
+		background: color-mix(in srgb, var(--color-text) 17%, transparent);
+		transform-origin: bottom;
+		transition: background-color 150ms, height 300ms var(--ease-mac);
+	}
+	.st-cols > button > span {
+		white-space: nowrap;
+	}
+	.st-cols > button:hover:enabled {
+		color: var(--color-text);
+	}
+	.st-cols > button:hover:enabled > i {
+		background: color-mix(in srgb, var(--color-text) 34%, transparent);
+	}
+	.st-cols > button[aria-pressed="true"] {
+		font-weight: 700;
+		color: var(--color-accent);
+	}
+	.st-cols > button[aria-pressed="true"] > i {
+		background: var(--color-accent);
+	}
+	.st-cols > button:disabled {
 		color: var(--color-text-3);
 	}
-	.st-yhead {
+	/* No room for a label under every bar: only the ends and the chosen year keep theirs. */
+	.st-cols[data-room="none"] > button:not(:first-child, :last-child, [aria-pressed="true"]) > span {
+		visibility: hidden;
+	}
+	/* The note about the year the pointer is on: small, over its bar, in the material of the app's
+	   menus. It glides from bar to bar and never takes the pointer. */
+	.st-note {
+		position: absolute;
+		left: 0;
+		top: 0;
+		z-index: 3;
+		width: max-content;
+		max-width: 244px;
+		text-wrap: pretty;
+		display: grid;
+		gap: 3px;
+		padding: 8px 11px 9px;
+		border-radius: 8px;
+		background: var(--color-menu);
+		-webkit-backdrop-filter: blur(24px) saturate(1.6);
+		backdrop-filter: blur(24px) saturate(1.6);
+		box-shadow: 0 0 0 0.5px var(--color-cover-edge), 0 8px 24px -8px var(--color-shadow);
+		font-size: 12px;
+		line-height: 16px;
+		color: var(--color-text-2);
+		pointer-events: none;
+		opacity: 0;
+		transition: opacity 120ms;
+	}
+	.st-note[data-on="true"] {
+		opacity: 1;
+		transition: opacity 120ms, transform 160ms var(--ease-mac);
+	}
+	.st-note > p:first-child {
 		display: flex;
 		align-items: baseline;
-		gap: 18px;
+		gap: 8px;
 	}
-	.st-year {
-		margin: 0;
-		font: 600 44px/1 var(--font-serif);
-		letter-spacing: -0.01em;
-	}
-	.st-yalt {
-		display: flex;
-		gap: 2px;
-	}
-	.st-yalt > button {
-		padding: 2px 7px;
-		border-radius: 6px;
-		font: 500 18px var(--font-serif);
-		color: var(--color-text-3);
-		transition: color 150ms, background-color 150ms;
-	}
-	.st-yalt > button:hover {
+	.st-note > p:nth-child(2) {
 		color: var(--color-text);
-		background: var(--color-fill);
 	}
-	.st-lede {
-		margin: 12px 0 26px;
-		max-width: 660px;
-		font: 400 17px/1.5 var(--font-serif);
+	.st-note b {
+		font-weight: 700;
+		font-variant-numeric: tabular-nums;
+		color: var(--color-accent);
+	}
+	.st-cols > button[data-at]:enabled > i {
+		background: color-mix(in srgb, var(--color-text) 34%, transparent);
+	}
+	.st-cols > button[aria-pressed="true"][data-at] > i {
+		background: var(--color-accent);
+	}
+
+	/* A quiet link in a line of text (Roughly when?, Count Them). */
+	.st-link {
 		color: var(--color-text-2);
-		text-wrap: pretty;
+		text-decoration: underline;
+		text-decoration-color: var(--color-text-3);
+		text-underline-offset: 3px;
 	}
-	.st-month > .ml {
-		padding-top: 2px;
-		font-size: 13px;
-		font-weight: 600;
+	.st-link:hover {
+		color: var(--color-text);
 	}
-	.st-month.none {
-		padding: 10px 0;
-		color: var(--color-text-3);
+	.st-foot {
+		margin: 12px 0 0;
+		font-size: 12.5px;
+		color: var(--color-text-2);
 	}
-	.st-month.none > .ml {
-		font-weight: 500;
+	.shelf + .st-foot {
+		margin-top: 18px;
 	}
-	.st-empty {
-		max-width: 440px;
-		margin: 0 auto;
-		line-height: 1.5;
+
+	/* The bars draw themselves once, a row after a row, when the page arrives. */
+	@keyframes st-grow {
+		from { transform: scaleX(0); }
 	}
+	@keyframes st-rise {
+		from { transform: scaleY(0); }
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.st-note[data-on="true"] {
+			transition: opacity 120ms;
+		}
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.st-rows > li > i {
+			animation: st-grow 560ms var(--ease-mac) both;
+			animation-delay: calc(var(--i) * 30ms + 60ms);
+		}
+		.st-bars > i,
+		.st-cols > button > i {
+			animation: st-rise 560ms var(--ease-mac) both;
+			animation-delay: calc(var(--i) * 24ms + 60ms);
+		}
+	}
+
+	@container (max-width: 880px) {
+		.st-grid {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+		/* The years take the full width, and the facts under them go in two columns. */
+		.st-head {
+			grid-template-columns: minmax(0, 1fr);
+		}
+		.st-head > .st-wide {
+			grid-column: auto;
+		}
+		.st-head .st-facts {
+			columns: 2;
+			column-gap: 44px;
+		}
+		.st-head .st-facts > div {
+			break-inside: avoid;
+		}
+		.st-head .st-facts > div:first-child {
+			padding-top: 5px;
+		}
+		.st-wave {
+			height: 68px;
+		}
+		.st-cols {
+			min-height: 150px;
+		}
+	}
+	@container (max-width: 600px) {
+		.st-grid {
+			grid-template-columns: minmax(0, 1fr);
+		}
+		.st-head .st-facts {
+			columns: 1;
+		}
+	}
+
 	/* --- end of stats ---------------------------------------------------------------------- */
 
 	/* --- Quick Look ------------------------------------------------------------------- */
@@ -1967,11 +2120,6 @@ textarea,
 		-webkit-line-clamp: 5;
 		-webkit-box-orient: vertical;
 	}
-	.ql-foot {
-		margin-top: 16px;
-		font-size: 11.5px;
-		color: var(--color-text-3);
-	}
 
 	/* --- floating notices --------------------------------------------------------------- */
 
@@ -2127,6 +2275,53 @@ html[data-vt^="ql-"]::view-transition-group(toolbar),
 html[data-vt^="ql-"]::view-transition-group(scope) {
 	animation-duration: 0s;
 }
+/* Closing an overlay (lib/motion.ts closeOverlay): the page stays exactly as it is and the element
+   marked data-overlay fades out over it, instead of vanishing in one frame. Its blur is left out of
+   the picture, as for Quick Look's panel below. */
+html[data-vt="overlay"]::view-transition-old(root) {
+	animation: none;
+	opacity: 0;
+}
+html[data-vt="overlay"]::view-transition-new(root) {
+	animation: none;
+}
+html[data-vt="overlay"]::view-transition-group(toolbar),
+html[data-vt="overlay"]::view-transition-group(scope) {
+	animation-duration: 0s;
+}
+html[data-vt="overlay"] [data-overlay] {
+	view-transition-name: overlay;
+}
+html[data-vt="overlay"] [data-overlay],
+html[data-vt="overlay"] [data-overlay] * {
+	backdrop-filter: none;
+	-webkit-backdrop-filter: none;
+}
+::view-transition-old(overlay) {
+	animation: 150ms var(--ease-mac) both fade-out;
+}
+/* A region whose content is replaced (lib/motion.ts swap): the element marked data-swap cross-fades
+   in 200 ms; the page around it changes at once and doesn't move. */
+html[data-vt="swap"]::view-transition-old(root) {
+	animation: none;
+	opacity: 0;
+}
+html[data-vt="swap"]::view-transition-new(root) {
+	animation: none;
+}
+html[data-vt="swap"]::view-transition-group(toolbar),
+html[data-vt="swap"]::view-transition-group(scope) {
+	animation-duration: 0s;
+}
+html[data-vt="swap"] [data-swap] {
+	view-transition-name: swap;
+}
+::view-transition-group(swap),
+::view-transition-old(swap),
+::view-transition-new(swap) {
+	animation-duration: 200ms;
+	animation-timing-function: var(--ease-mac);
+}
 /* Home's banner, named only in a reflow: when another work becomes the most recent, the old banner
    cross-fades into the new one while the two covers trade places with the shelf. (On a page change
    it's part of the page, and fades with it.) */
@@ -2196,6 +2391,15 @@ html:has([data-quicklook]) .wall-cap {
 
 /* --- Hotkeys overlay (components/Hotkeys.tsx) ------------------------------------------------ */
 
+/* Every overlay's veil (Dialog.tsx VEIL, the palette, Hotkeys) is black at 22%, like Quick Look's, and
+   fades in by its colour only: fading its opacity would cut the panel's backdrop blur off from the
+   page until the fade ended. */
+@keyframes veil-in {
+	from {
+		background-color: rgb(0 0 0 / 0);
+	}
+}
+
 /* A small card you glance at: frosted and rounded like Quick Look and the palette, centred, sized
    to fit without scrolling (it only scrolls in a window too short for it).
    Above Quick Look (40) and the notices (50), level with the palette (60: opening one closes the
@@ -2210,6 +2414,7 @@ html:has([data-quicklook]) .wall-cap {
 		justify-content: center;
 		padding: 32px;
 		background: rgb(0 0 0 / 0.22);
+		animation: veil-in 180ms var(--ease-mac) both;
 	}
 	.hkp {
 		width: min(380px, 100%);
@@ -2608,6 +2813,11 @@ html:has([data-quicklook]) .wall-cap {
 		position: relative;
 		z-index: 5;
 	}
+	/* List ↔ Map cross-fades in place (Commonplace.tsx, swap): the scrolled area is the region, as on
+	   the Library, so a list scrolled down doesn't slide while it fades. */
+	html[data-vt="swap"] [data-content]:has(> .page.commonplace, > .nmap) {
+		view-transition-name: swap;
+	}
 	.wall-enter {
 		animation: clip-in 460ms var(--ease-mac) both;
 	}
@@ -2789,6 +2999,32 @@ html:has([data-quicklook]) .wall-cap {
 			padding: 0 0 2px;
 			text-align: left;
 		}
+	}
+
+	/* The work page's About: a disclosure row in the .sh heading. The chevron hangs in the gutter so
+	   "About" lines up with the other headings; it turns, and the contents ease in under it. */
+	.w-disclose {
+		display: inline-flex;
+		align-items: center;
+		gap: 7px;
+		margin-left: -17px;
+		font: inherit;
+		color: inherit;
+	}
+	.w-disclose svg {
+		width: 10px;
+		height: 10px;
+		color: var(--color-text-3);
+		transition: rotate 200ms var(--ease-mac), color 150ms;
+	}
+	.w-disclose:hover svg {
+		color: var(--color-text);
+	}
+	.w-disclose[aria-expanded="true"] svg {
+		rotate: 90deg;
+	}
+	.w-disclosed {
+		animation: note-in 220ms var(--ease-mac) both;
 	}
 
 	/* the work page's Notes */

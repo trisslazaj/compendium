@@ -8,10 +8,20 @@ import { WhereToFind } from "../../components/WhereToFind";
 import { kindLabel, useKinds } from "../../lib/kinds";
 import { Chevron, RELEASE_LABEL } from "./parts";
 
-// The top of the work page: kind, title, creator, genres, synopsis and where the data came from.
+// The top of the work page, in two parts with your entry row between them (design direction, "Work
+// page"): HeroHead is what this is (kind, title, creator); HeroAbout is about it (genres, tags, the
+// synopsis and a link back to the source). Hero is both, for the catalogue page.
 
 export function Hero({ work, onKind }: { work: WorkView; onKind?: (k: Kind) => void }) {
-	const sourceName = useSourceName(work.source);
+	return (
+		<>
+			<HeroHead work={work} onKind={onKind} />
+			<HeroAbout work={work} where />
+		</>
+	);
+}
+
+export function HeroHead({ work, onKind }: { work: WorkView; onKind?: (k: Kind) => void }) {
 	const creator = work.creators[0]?.name;
 	const alt = work.altTitles.find((t) => t !== work.title);
 	const [kindMenu, setKindMenu] = useState<HTMLElement | null>(null);
@@ -19,7 +29,7 @@ export function Hero({ work, onKind }: { work: WorkView; onKind?: (k: Kind) => v
 	const rest = [work.year, work.releaseStatus && work.releaseStatus !== "finished" ? RELEASE_LABEL[work.releaseStatus] : null].filter(Boolean);
 	return (
 		<header>
-			<div className="flex items-center text-[11.5px] font-semibold uppercase tracking-[0.04em] text-text-2">
+			<div className="eyebrow flex items-center">
 				{onKind ? (
 					<button
 						type="button"
@@ -55,8 +65,24 @@ export function Hero({ work, onKind }: { work: WorkView; onKind?: (k: Kind) => v
 					{alt && <span className={creator ? "ml-2 text-text-3" : "text-text-3"}>{alt}</span>}
 				</div>
 			)}
+		</header>
+	);
+}
+
+/**
+ * Genres, tags, the synopsis and the link back to the source; nothing at all for a work with none
+ * (a hand-added one). `where` puts Where to Find on the link line: the catalogue page has no ⋯ menu
+ * to hold it.
+ */
+export function HeroAbout({ work, where }: { work: WorkView; where?: boolean }) {
+	const sourceName = useSourceName(work.source);
+	const creator = work.creators[0]?.name;
+	const source = work.source !== "manual" && work.sourceUrl ? <SourceLink sourceName={sourceName} url={work.sourceUrl} workId={editableWorkId(work)} /> : null;
+	if (!work.genres.length && !work.tags.length && !work.synopsis && !source && !where) return null;
+	return (
+		<div className="mt-7">
 			{(work.genres.length > 0 || work.tags.length > 0) && (
-				<div className="my-3.5">
+				<div className="mb-3.5">
 					{work.genres.length > 0 && (
 						<div className="flex flex-wrap gap-1.5">
 							{work.genres.map((g) => (
@@ -69,18 +95,14 @@ export function Hero({ work, onKind }: { work: WorkView; onKind?: (k: Kind) => v
 					{work.tags.length > 0 && <Tags tags={work.tags} spaced={work.genres.length > 0} />}
 				</div>
 			)}
-			{work.synopsis ? (
-				<Synopsis text={work.synopsis} />
-			) : (
-				<p className={`max-w-[640px] text-[13.5px] text-text-3 ${work.genres.length || work.tags.length ? "" : "mt-3"}`}>
-					No synopsis{work.source === "manual" ? " yet." : " from the source."}
-				</p>
+			{work.synopsis && <Synopsis text={work.synopsis} />}
+			{(source || where) && (
+				<div className="mt-2.5 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[12px]">
+					{source}
+					{where && <WhereToFind kind={work.kind} title={work.title} creator={creator} year={work.year} className="text-text-2 hover:text-text" />}
+				</div>
 			)}
-			<div className="mt-2.5 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[12px]">
-				<SourceLine source={work.source} sourceName={sourceName} url={work.sourceUrl} workId={editableWorkId(work)} />
-				<WhereToFind kind={work.kind} title={work.title} creator={creator} year={work.year} />
-			</div>
-		</header>
+		</div>
 	);
 }
 
@@ -128,48 +150,39 @@ function Synopsis({ text }: { text: string }) {
 	);
 }
 
-/** Where the details came from, with a link back (TVmaze's licence and MangaUpdates' policy ask for one). Sits in the Hero's last line. */
-function SourceLine({ source, sourceName, url, workId }: { source: string; sourceName: string; url: string | null; workId?: string }) {
+/** The link back to the source (TVmaze's licence and MangaUpdates' policy ask for one): "View on Kitsu ↗" names it. */
+function SourceLink({ sourceName, url, workId }: { sourceName: string; url: string; workId?: string }) {
 	const { toast } = useUiActions();
-	if (source === "manual") return <span className="text-text-3">Added by hand</span>;
-	if (url && workId)
+	if (workId)
 		return (
-			<>
-				<span className="text-text-3">Data from {sourceName}</span>
-				<button
-					type="button"
-					title={url}
-					className="text-accent hover:underline"
-					onClick={async () => {
-						const r = await api.openSourcePage({ workId });
-						if (!r.ok) toast(r.error);
-					}}
-				>
-					View on {sourceName} ↗
-				</button>
-			</>
+			<button
+				type="button"
+				title={url}
+				className="text-text-2 hover:text-text"
+				onClick={async () => {
+					const r = await api.openSourcePage({ workId });
+					if (!r.ok) toast(r.error);
+				}}
+			>
+				View on {sourceName} ↗
+			</button>
 		);
 	return (
-		<>
-			<span className="text-text-3">From {sourceName}</span>
-			{url && (
-				<button
-					type="button"
-					title={url}
-					className="text-accent hover:underline"
-					onClick={() => {
-						const copied = navigator.clipboard?.writeText(url);
-						if (!copied) return toast(url);
-						copied.then(
-							() => toast(`Copied the ${sourceName} link.`),
-							() => toast(url),
-						);
-					}}
-				>
-					Copy {sourceName} link
-				</button>
-			)}
-		</>
+		<button
+			type="button"
+			title={url}
+			className="text-text-2 hover:text-text"
+			onClick={() => {
+				const copied = navigator.clipboard?.writeText(url);
+				if (!copied) return toast(url);
+				copied.then(
+					() => toast(`Copied the ${sourceName} link.`),
+					() => toast(url),
+				);
+			}}
+		>
+			Copy {sourceName} link
+		</button>
 	);
 }
 

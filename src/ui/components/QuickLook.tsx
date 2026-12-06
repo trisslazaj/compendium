@@ -208,7 +208,6 @@ function Panel({ item, onOpen, ref }: { item: QuickLookItem; onOpen: () => void;
 					))}
 				</div>
 				{w?.synopsis && <p className="ql-syn">{w.synopsis}</p>}
-				<div className="ql-foot">Space or Esc to close · ↩ to open · ← → to flip through</div>
 			</div>
 		</div>
 	);

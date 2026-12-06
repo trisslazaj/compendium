@@ -39,7 +39,9 @@ function nameElements(also: Set<string>): Set<string> {
 	const used = new Set<string>();
 	// Repeats go last, so when a work is on a shelf and in Lately, the shelf's copy takes the name:
 	// a card that changes shelf slides to its new shelf, not to Lately.
-	const all = [...document.querySelectorAll<HTMLElement>("[data-vt]")];
+	// "body [data-vt]": <html> carries data-vt too, as the transition's mode flag (see viewTransition).
+	// Naming it would turn the whole window into one more morphing element, which fades in over everything.
+	const all = [...document.querySelectorAll<HTMLElement>("body [data-vt]")];
 	const els = [...all.filter((el) => !isRepeat(el)), ...all.filter(isRepeat)];
 	// Names something already carries (the morph target, a detail page cover) are taken.
 	for (const el of els) if (el.style.viewTransitionName) used.add(el.style.viewTransitionName);
@@ -72,7 +74,7 @@ export function setMorphTarget(card: Element | null) {
 	if (next) {
 		const name = next.dataset.vt!;
 		// Never two elements with one name: that would cancel the transition.
-		document.querySelectorAll<HTMLElement>("[data-vt]").forEach((o) => {
+		document.querySelectorAll<HTMLElement>("body [data-vt]").forEach((o) => {
 			if (o !== next && o.style.viewTransitionName === name) o.style.viewTransitionName = "";
 		});
 		next.style.viewTransitionName = name;
@@ -81,8 +83,17 @@ export function setMorphTarget(card: Element | null) {
 
 // --- transitions -----------------------------------------------------------------------
 
-export type TransitionKind = "reflow" | "ql-open" | "ql-close" | "nav";
+export type TransitionKind = "reflow" | "ql-open" | "ql-close" | "nav" | "overlay" | "swap";
 let generation = 0;
+
+// A page change is its own view transition (router.tsx). Starting another one while it runs would
+// cut it off, so for a moment after a navigation, reflows and overlay fades apply at once instead.
+let navigatedAt = Number.NEGATIVE_INFINITY;
+/** The router calls this when a page change starts and again when the new page has rendered. */
+export function markNavigation() {
+	navigatedAt = performance.now();
+}
+const navigating = () => performance.now() - navigatedAt < 420;
 /** A Quick Look opening or closing: a reflow waits for it rather than cut it off. */
 let quickLookMotion: Promise<void> | null = null;
 
@@ -102,6 +113,7 @@ export function viewTransition(update: () => void | Promise<void>, kind: Transit
 		await update();
 	};
 	if (!canTransition()) return run();
+	if ((kind === "reflow" || kind === "overlay" || kind === "swap") && navigating()) return run();
 	const root = document.documentElement;
 	const mine = ++generation;
 	const before = kind === "reflow" ? nameElements(new Set()) : new Set<string>();
@@ -125,6 +137,25 @@ export function viewTransition(update: () => void | Promise<void>, kind: Transit
 	return finished;
 }
 
+/**
+ * Closes an overlay (palette, dialog, sheet) so it fades out instead of vanishing: the page stays
+ * still and only the element marked data-overlay fades (theme.css, html[data-vt="overlay"]).
+ * For a plain dismissal (Esc, a click outside, Cancel). When closing is followed by a page change or
+ * an edit that moves cards, close directly: that motion is the feedback.
+ */
+export function closeOverlay(close: () => void): void {
+	void viewTransition(() => flushSync(close), "overlay");
+}
+
+/**
+ * Sets React state while one region of the page cross-fades (200 ms) and everything around it stays
+ * still: for when what a region shows is replaced rather than rearranged (another tab's wall, the
+ * next pick, list or map). Mark the region data-swap; only one element on the page may carry it.
+ */
+export function swap(set: () => void): void {
+	void viewTransition(() => flushSync(set), "swap");
+}
+
 /** Sets React state inside a reflow transition: tabs, sort, filters, toggles. */
 export function reflow(set: () => void): void {
 	void viewTransition(() => flushSync(set), "reflow");
@@ -139,7 +170,7 @@ export function reflow(set: () => void): void {
 export function useReflow<T>(items: T[], signature: string, animate = true): T[] {
 	const [shown, setShown] = useState({ items, signature });
 	const changed = !sameItems(shown.items, items);
-	const instant = changed && (!animate || shown.signature === signature || shown.items.length === 0 || !canTransition());
+	const instant = changed && (!animate || shown.signature === signature || shown.items.length === 0 || !canTransition() || navigating());
 	if (instant) setShown({ items, signature });
 	useEffect(() => {
 		if (sameItems(shown.items, items)) return;
@@ -179,7 +210,7 @@ export function roll(el: Element | null | undefined) {
 	);
 }
 
-/** Scrolls an element into view, smoothly unless Reduce Motion is on. */
-export function reveal(el: Element | null | undefined) {
-	el?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: reducedMotion() ? "auto" : "smooth" });
+/** Scrolls an element into view, smoothly unless Reduce Motion is on (or `instant`: a held arrow key). */
+export function reveal(el: Element | null | undefined, instant = false) {
+	el?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: instant || reducedMotion() ? "auto" : "smooth" });
 }

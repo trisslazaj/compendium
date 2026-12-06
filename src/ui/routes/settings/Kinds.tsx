@@ -4,7 +4,8 @@ import { api } from "../../rpc";
 import type { CoverShape, CustomKind, Unit } from "../../../shared/rpc";
 import { plural, UNIT_LABEL, UNIT_PLURAL } from "../../lib/format";
 import { ConfirmDialog, Dialog } from "../../components/Dialog";
-import { ErrorText, Group, GroupRow, Heading, idFromName, ROW, useSaveSetting } from "./parts";
+import { closeOverlay } from "../../lib/motion";
+import { Fold, FoldError, FoldHint, GroupRow, idFromName, ROW, useSaveSetting } from "./parts";
 
 // Media kinds: the 12 built-in ones (fixed), and kinds you add yourself. A custom kind's id is made
 // from its name when you add it and never changes after, because works store it.
@@ -17,7 +18,6 @@ export function MediaKinds() {
 	const [editing, setEditing] = useState<CustomKind | "new" | null>(null);
 	const [removing, setRemoving] = useState<CustomKind | null>(null);
 	const [error, setError] = useState<string | null>(null);
-	const builtins = kinds.data?.kinds.filter((k) => k.builtin) ?? [];
 	const custom = kinds.data?.custom ?? [];
 	const used = (id: string) => kinds.data?.works[id] ?? 0;
 
@@ -25,12 +25,9 @@ export function MediaKinds() {
 	const saveList = (list: CustomKind[]) => save(() => api.saveCustomKinds({ kinds: list }));
 
 	return (
-		<>
-			<Heading hint="No source searches the kinds you add, so their works are added by hand.">Media Kinds</Heading>
-			<Group>
-				<GroupRow label="Built-in">
-					<span className="text-text-2">{builtins.map((k) => k.label).join(", ")}</span>
-				</GroupRow>
+		<Fold label="Media Kinds" count={custom.length || undefined}>
+			<FoldHint>No source searches the kinds you add, so their works are added by hand.</FoldHint>
+			<div>
 				{custom.map((k) => (
 					<GroupRow key={k.id} label={<span className="text-text">{k.name}</span>}>
 						<span className="min-w-0 flex-1 truncate text-[12px] text-text-3">
@@ -57,8 +54,8 @@ export function MediaKinds() {
 						Add Kind…
 					</button>
 				</div>
-			</Group>
-			{error && <ErrorText>{error}</ErrorText>}
+			</div>
+			{error && <FoldError>{error}</FoldError>}
 
 			{editing && (
 				<KindDialog
@@ -80,7 +77,7 @@ export function MediaKinds() {
 					onClose={() => setRemoving(null)}
 				/>
 			)}
-		</>
+		</Fold>
 	);
 }
 
@@ -131,7 +128,7 @@ function KindDialog({
 	};
 
 	return (
-		<Dialog title={kind ? `Edit ${kind.name}` : "Add a Kind"} onClose={onClose} width={480}>
+		<Dialog title={kind ? `Edit ${kind.name}` : "Add a Kind"} onClose={onClose} width={480} holdEdits>
 			<form
 				className="flex flex-col gap-3.5"
 				onSubmit={(e) => {
@@ -177,7 +174,7 @@ function KindDialog({
 				</div>
 				{error && <p className="text-[12.5px] text-danger">{error}</p>}
 				<div className="-mx-5 -mb-5 mt-1 flex justify-end gap-2 border-t border-line px-5 py-3">
-					<button type="button" onClick={onClose} className="btn">
+					<button type="button" onClick={() => closeOverlay(onClose)} className="btn">
 						Cancel
 					</button>
 					<button type="submit" disabled={busy} className="btn-primary">

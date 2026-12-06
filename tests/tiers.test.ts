@@ -119,6 +119,40 @@ describe("ranks in the library", () => {
 		expect(card().why).toBe("It changed how I read.");
 	});
 
+	test("what you wrote is the why of a five-star rating, else the note", () => {
+		const { db, add } = setup();
+		add("Akira", "manga", 10, "completed", { why: "It changed things.", note: "RIP" });
+		add("Berserk", "manga", 9, "completed", { why: "A leftover why.", note: "yes it's slop" });
+		add("Claymore", "manga", 10, "completed", { note: "  " });
+		add("Dune", "book", 10, "completed", { note: "sand" });
+		const said = Object.fromEntries(tiers(db, false).tiers.flatMap((t) => t.groups).flatMap((g) => g.cards).map((c) => [c.title, c.said]));
+		expect(said).toEqual({ Akira: "It changed things.", Berserk: "yes it's slop", Claymore: null, Dune: "sand" });
+	});
+
+	test("changed ratings: the latest change of each work that still has that rating, newest first", () => {
+		const { db, ctx, add } = setup();
+		const at = (day: number) => ({ ...ctx, clock: () => new Date(Date.UTC(2026, 10, day, 9)) });
+		const akira = add("Akira", "manga", 10); // rated once, at creation: no change
+		const berserk = add("Berserk", "manga", 8);
+		const dune = add("Dune", "book", 6, "completed", { loved: true });
+		const eden = add("Eden", "manga", null);
+		const fargo = add("Fargo", "movie", 7);
+		entries.updateEntry(at(10), berserk, { rating: 9 });
+		entries.updateEntry(at(11), dune, { rating: 7 });
+		entries.updateEntry(at(12), dune, { rating: 5 }); // only the latest counts
+		entries.updateEntry(at(13), eden, { rating: 8 }); // a first rating isn't a change
+		entries.updateEntry(at(14), fargo, { rating: 8 });
+		entries.updateEntry(at(15), fargo, { rating: null }); // no longer rated
+		entries.updateEntry(at(16), akira, { loved: true });
+		const changes = (lovedOnly = false) => tiers(db, lovedOnly).changes.map((c) => [c.card.title, c.from, c.to]);
+		expect(changes()).toEqual([
+			["Dune", 7, 5],
+			["Berserk", 8, 9],
+		]);
+		expect(changes(true)).toEqual([["Dune", 7, 5]]);
+		expect(tiers(db, false).changes[0]!.card).not.toHaveProperty("said");
+	});
+
 	test("a move reorders one row only, writing one entry, no history and no updated_at", () => {
 		const { db, add, row } = setup();
 		const akira = add("Akira", "manga", 10);

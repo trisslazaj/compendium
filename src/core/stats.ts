@@ -17,15 +17,16 @@
 // - Completed entries with no finish date at all are counted as "undated" and never placed. The
 //   "Roughly when?" screen (src/core/roughlyWhen.ts) is where you give them one.
 // - Provisional ratings are left out of anything rating-based unless includeProvisional is on.
-import type { EntryCard, MediumGroup, StatsMonth, StatsView } from "../shared/rpc";
+import type { EntryCard, MediumGroup, StatsMonth, StatsView, StatsYear } from "../shared/rpc";
 import type { KindRegistry } from "../shared/kinds";
 import type { Db } from "./db/database";
 import { systemClock, type Clock } from "./db/time";
 import { monthOf } from "../shared/dates";
 import { cardContext, CARD_SELECT, toCard, type CardRow } from "./library";
 import { getSetting } from "./settings";
-import { byKind, heroCards, kindCounts, loadItems, portrait } from "./statsPortrait";
-import { cap, count, listWords, MONTHS, num } from "./statsWords";
+import { odds } from "./statsOdds";
+import { byKind, heroCards, kindCounts, loadItems, portrait, type Item } from "./statsPortrait";
+import { avgStars, cap, count, listWords, MONTHS, num } from "./statsWords";
 
 export { listWords } from "./statsWords";
 
@@ -45,15 +46,32 @@ export function getStats(db: Db, p: { year: number | null; includeProvisional: b
 	const provisional = (db.query("SELECT COUNT(*) AS n FROM entries WHERE rating IS NOT NULL AND rating_provisional = 1").get() as { n: number }).n;
 
 	// Part 2: years with a dated finish, newest first. The year asked for, or the newest.
-	const dated = db.query(`SELECT DISTINCT CAST(substr(e.finished_on, 1, 4) AS INTEGER) AS y FROM entries e WHERE ${FINISHED}`).all() as { y: number }[];
-	const years = [...new Set(dated.map((r) => r.y))].filter((y) => y > 0).sort((a, b) => b - a);
+	const dated = (
+		db.query(`SELECT CAST(substr(e.finished_on, 1, 4) AS INTEGER) AS y, COUNT(*) AS n FROM entries e WHERE ${FINISHED} GROUP BY y`).all() as { y: number; n: number }[]
+	).filter((r) => r.y > 0);
+	const years = dated.map((r) => r.y).sort((a, b) => b - a);
+	// Every year from the first to the last, the empty ones too: one bar each.
+	const perYear = new Map(dated.map((r) => [r.y, r.n]));
+	const yearCounts: StatsYear[] = [];
+	for (let y = years.at(-1) ?? 1; years.length > 0 && y <= years[0]!; y++) {
+		const inYear = items.filter((i) => i.finishedYear === y);
+		const rated = inYear.filter((i) => i.rating !== null).map((i) => i.rating!);
+		yearCounts.push({
+			year: y,
+			n: perYear.get(y) ?? 0,
+			kinds: byKind(inYear.map((i) => i.kind), groups).map(([kind, n]) => ({ kind, n })),
+			genres: topGenres(inYear),
+			average: rated.length ? avgStars(rated.reduce((a, b) => a + b, 0) / rated.length) : null,
+			fives: rated.filter((r) => r === 10).length,
+		});
+	}
 	const year = p.year !== null && years.includes(p.year) ? p.year : (years[0] ?? null);
 
 	// The same rule as Roughly when? (src/core/roughlyWhen.ts), so the two always agree.
 	const undated = (db.query("SELECT COUNT(*) AS n FROM entries WHERE status = 'completed' AND finished_on IS NULL").get() as { n: number }).n;
 
 	let months: StatsMonth[] = [];
-	let lede = "";
+	let lede: string[] = [];
 	if (year !== null) {
 		// Oldest first. String order is date order (compareDates), so in a month row a finish dated
 		// only by the month comes before that month's days.
@@ -68,17 +86,43 @@ export function getStats(db: Db, p: { year: number | null; includeProvisional: b
 
 	return {
 		empty: items.length === 0,
+		backlog: items.filter((i) => i.status === "backlog").length,
+		standing: STANDING.map(([key, statuses]) => ({ key, n: items.filter((i) => statuses.includes(i.status)).length })).filter((x) => x.n > 0),
+		yearCounts,
+		odds: odds(items.filter((i) => i.status !== "backlog")),
 		sections,
 		hero: heroCards(items),
 		provisional,
 		year,
 		years,
-		lede,
+		yearSay: lede[0] ?? "",
+		lede: lede.join(" "),
 		months,
 		undated,
 		undatedLine: undatedLine(undated, years.length),
 	};
 }
+
+/** The most genres named for a year. */
+const YEAR_GENRES = 3;
+
+/** The genres most of a year's finishes share, largest first (ties by name). */
+function topGenres(inYear: Item[]): string[] {
+	const tally = new Map<string, number>();
+	for (const i of inYear) for (const g of i.genres) tally.set(g, (tally.get(g) ?? 0) + 1);
+	return [...tally]
+		.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+		.slice(0, YEAR_GENRES)
+		.map(([name]) => cap(name));
+}
+
+/** Where things stand, in the page's order, and the statuses that count as each. */
+const STANDING: [StatsView["standing"][number]["key"], string[]][] = [
+	["completed", ["completed"]],
+	["in_progress", ["in_progress", "caught_up", "hiatus"]],
+	["on_hold", ["on_hold", "revisit"]],
+	["dropped", ["dropped"]],
+];
 
 /**
  * Every month of the year up to now (or up to December for past years), newest first, empty ones
@@ -101,7 +145,7 @@ function monthRows(finished: { card: EntryCard; finishedOn: string }[], year: nu
 	return out;
 }
 
-/** The quiet line over the years: how many finished things have no date, and what that means here. */
+/** The quiet line under the year's shelf: how many finished things have no date, and what that means here. */
 function undatedLine(undated: number, years: number): string | null {
 	if (!undated) return null;
 	if (!years) {
@@ -111,14 +155,14 @@ function undatedLine(undated: number, years: number): string | null {
 				? "Neither finished thing has a date yet, so there's nothing to show by year."
 				: `None of the ${num(undated)} finished things has a date yet, so there's nothing to show by year.`;
 	}
-	const what = years === 1 ? "the year below is" : "the years below are";
+	const what = years === 1 ? "the year is" : "the years are";
 	return `${cap(count(undated, "finished thing has", "finished things have"))} no date, so ${what} incomplete.`;
 }
 
 function writeLede(
 	db: Db,
 	o: { year: number; thisYear: number; finished: EntryCard[]; groups: MediumGroup[]; kinds: KindRegistry; prov: number },
-): string {
+): string[] {
 	const { year, finished } = o;
 	const y = String(year);
 	const parts: string[] = [];
@@ -159,5 +203,5 @@ function writeLede(
 	).n;
 	if (steps > 0) parts.push(`Along the way you logged ${count(steps, "step", "steps")} of progress.`);
 
-	return parts.join(" ");
+	return parts;
 }
