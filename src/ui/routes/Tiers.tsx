@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { flushSync } from "react-dom";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TierCard, TierChange, TierGroup, TierSection } from "../../shared/rpc";
@@ -90,9 +90,10 @@ export function TiersPage() {
 	);
 	const changes = useMemo(() => (data.data?.changes ?? []).filter((c) => !group || c.card.groupId === group), [data.data, group]);
 	useEffect(() => () => tierPeek.set(null), []);
-	// The scale is set in two columns, read down the first and then the second. An open tier's
-	// contents take the full width under its row, so both columns move down together.
+	// The scale is set in two columns, read down the first and then the second. Each column is its
+	// own stack, so an open tier's contents stay inside its column and only that column moves down.
 	const half = Math.ceil(sections.length / 2);
+	const columns = [sections.slice(0, half), sections.slice(half)].filter((col) => col.length > 0);
 	const groups = meta.data?.groups ?? [];
 	const toggle = (id: string) => {
 		reflow(() => {
@@ -127,25 +128,26 @@ export function TiersPage() {
 					{data.isPending && <p role="status" className="tier-empty">Loading your scale…</p>}
 					{data.isError && <p role="alert" className="tier-empty">Couldn’t load your scale. <button className="btn" onClick={() => void data.refetch()}>Retry</button></p>}
 					<div className="tier-leaves" onPointerLeave={() => tierPeek.set(null)}>
-					{sections.map((s, i) => {
-						const expanded = open === s.id;
-						const place = { "--col": i < half ? 1 : 2, "--row": (i % half) * 2 + 1, "--row1": i * 2 + 1 } as CSSProperties;
-						return <section key={s.id} className="tier-leaf" data-open={expanded} data-unrated={s.rating === null} style={place}>
-							<h3 data-last={i === half - 1 || i === sections.length - 1 || undefined}>
-								<button type="button" className="tier-line" id={`tier-heading-${s.id}`} aria-expanded={expanded}
-									aria-controls={expanded ? `tier-content-${s.id}` : undefined}
-									onClick={() => toggle(s.id)} data-vt={`tier-heading-${s.id}`}
-									onPointerEnter={() => tierPeek.set(s.id)} onFocus={() => tierPeek.set(s.id)} onBlur={() => tierPeek.set(null)}>
-									<span className="tier-sentence">{s.label}</span>
-									<span className="tier-stars" aria-label={s.rating ? `${s.rating / 2} ${s.rating === 2 ? "star" : "stars"}` : undefined}><span aria-hidden="true"><Stars rating={s.rating} /></span></span>
-									<span className="tier-total">{s.count}<span className="tier-count-unit"> {s.count === 1 ? "work" : "works"}</span></span>
-									<span className="tier-cross" aria-hidden="true" />
-								</button>
-							</h3>
-							{expanded && <TierContents section={s} sort={sort} onSort={(value) => reflow(() => setSort(value))} onMove={move} onSave={relabel}
-								filtered={!!group || lovedOnly} onClose={() => { document.getElementById(`tier-heading-${s.id}`)?.focus(); toggle(s.id); }} />}
-						</section>;
-					})}
+					{columns.map((column) => <div className="tier-col" key={column[0]!.id}>
+						{column.map((s) => {
+							const expanded = open === s.id;
+							return <section key={s.id} className="tier-leaf" data-open={expanded} data-unrated={s.rating === null}>
+								<h3>
+									<button type="button" className="tier-line" id={`tier-heading-${s.id}`} aria-expanded={expanded}
+										aria-controls={expanded ? `tier-content-${s.id}` : undefined}
+										onClick={() => toggle(s.id)} data-vt={`tier-heading-${s.id}`}
+										onPointerEnter={() => tierPeek.set(s.id)} onFocus={() => tierPeek.set(s.id)} onBlur={() => tierPeek.set(null)}>
+										<span className="tier-sentence">{s.label}</span>
+										<span className="tier-stars" aria-label={s.rating ? `${s.rating / 2} ${s.rating === 2 ? "star" : "stars"}` : undefined}><span aria-hidden="true"><Stars rating={s.rating} /></span></span>
+										<span className="tier-total">{s.count}<span className="tier-count-unit"> {s.count === 1 ? "work" : "works"}</span></span>
+										<span className="tier-cross" aria-hidden="true" />
+									</button>
+								</h3>
+								{expanded && <TierContents section={s} sort={sort} onSort={(value) => reflow(() => setSort(value))} onMove={move} onSave={relabel}
+									filtered={!!group || lovedOnly} onClose={() => { document.getElementById(`tier-heading-${s.id}`)?.focus(); toggle(s.id); }} />}
+							</section>;
+						})}
+					</div>)}
 					</div>
 					<TierDigest cards={rated} changes={changes} />
 				</div>
@@ -206,14 +208,13 @@ function TierContents({ section, sort, onSort, onMove, onSave, filtered, onClose
 			</select></label>}
 		</div>
 		{!section.count && <p className="tier-empty">{filtered ? "No works match these filters." : unrated ? "Every finished work has a rating." : "No works at this rating yet."}</p>}
-		<div className="tier-reading" data-notes={hasNotes}><div>
-		{section.groups.map((g) => <div className="tier-shelf" key={g.id}>
-			<h4>{g.name}</h4>
-			<Covers cards={g.cards} bind={sel.bind} onPick={sel.select} onMove={!unrated && sort === "My order" && g.cards.length > 1 ? (c, beforeId) => onMove({ entryId: c.entryId, beforeId }) : undefined} />
-		</div>)}
-		</div>{hasNotes && <aside className="tier-margin">
-			{selected?.why && <figure className="tier-note" key={selected.key}><blockquote>{selected.why}</blockquote><figcaption>{selected.title}</figcaption></figure>}
-		</aside>}</div>
+		{/* Every medium's covers in one block, in the page's order of media, with a hairline where one medium ends and the next begins. */}
+		{section.count > 0 && <div className="tier-block">
+			{section.groups.map((g) => (
+				<Covers key={g.id} name={g.name} cards={g.cards} bind={sel.bind} onPick={sel.select} onMove={!unrated && sort === "My order" && g.cards.length > 1 ? (c, beforeId) => onMove({ entryId: c.entryId, beforeId }) : undefined} />
+			))}
+		</div>}
+		{hasNotes && selected?.why && <figure className="tier-note" key={selected.key}><blockquote>{selected.why}</blockquote><figcaption>{selected.title}</figcaption></figure>}
 	</div>;
 }
 /** Applies moves to the tiers data the way the core does, so a move shows before the server answers. */
@@ -233,11 +234,14 @@ function applyMoves(data: TiersData, moves: Move[]): TiersData {
 }
 
 function Covers({
+	name,
 	cards,
 	bind,
 	onPick,
 	onMove,
 }: {
+	/** The medium these covers are, for a screen reader: the block itself only draws a line between media. */
+	name: string;
 	cards: Item[];
 	bind: GridSelection["bind"];
 	onPick: (key: string) => void;
@@ -267,8 +271,9 @@ function Covers({
 	};
 
 	return (
-		// No native drag of the cover images: it would cancel the pointer drag.
-		<div ref={box} className="tcovers" title={onMove ? "Drag to rank within this medium" : undefined} onPointerDown={onPointerDown} onDragStart={(e) => e.preventDefault()}>
+		// No native drag of the cover images: it would cancel the pointer drag. The element has no box
+		// of its own (display: contents), so its covers sit in the tier's one block beside the next medium's.
+		<div ref={box} className="tcovers" role="group" aria-label={name} title={onMove ? `Drag to rank within ${name}` : undefined} onPointerDown={onPointerDown} onDragStart={(e) => e.preventDefault()}>
 			{cards.map((c) => (
 				<CoverCard key={c.key} card={c} width={100} variant="tier" bind={bind(c.key)} />
 			))}
@@ -301,8 +306,10 @@ function dragCover(
 	const from = els.indexOf(el);
 	// A cover still settling from the last drop would be measured mid-flight: land it first.
 	for (const x of els) for (const a of x.getAnimations()) a.finish();
-	// Each place in the row, relative to the row (so scrolling mid-drag changes nothing), measured before anything moves.
-	const b0 = box.getBoundingClientRect();
+	// Each place in the row, relative to the block the row sits in (so scrolling mid-drag changes
+	// nothing), measured before anything moves. The row itself has no box to measure from.
+	const frame = box.parentElement ?? box;
+	const b0 = frame.getBoundingClientRect();
 	const slots = els.map((x) => {
 		const r = x.getBoundingClientRect();
 		return { x: r.left - b0.left, y: r.top - b0.top, cx: r.left - b0.left + r.width / 2, cy: r.top - b0.top + r.height / 2 };
@@ -323,7 +330,7 @@ function dragCover(
 	};
 
 	const update = () => {
-		const b = box.getBoundingClientRect();
+		const b = frame.getBoundingClientRect();
 		const dx = pointer.x - b.left - grab.x;
 		const dy = pointer.y - b.top - grab.y;
 		if (!dragging) {

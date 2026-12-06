@@ -1453,7 +1453,7 @@ textarea,
 	.tier-index { max-width: 1600px; margin: auto; padding: 0 var(--folio-gutter) 48px; }
 	.tier-filters, .tier-filter-actions, .tier-actions, .tier-sort, .tier-editor { display: flex; align-items: center; }
 	.tier-filters { min-height: 57px; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 0; }
-	.tier-filters h2, .tier-shelf h4 {
+	.tier-filters h2 {
 		font: 600 10px/1.35 var(--font-mono);
 		color: var(--color-text-2); text-transform: uppercase; letter-spacing: 0.12em;
 	}
@@ -1463,26 +1463,16 @@ textarea,
 	.tier-loved span { margin-right: 3px; }
 	.tier-loved[aria-pressed="true"], .tier-edit:hover { color: var(--color-accent); }
 	.tier-loved:hover { color: var(--color-text); }
-	/* Two columns, read down the first and then the second (Tiers.tsx gives each leaf its column
-	   and row). A leaf is only its two parts here: the line sits in its column, and what it opens
-	   to takes the full width under its row. */
+	/* Two columns, read down the first and then the second. Each column is its own stack: an open
+	   tier's contents sit under its line, inside its column, and only that column moves down. */
 	.tier-leaves {
 		display: grid;
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 		column-gap: 40px;
+		align-items: start;
 	}
-	.tier-leaf { display: contents; }
-	.tier-leaf > h3 {
-		grid-column: var(--col);
-		grid-row: var(--row);
-		display: grid; /* the line fills its cell, so a short definition centres beside one that wraps */
-		border-top: 1px solid var(--color-line);
-	}
-	.tier-leaf > h3[data-last] { border-bottom: 1px solid var(--color-line); }
-	.tier-leaf > .tier-inside {
-		grid-column: 1 / -1;
-		grid-row: calc(var(--row) + 1);
-	}
+	.tier-col { min-width: 0; border-bottom: 1px solid var(--color-line); }
+	.tier-leaf > h3 { display: grid; border-top: 1px solid var(--color-line); }
 	.tier-line {
 		display: grid; width: 100%; align-items: center;
 		grid-template-columns: minmax(0, 1fr) 64px 3ch 12px;
@@ -1520,8 +1510,22 @@ textarea,
 	.tier-editor input { flex: 1 1 185px; min-width: 0; }
 	.tier-editor [role="alert"] { width: 100%; color: var(--color-danger); }
 	.tier-empty { padding: 16px 0 4px; color: var(--color-text-2); }
-	.tier-reading[data-notes="true"] { display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, 30%); gap: 24px; }
-	.tier-note { padding-top: 18px; }
+	/* What a tier opens to: every medium's covers in one block that wraps inside the column. A
+	   medium's covers have no box of their own (.tcovers), so they run on from the last medium's;
+	   a hairline as tall as a cover stands where one medium ends and the next begins. The hairline
+	   sits in the middle of the ordinary gap and takes no room of its own (its margins take back
+	   its width and the extra gap), so it never costs a row a cover. */
+	.tier-block { --gap: 14px; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px var(--gap); padding-top: 16px; }
+	.tcovers { display: contents; }
+	.tcovers + .tcovers::before {
+		content: "";
+		align-self: stretch;
+		width: 1px;
+		margin: 2px calc(var(--gap) / -2 - 0.5px) 30px;
+		background: color-mix(in srgb, var(--color-text) 20%, transparent);
+	}
+	/* What you wrote about the selected work (the five-star tier), under the block. */
+	.tier-note { padding-top: 16px; max-width: 46ch; }
 	.tier-note blockquote {
 		white-space: pre-wrap; overflow-wrap: anywhere; max-height: 14em; overflow: auto; user-select: text;
 		font: italic 20px/1.35 var(--font-serif);
@@ -1529,9 +1533,6 @@ textarea,
 	.tier-note blockquote::before { content: "“"; color: var(--color-accent); }
 	.tier-note blockquote::after { content: "”"; color: var(--color-accent); }
 	.tier-note figcaption { margin-top: 8px; color: var(--color-text-2); font-size: 12px; }
-	.tier-shelf { padding-top: 16px; }
-	.tier-shelf h4 { margin-bottom: 10px; }
-	.tcovers { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px; }
 	@keyframes tier-page-in { from { opacity: 0; transform: translateY(-6px); } }
 	@media (prefers-reduced-motion: no-preference) {
 		.tier-inside, .tier-note { animation: tier-page-in 220ms var(--ease-mac) both; }
@@ -1542,10 +1543,7 @@ textarea,
 	}
 	@container (max-width: 1000px) {
 		.tier-leaves { grid-template-columns: minmax(0, 1fr); }
-		.tier-leaf > h3 { grid-column: 1; grid-row: var(--row1); }
-		.tier-leaf > .tier-inside { grid-row: calc(var(--row1) + 1); }
-		.tier-leaf > h3[data-last] { border-bottom: 0; }
-		.tier-leaf:last-child > h3 { border-bottom: 1px solid var(--color-line); }
+		.tier-col:not(:last-child) { border-bottom: 0; }
 		.tier-line { grid-template-columns: minmax(0, 1fr) 64px 8ch 12px; }
 		.tier-count-unit { position: static; clip-path: none; width: auto; height: auto; overflow: visible; }
 	}
@@ -1555,7 +1553,6 @@ textarea,
 		.tier-line { grid-template-columns: minmax(0,1fr) 51px 3ch 10px; gap: 8px; }
 		.tier-count-unit { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
 		.tier-stars { font-size: 10px; letter-spacing: 0; }
-		.tier-reading[data-notes="true"] { display: block; }
 		.tier-filter-actions { gap: 10px; }
 		.tier-front h1 em { display: block; }
 	}
