@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TierCard, TierChange, TierGroup, TierSection } from "../../shared/rpc";
@@ -16,6 +16,7 @@ import { sharesOf } from "../lib/wave";
 import { useGridSelection, useOpenWork, type GridSelection } from "../lib/selection";
 import { useSaveSetting } from "./settings/parts";
 import { TierDigest } from "./tiers/Digest";
+import { COVER_GAP, COVER_MIN, coverWidth } from "./tiers/fit";
 import { TierHeader, type TierFigures } from "./tiers/TierHeader";
 
 type Item = TierCard & { key: string };
@@ -165,6 +166,8 @@ function TierContents({ section, sort, onSort, onMove, onSave, filtered, onClose
 	const items = useMemo(() => section.groups.flatMap((g) => g.cards), [section]);
 	const sel = useGridSelection(items, { onOpen: (c) => void openWork(c.workId), onKey: entryKeys.onKey });
 	const selected = items.find((c) => c.key === sel.selectedKey);
+	const block = useRef<HTMLDivElement>(null);
+	const width = useCoverWidth(block);
 	const [editing, setEditing] = useState(false);
 	const [draft, setDraft] = useState(section.label);
 	const [busy, setBusy] = useState(false);
@@ -209,9 +212,9 @@ function TierContents({ section, sort, onSort, onMove, onSave, filtered, onClose
 		</div>
 		{!section.count && <p className="tier-empty">{filtered ? "No works match these filters." : unrated ? "Every finished work has a rating." : "No works at this rating yet."}</p>}
 		{/* Every medium's covers in one block, in the page's order of media, with a hairline where one medium ends and the next begins. */}
-		{section.count > 0 && <div className="tier-block">
+		{section.count > 0 && <div className="tier-block" ref={block} style={{ ["--gap" as string]: `${COVER_GAP}px` }}>
 			{section.groups.map((g) => (
-				<Covers key={g.id} name={g.name} cards={g.cards} bind={sel.bind} onPick={sel.select} onMove={!unrated && sort === "My order" && g.cards.length > 1 ? (c, beforeId) => onMove({ entryId: c.entryId, beforeId }) : undefined} />
+				<Covers key={g.id} name={g.name} cards={g.cards} width={width} bind={sel.bind} onPick={sel.select} onMove={!unrated && sort === "My order" && g.cards.length > 1 ? (c, beforeId) => onMove({ entryId: c.entryId, beforeId }) : undefined} />
 			))}
 		</div>}
 		{hasNotes && selected?.why && <figure className="tier-note" key={selected.key}><blockquote>{selected.why}</blockquote><figcaption>{selected.title}</figcaption></figure>}
@@ -233,9 +236,25 @@ function applyMoves(data: TiersData, moves: Move[]): TiersData {
 	return { ...data, tiers };
 }
 
+/** The width of a cover in the block `ref` points at (tiers/fit.ts), kept right as the column changes width. */
+function useCoverWidth(ref: RefObject<HTMLElement | null>): number {
+	const [width, setWidth] = useState(COVER_MIN);
+	useLayoutEffect(() => {
+		const el = ref.current;
+		if (!el) return;
+		const fit = () => setWidth(coverWidth(el.getBoundingClientRect().width));
+		fit();
+		const resized = new ResizeObserver(fit);
+		resized.observe(el);
+		return () => resized.disconnect();
+	}, [ref]);
+	return width;
+}
+
 function Covers({
 	name,
 	cards,
+	width,
 	bind,
 	onPick,
 	onMove,
@@ -243,6 +262,7 @@ function Covers({
 	/** The medium these covers are, for a screen reader: the block itself only draws a line between media. */
 	name: string;
 	cards: Item[];
+	width: number;
 	bind: GridSelection["bind"];
 	onPick: (key: string) => void;
 	/** Set for rows that can be reordered: a cover dropped just before another (null: at the end). */
@@ -275,7 +295,7 @@ function Covers({
 		// of its own (display: contents), so its covers sit in the tier's one block beside the next medium's.
 		<div ref={box} className="tcovers" role="group" aria-label={name} title={onMove ? `Drag to rank within ${name}` : undefined} onPointerDown={onPointerDown} onDragStart={(e) => e.preventDefault()}>
 			{cards.map((c) => (
-				<CoverCard key={c.key} card={c} width={100} variant="tier" bind={bind(c.key)} />
+				<CoverCard key={c.key} card={c} width={width} variant="tier" bind={bind(c.key)} />
 			))}
 		</div>
 	);

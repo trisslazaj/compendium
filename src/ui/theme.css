@@ -118,6 +118,11 @@ textarea,
 /* --- shared component classes (keep screens consistent) ---------------------------- */
 
 @layer components {
+	/* Anything that can be named for a view transition (lib/motion.ts names [data-vt] elements for
+	   the length of one) keeps a paint layer of its own. Without one, WKWebView can leave the
+	   element unpainted when the transition ends, until something else repaints it: Tiers' lines
+	   went blank after a tier opened. :where() so any rule that positions the element still wins. */
+	:where(body [data-vt]) { position: relative; }
 	.serif {
 		font-family: var(--font-serif);
 	}
@@ -1515,13 +1520,14 @@ textarea,
 	   a hairline as tall as a cover stands where one medium ends and the next begins. The hairline
 	   sits in the middle of the ordinary gap and takes no room of its own (its margins take back
 	   its width and the extra gap), so it never costs a row a cover. */
-	.tier-block { --gap: 14px; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px var(--gap); padding-top: 16px; }
+	.tier-block { --gap: 12px; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px var(--gap); padding-top: 14px; }
+	.tier-block .card.tier .card-t { margin-top: 6px; font-size: 11px; }
 	.tcovers { display: contents; }
 	.tcovers + .tcovers::before {
 		content: "";
 		align-self: stretch;
 		width: 1px;
-		margin: 2px calc(var(--gap) / -2 - 0.5px) 30px;
+		margin: 2px calc(var(--gap) / -2 - 0.5px) 22px;
 		background: color-mix(in srgb, var(--color-text) 20%, transparent);
 	}
 	/* What you wrote about the selected work (the five-star tier), under the block. */

@@ -10,6 +10,11 @@ import { flushSync } from "react-dom";
 // a reflow names only the ones on screen (plus wherever those land), and the selected card's cover
 // is kept named so it morphs into its detail page and back. A work can be on a page twice (Home's
 // Lately repeats shelf works), so two covers may want one name: only one ever gets it.
+//
+// Every [data-vt] element is positioned (theme.css, the first rule of the components layer). In
+// WKWebView an element that was named and has no paint layer of its own can stay unpainted after
+// the transition, until the pointer happens to repaint it; Chrome doesn't do this, so it only
+// shows in the app.
 
 export const EASE = "cubic-bezier(.2,.8,.2,1)";
 
