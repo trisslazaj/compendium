@@ -1,41 +1,49 @@
 <p align="center">
-  <img src="assets/icon/icon-1024.png" width="168" alt="Compendium app icon">
+  <img src="assets/icon/icon-1024.png" width="128" alt="Compendium app icon">
 </p>
 
 <h1 align="center">Compendium</h1>
 
-<p align="center">A media log for macOS.</p>
+<p align="center">A media log for the Mac. Everything you watch, read and play, in one library.</p>
 
-<br>
+![Library](docs/screenshots/library.jpg)
 
-Manga, manhwa, light and web novels, anime, shows, movies, books, comics, games and albums, all in one library. Rate in half stars, ♥ the ones that stuck, and see everything sorted into tiers.
+**Add anything from one bar.** Movies, shows, anime, manga, books, games and albums.
 
-- Search and add with covers from Kitsu, MangaUpdates, TVmaze, Open Library and MusicBrainz, no keys needed. Movies need your own free TMDB key and games your own free IGDB key; nothing else finds them. Hardcover and Last.fm add more once you add theirs.
-- Make it yours: start from a plain preset or the original one, add your own media kinds (podcasts, board games…), and rename tiers and groups in Settings.
-- Track chapters, volumes, episodes and seasons. Dates can be as rough as you remember them: a year, a month or a day.
-- Home, tiers you rank by dragging, stats, and a diary of what you've been reading, watching and playing.
-- Import from Letterboxd, a Backloggd paste or a plain-text list. Anything it can't match for sure waits on the Review screen.
-- Stored locally in SQLite, with daily backups and a plain-text export. Export Everything puts your whole library and its covers in one ZIP you can restore on another Mac. API keys stay in the macOS Keychain.
+![Command bar](docs/screenshots/bar.jpg)
 
-## Running it
+**Rate in your own words.** Half stars, and a line for what each one means to you.
 
-Needs an Apple Silicon Mac.
+![Tiers](docs/screenshots/tiers.jpg)
+
+**See what it adds up to.**
+
+![Stats](docs/screenshots/stats.jpg)
+
+**Keep the lines that stuck.**
+
+![Commonplace](docs/screenshots/commonplace.jpg)
+
+## Get it
+
+Apple Silicon Macs. Download the ZIP from [Releases](https://github.com/trisslazaj/compendium/releases), move Compendium to Applications, then run this once (the app isn't signed by Apple):
 
 ```sh
-scripts/setup.sh     # installs the toolchain into .toolchain/, nothing system-wide
-./hutch run dev      # dev build, with its own data folder
-./hutch run build    # release build: build/stable-macos-arm64/Compendium.app
-./hutch run package  # release build zipped into artifacts/ to share (unsigned; prints the one step whoever opens it needs)
+xattr -dr com.apple.quarantine /Applications/Compendium.app
 ```
 
-`./hutch test` runs the tests and `./hutch run typecheck` checks types.
+Most sources need no key. Movies need a free [TMDB key](https://www.themoviedb.org/settings/api) and games a free [IGDB key](https://dev.twitch.tv/console/apps); paste them into Settings.
 
-The dev and release builds keep separate libraries and Keychain entries. To move a library between them, use Export Everything in one and Restore from a File… in the other.
+Your library stays on your Mac, and Export Everything moves it to another one. No account, no server, no sync, no tracking.
 
-To move to a new Mac: on the old one, Settings → Data → Export Everything…. On the new one, clone, run setup and build, open the app and choose Restore from a File… on the welcome screen (or later, on the Import screen). API keys don't travel, so paste them into Settings again.
+## Build it
 
-Built with [Electrobun](https://electrobun.dev), React and SQLite.
+```sh
+scripts/setup.sh     # the toolchain goes in .toolchain/, nothing system-wide
+./hutch run dev
+./hutch run build    # build/stable-macos-arm64/Compendium.app
+```
 
-## License
+All TypeScript: [Electrobun](https://electrobun.dev), React and SQLite. How it works is in [docs/SPEC.md](docs/SPEC.md); data sources are credited in [ATTRIBUTION.md](ATTRIBUTION.md).
 
-MIT
+MIT licensed.
