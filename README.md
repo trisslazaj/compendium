@@ -64,6 +64,6 @@ scripts/setup.sh     # the toolchain goes in .toolchain/, nothing system-wide
 ./hutch run test
 ```
 
-It's all TypeScript. [Electrobun](https://electrobun.dev) runs a Bun process that owns the database, the sources and backups, and shows a React interface in the Mac's own WebKit; the two talk over typed RPC. Every network request goes through one allowlist of source hosts. The full design is in [docs/SPEC.md](docs/SPEC.md).
+**Architecture.** TypeScript throughout. [Electrobun](https://electrobun.dev) hosts a Bun main process (SQLite, source adapters, backups) and a React UI in the system WKWebView, connected by a typed RPC channel. All outbound requests go through a single HTTP layer with a host allowlist. See [docs/SPEC.md](docs/SPEC.md) for the full specification.
 
 Data comes from TMDB, IGDB, Kitsu, MangaUpdates, Open Library, Hardcover, TVmaze, MusicBrainz and Last.fm; see [ATTRIBUTION.md](ATTRIBUTION.md). MIT licensed.
