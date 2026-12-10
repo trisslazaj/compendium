@@ -116,7 +116,7 @@ This section is for anyone proposing UI or visual design. Everything outside it 
 - **Cmd+K palette (the command bar):** empty, it is only the field. Typing shows the actions that fit the first word, or, once none does, search results ("In your library", then each source); a search never changes anything. A command shows as chips (action, title, amount) with a line under the field saying exactly what ↩ will do.
 - **Work detail:** a large cover and metadata. The entry panel holds status, progress stepper, rating with label, ♥, provisional, the "why" field, note, owned and dates. A "Start reread" action for completed entries. Below come the related strip and a history timeline. The page exists both for works in your library and for search hits that aren't.
 - **Browse:** medium group, sort, filters, 30 results, and a "More" button.
-- **Stats:** one scrolling page: a written portrait of the library with covers as the evidence, then the years with dated finishes; see [Stats](#stats).
+- **Stats:** one page of short lists in columns, the years as bars, a few odd facts and two shelves of covers; see [Stats](#stats).
 - **Import:** pick a source, then a review queue showing one item at a time: the raw line, its editable parsed fields, five candidate covers, and a progress bar. Ends with a commit summary.
 - **Settings:** API keys, each with a Test button and an on/off state per source. Editors for tier labels, media kinds, medium groups, palette prefixes and import abbreviations, a "start again from a preset" row, the data and backup folders, Export Everything, and theme.
 - **About:** the last group in Settings. The version, with SQLite, schema and database path folded under it, then "Data From": one row per source with what its terms ask us to say and a link to its site. The work page credits its own source.
@@ -1454,7 +1454,7 @@ Each data folder has its own `compendium.db`, covers, exports, snapshots and, un
 
 ## Stats
 
-Stats is one page with nothing to open: short lists in columns, the years as bars, a few odd facts and two shelves of covers. It isn't a dashboard and it isn't prose. It reads well with no dates at all, so a list imported without finish dates still gets its lists; the year parts appear once things have dated finishes. The backlog isn't counted in any of it: it's one row under Status. It's one call, `getStats`, in `src/core/stats.ts` (the call and the years), `src/core/statsPortrait.ts` (each section's list and its one number) and `src/core/statsOdds.ts` (the odd facts), with the wording rules in `src/core/statsWords.ts`. All of it is unit-tested against seeded databases (`tests/stats.test.ts`, `tests/stats-odds.test.ts`). The page is `src/ui/routes/Stats.tsx`, its pieces in `src/ui/routes/stats/`. Revision 7 adopted Stats as a year in covers and a written portrait followed; revision 15 replaced the portrait's sentences with this page.
+Stats is one page with nothing to open: short lists in columns, the years as bars, a few odd facts and two shelves of covers. It isn't a dashboard and it isn't prose. It reads well with no dates at all, so a list imported without finish dates still gets its lists; the year parts appear once things have dated finishes. The backlog isn't counted in any of it: it's one row under Status. It's one call, `getStats`, in `src/core/stats.ts` (the call and the years), `src/core/statsSections.ts` (each section's list and its one number) and `src/core/statsOdds.ts` (the odd facts), with the wording rules in `src/core/statsWords.ts`. All of it is unit-tested against seeded databases (`tests/stats.test.ts`, `tests/stats-odds.test.ts`). The page is `src/ui/routes/Stats.tsx`, its pieces in `src/ui/routes/stats/`. Revision 7 adopted Stats as a year in covers and a written portrait followed; revision 15 replaced the portrait's sentences with this page.
 
 **The page,** top to bottom:
 
@@ -1474,47 +1474,29 @@ Stats is one page with nothing to open: short lists in columns, the years as bar
   - **Status:** plain rows with no bars: Finished, In Progress (with caught up and hiatus), On Hold (with revisit), Dropped, and Waiting in the Backlog.
 - **Highest Rated:** a second shelf, everything at your top rating.
 
-**Computed but not shown.** Until revision 15 the page was a written portrait: a sentence or two per section, each over rows of covers, then the chosen year month by month. The core still writes all of it (`StatsSection.statement`, `detail` and `rows`; `StatsView.lede` and `months`) and the tests still check it, but the page uses only each section's `list` and `figure` and the year's covers. Removing what isn't shown is open work. What the core writes, in its old page order:
+**What the core sends** (`stats.ts`, `statsSections.ts`, `statsOdds.ts`): six sections (`top`, `ratings`, `creators`, `genres`, `decades`, `countries`), each a short `list` of counts, a `figure` for `top` and `ratings`, the rating `spread`, and `top`'s covers; plus the year bars and their notes, the chosen year's finishes, Odds and Ends and where things stand. A section with too little behind it is left out. Until revision 15 the page was a written portrait, sentences over rows of covers; revision 16 removed that code.
 
-| Section | What it says (the real library, as an example) | Covers | Shown when |
-|---|---|---|---|
-| The library | "237 things, mostly movies, games and manga." Then every kind counted, and where things stand: finished, in progress, on hold, dropped, waiting | Your favourite covers, blurred behind the sentences | Anything in the library |
-| Highest rated | "You've given five stars to 16 things, more than half of them games." Kinds compared by average: highest and lowest | A row per kind: everything at its top rating, filled to eight with four stars and up (not-loved first: the loved have their own row) | One rating; a kind's row needs 3 ratings; the comparison needs 2 kinds with 5 ratings each |
-| Loved | "You've loved 14 things, all of them movies." How many also have five stars, where most of the rest sit, and the lowest rated of them | Every loved entry | One ♥ |
-| How you rate | "You rate generously: most of your ratings land between 3½ and 4½ stars." The count and average, the most common rating with your own tier label for it, the lowest | One row of nine thin bars, ★ to ★★★★★, the common run in the accent | 5 ratings; "generously" (average 3.75 or more) or "harshly" (2.5 or less) and the bars need 10. "Most" is the narrowest run of one to three neighbouring ratings holding 60% |
-| Who you return to | "You come back to Capcom Development Division 1 most often: eight games." Who comes next, and "Nothing by FromSoftware or Denis Villeneuve is rated under 4½ stars." | A block per creator: their works, average, how many more wait in the backlog | Creators with 3 works you've spent time on (2 when fewer than two have 3); "Nothing by … under" needs 3 ratings, all 4½ or more |
-| Genres | "Adventure is what you have most of; Role-playing (RPG) is what you rate highest." Counts, the top genre's average, the lowest | The highest-rated genre's best; examples of the commonest | 10 works with genres; "rate highest" needs max(5, 5% of all ratings) in a genre and two such genres; "lowest" needs three and 0.25 stars under your average |
-| When it's from | "More of it is from the 2010s than any other decade." Decade counts, the oldest, and a decade that rates higher | The oldest few, with their years | 10 works with a release year across 2 decades; a decade's average needs 5 ratings and 0.2 stars over yours |
-| Where it's from | "Most of it comes from the United States and Japan." Counts by country, and how many have none | The works from the other countries, grouped under each country's name | Countries known for 10 works and at least half the library, 2 countries |
-| The backlog | "90 things are waiting in the backlog, nearly half of them movies." Kinds, the ones by creators you already rate highly (four stars on average over 2 ratings), and what's waited longest when that's a month or more | Those by creators you rate highly first, then by date added | One backlog entry |
-| Finishing | "You've dropped 2 things and finished 129." Or what you've finished more than once, or "finished 129 things and dropped none" | Finished more than once (×3), and dropped | A reread or a drop, or 20 finished |
-
-Rules the portrait keeps:
+Rules the lists keep:
 
 - **Creators** are matched by name, case and spacing aside, once per work (credited as author and artist is one). Publishers never count, whatever the case of the role. A creator counts the works you've spent time on, not the backlog. Two people credited on exactly the same works read as one: "Anthony Russo and Joe Russo".
 - **Genres** group case-insensitively and show in their most common spelling. Tags aren't used: they mix themes with source bookkeeping ("series:…", "form:novel").
-- **Countries** come from ISO codes ("US" → "the United States"; old codes like "SU" keep their old name, "the Soviet Union").
-- **Repeats:** a row that only needs examples (the commonest genre) prefers covers not already shown higher up the page.
+- **Countries** come from ISO codes ("US" → "United States"; old codes like "SU" keep their old name, "Soviet Union"). Ties sort by the name shown.
 
-**By year,** for the years with a dated finish, the core also writes:
-
-- **A lede** about that year: "You finished five things in 2026: three books and two games.", then who got five stars, how many you loved, and how many things started that year you haven't finished.
-- **Months**, newest first: the covers finished each month, up to now for the current year. A run of empty months folds into one quiet row ("February–November").
-- **"Sometime in <year>"**, a last row after the months, for finishes dated only by the year (see "Partial dates" under [Data model](#data-model)). A finish dated to a month goes in that month, before the month's dated days.
+**The chosen year's finishes** come newest month first, then the ones dated only by the year ("Sometime in <year>"; see "Partial dates" under [Data model](#data-model)). A finish dated to a month goes in that month, before the month's dated days. The shelf shows them in that order.
 
 A "finish" is an entry with a `finished_on` that was completed at least once (completed now, or completed before a reread or a later drop). The year comes from the first four characters of `finished_on`, whatever its precision. Groups include the trailing "Other", so custom kinds you haven't placed still count, and nouns ("3 podcasts") come from the kind registry.
 
 **Provisional ratings** count in nothing rating-based unless you ask. The page offers the choice only when the library has any: a quiet line under the Ratings bars, "2 provisional ratings aren't counted. Count Them". The choice and the year are remembered while the app is open.
 
-**Words.** Zero to nine are words, 10 and up numerals, and numbers that share a sentence share a style ("16 things: 6 movies…", never "16 things: six movies…"). One to three things are named rather than counted. Whole stars alone are words ("five stars"), halves and ranges numerals ("4½ stars", "between 3½ and 4½ stars"), averages one decimal. Shares are words ("all", "most", "more than half", "nearly half", "about a third"), and below a third nothing is said. No exclamation marks and no flattery.
+**Words.** The year bars' notes count the way the rest of the app does: zero to nine are words, 10 and up numerals.
 
 **[Not built yet]** from the earlier panel plan: progress steps per week, and backlog added against finished per month.
 
-**Undated entries.** Imported entries with no finish date count everywhere in the portrait, but in no year or month until they get a date. Letterboxd diary dates are real, so they do count.
+**Undated entries.** Imported entries with no finish date count in every list, but in no year or month until they get a date. Letterboxd diary dates are real, so they do count.
 
 **Dates in stats.** `finished_on` is already a local calendar date, so months and years are read straight from it. Event timestamps (UTC) are shown in local time.
 
-**SQL limits.** The app and the tests use the same SQLite (macOS's, 3.51 on macOS 26), so SQL that passes the tests runs in the app. Keep to features in 3.45, the minimum the startup check allows. The portrait reads every entry with its work once (one query) and does the counting in TypeScript, which keeps each rule in one readable place; the year part is plain SQL by year.
+**SQL limits.** The app and the tests use the same SQLite (macOS's, 3.51 on macOS 26), so SQL that passes the tests runs in the app. Keep to features in 3.45, the minimum the startup check allows. Stats reads every entry with its work once (one query) and does the counting in TypeScript, which keeps each rule in one readable place; the year part is plain SQL by year.
 
 ## Security, secrets, attribution and open-sourcing
 
@@ -1676,7 +1658,7 @@ compendium/
 │  │  ├─ works.ts entries.ts       # works and overrides; entries, events, automatic dates, tier ranks
 │  │  ├─ library.ts                # library cards, medium groups with "Other", tiers, moveInTier
 │  │  ├─ home.ts                   # Home shelves, Lately and the paged Diary
-│  │  ├─ stats.ts                  # Stats: getStats and the year part (statsPortrait.ts, statsWords.ts: the portrait, its words)
+│  │  ├─ stats.ts                  # Stats: getStats and the year part (statsSections.ts: the lists; statsOdds.ts: Odds and Ends)
 │  │  ├─ relations.ts              # series, links, link suggestions, "more from"
 │  │  ├─ roughlyWhen.ts            # undated finished entries and rough dates
 │  │  ├─ kinds.ts customKinds.ts   # zod vocabulary; custom kinds stored, saved, adopted

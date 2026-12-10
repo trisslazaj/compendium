@@ -7,7 +7,7 @@
 import type { StatsFact } from "../shared/rpc";
 import { avgStars } from "./statsWords";
 
-/** What a fact needs to know about one entry. statsPortrait's Item has all of it. */
+/** What a fact needs to know about one entry. The Item that statsSections.ts reads has all of it. */
 export interface OddsItem {
 	title: string;
 	/** Half-stars × 2 as Stats counts it: null when unrated (or provisional and not asked for). */

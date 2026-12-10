@@ -296,11 +296,11 @@ describe("custom kinds through the core API", () => {
 		expect(home.lately[0]!.cards[0]!.text).toContain("Finished");
 		expect(home.lately[0]!.cards[0]!.short).toBe("Finished · ★★★★½");
 
-		// Tiers and Stats keep it (in Other), and Stats talks about it in plain words.
+		// Tiers and Stats keep it (in Other).
 		const t = await core.tiers({ lovedOnly: false });
 		expect(t.tiers.find((s) => s.rating === 9)!.groups.find((g) => g.id === "_other")!.cards.map((c) => c.title)).toEqual(["Serial"]);
 		const stats = await core.getStats({ year: 2026, includeProvisional: false });
-		expect(stats.lede).toStartWith("You finished one podcast in 2026.");
+		expect(stats.yearCounts.find((y) => y.year === 2026)!.kinds).toEqual([{ kind: "podcast", n: 1 }]);
 
 		// Moving a work there with the kind picker works too.
 		const book = (await core.addManual({ work: { title: "Catan", kind: "book" }, status: "backlog" })) as { workId: string };
@@ -377,7 +377,7 @@ describe("custom kinds through the core API", () => {
 		expect(lib.cards[0]).toMatchObject({ kind: "visual_novel", groupId: "_other" });
 		expect((await core.getLibraryMeta({})).groups.at(-1)!.kinds).toEqual(["visual_novel"]);
 		expect((await core.tiers({ lovedOnly: false })).tiers[0]!.groups.at(-1)!.cards).toHaveLength(1);
-		expect((await core.getStats({ year: 2026, includeProvisional: true })).lede).toContain("one visual novel");
+		expect((await core.getStats({ year: 2026, includeProvisional: true })).yearCounts.find((y) => y.year === 2026)!.kinds).toEqual([{ kind: "visual_novel", n: 1 }]);
 		expect((await core.getHome({})).lately[0]!.cards[0]!.text).toContain("Finished");
 		expect((await core.getWork({ workId }))!.work.kind).toBe("visual_novel");
 		// Editing other fields is fine; moving to another unknown kind isn't.

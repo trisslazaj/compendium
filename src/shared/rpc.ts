@@ -407,7 +407,7 @@ export interface DiaryPage {
 	next: string | null;
 }
 
-// --- Stats (src/core/stats.ts, statsPortrait.ts) ---
+// --- Stats (src/core/stats.ts, statsSections.ts, statsOdds.ts) ---
 
 export interface StatsMonth {
 	month: string; // YYYY-MM, or YYYY for the "Sometime in 2019" row
@@ -415,20 +415,8 @@ export interface StatsMonth {
 	cards: EntryCard[];
 }
 
-/** One part of the all-time portrait, in page order. Sections with too little to say are left out. */
-export type StatsSectionId = "library" | "top" | "loved" | "ratings" | "creators" | "genres" | "decades" | "countries" | "backlog" | "endings";
-
-/** A row of covers under a section's sentences: the evidence. */
-export interface StatsRow {
-	key: string; // unique within its section
-	/** "Games", "Christopher Nolan", "Role-playing (RPG)"; null for a row that needs no name. */
-	label: string | null;
-	/** Under the label: "50 rated · 4.2 average". */
-	sub: string | null;
-	/** What each cover's caption shows under its title. */
-	caption: "rating" | "year" | "kindYear" | "times";
-	cards: EntryCard[];
-}
+/** A part of Stats about the whole library: Highest Rated, Ratings, and the lists of the grid. */
+export type StatsSectionId = "top" | "ratings" | "creators" | "genres" | "decades" | "countries";
 
 /** One bar of the rating spread: how many entries have this rating (2–10, half-stars × 2). */
 export interface StatsSpreadBar {
@@ -436,25 +424,22 @@ export interface StatsSpreadBar {
 	n: number;
 	/** Your tier label for the rating ("excellent at what it's trying to be"). */
 	label: string;
-	/** Inside the range the statement says most ratings fall in. */
+	/** Inside the narrowest run of ratings that holds most of them (one to three bars). */
 	common: boolean;
 }
 
 export interface StatsSection {
 	id: StatsSectionId;
-	/** The sentence the section is about, set large: "You've loved 14 things, all of them movies." */
-	statement: string;
-	/** One to three plain sentences under it; "" when there's nothing to add. */
-	detail: string;
-	rows: StatsRow[];
+	/** "top" and "ratings": the section as one number and what it counts, "15" + "with five stars", "4.0" + "average of 134 ratings". */
+	figure: { value: string; label: string } | null;
 	/** "ratings" only, with ten or more ratings: one bar per rating from ★ to ★★★★★. */
 	spread: StatsSpreadBar[] | null;
-	/** The section as one number and what it counts: "15" + "with five stars", "4.0" + "average of 134 ratings". */
-	figure: { value: string; label: string } | null;
+	/** "top" only: the Highest Rated shelf, everything at your top rating filled up with four stars and more. */
+	cards: EntryCard[];
 	/**
-	 * The section as a short list of counts, at most six rows: kinds, creators, genres, decades
-	 * (newest first), countries. A longer list ends in one row for the rest ("Other", "Earlier",
-	 * "Elsewhere"), except where a work can be in several rows (creators, genres). Empty when it isn't a list.
+	 * The section as a short list of counts, at most six rows: creators, genres, decades (newest
+	 * first), countries. A longer list ends in one row for the rest ("Earlier", "Elsewhere"), except
+	 * where a work can be in several rows (creators, genres). Empty when it isn't a list.
 	 */
 	list: StatsCount[];
 }
@@ -493,7 +478,7 @@ export interface StatsYear {
 export interface StatsView {
 	/** Nothing in the library at all. */
 	empty: boolean;
-	/** How many things are only waiting in the backlog: the portrait doesn't count them. */
+	/** How many things are only waiting in the backlog: nothing else on the page counts them. */
 	backlog: number;
 	/** Where what you've spent time on stands, the empty ones left out. In progress includes caught up and on hiatus; on hold includes "revisit". */
 	standing: { key: "completed" | "in_progress" | "on_hold" | "dropped"; n: number }[];
@@ -501,21 +486,15 @@ export interface StatsView {
 	yearCounts: StatsYear[];
 	/** Odds and Ends: facts nothing else on the page says, in the order of preference (src/core/statsOdds.ts). The backlog isn't counted. */
 	odds: StatsFact[];
-	/** Part 1, all time, needing no dates: the portrait, in page order. */
+	/** All time, needing no dates: the sections with enough to go on, found by id. */
 	sections: StatsSection[];
-	/** A few favourite covers (highest rated, loved), blurred behind the opening sentences. */
-	hero: EntryCard[];
 	/** Provisional ratings in the library; the page offers to count them only when there are any. */
 	provisional: number;
 
-	/** Part 2, by year: the chosen year, or null when nothing finished has a date. */
+	/** By year: the chosen year, or null when nothing finished has a date. */
 	year: number | null;
 	years: number[]; // years with a dated finish, newest first
-	/** What the year amounted to, one sentence: "You finished five things in 2026: three books and two games."; "" with no year. */
-	yearSay: string;
-	/** That sentence and the ones after it (five stars, loved, started, steps); "" with no year. */
-	lede: string;
-	months: StatsMonth[]; // newest first; empty months included (the page folds runs of them)
+	months: StatsMonth[]; // newest first; empty months included (the page puts them all on one shelf)
 	undated: number; // completed entries with no finish date (the same rule as Roughly when?)
 	/** "128 finished things have no date, so the year is incomplete."; null when none are undated. */
 	undatedLine: string | null;

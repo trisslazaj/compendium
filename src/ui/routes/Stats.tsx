@@ -20,7 +20,7 @@ import { yearCards, Years, YearShelf } from "./stats/ByYear";
 // years as bars (point at one for a note about it) beside a few odd facts about the library; then the shelf of the year you choose, a
 // grid of short lists (ratings, genres, creators, decades, countries, where things stand) and the
 // shelf of what you rate highest. The backlog isn't counted: it's one row. The counts come from
-// the core (src/core/stats.ts, statsPortrait.ts and statsOdds.ts); the pieces are in routes/stats/.
+// the core (src/core/stats.ts, statsSections.ts and statsOdds.ts); the pieces are in routes/stats/.
 
 // The year and the provisional choice survive leaving Stats and coming back.
 const memory: { year: number | null; includeProvisional: boolean } = { year: null, includeProvisional: false };
@@ -65,7 +65,7 @@ export function StatsPage() {
 	const top = part("top");
 
 	// The selection is the covers on the page's two shelves: the year's, then the highest rated.
-	const best = useMemo(() => (top?.rows[0]?.cards ?? []).map((c) => ({ ...c, key: `top/${c.entryId}` })), [top]);
+	const best = useMemo(() => (top?.cards ?? []).map((c) => ({ ...c, key: `top/${c.entryId}` })), [top]);
 	const items = useMemo(() => (view ? [...yearCards(view), ...best] : []), [view, best]);
 	const openWork = useOpenWork();
 	const sel = useGridSelection(items, { onOpen: (c) => void openWork(c.workId), openOnClick: true });

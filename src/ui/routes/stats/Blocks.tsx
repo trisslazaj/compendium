@@ -4,7 +4,7 @@ import { stars } from "../../lib/format";
 
 // The pieces of Stats' grid (routes/Stats.tsx): a block is a small heading over one short list of
 // counts, one chart, or a few rows of plain facts. Nothing opens and nothing is explained in prose;
-// the core picks what's in each (src/core/statsPortrait.ts, statsOdds.ts).
+// the core picks what's in each (src/core/statsSections.ts, statsOdds.ts).
 
 /** One block: its name, the one number that sums it up beside the name, and what's under them. */
 export function Block({ title, note, wide, children }: { title: string; note?: string; wide?: boolean; children: ReactNode }) {

@@ -187,12 +187,19 @@ describe("stats with dates of mixed precision", () => {
 		return s;
 	}
 
-	test("a year-only finish counts toward its year: the tabs and the lede", () => {
+	test("a year-only finish counts toward its year: the tabs and the year's bar", () => {
 		const { db, clock } = seeded();
 		const v = getStats(db, { year: 2019, includeProvisional: false }, clock);
 		// Only years with a dated finish: the current year isn't added when nothing in it has a date.
 		expect(v.years).toEqual([2019, 2017]);
-		expect(v.lede).toBe("You finished four things in 2019: two books, one manga and one game. Month got five stars. You loved one of them.");
+		expect(v.yearCounts.find((y) => y.year === 2019)).toEqual({
+			year: 2019,
+			n: 4,
+			kinds: [{ kind: "book", n: 2 }, { kind: "manga", n: 1 }, { kind: "game", n: 1 }],
+			genres: [],
+			average: "4.5",
+			fives: 1,
+		});
 		expect(v.undated).toBe(1);
 	});
 
