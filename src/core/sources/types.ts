@@ -44,7 +44,7 @@ export interface SourceHttp {
 
 export interface SourceContext {
 	http: SourceHttp;
-	/** API keys from the Keychain (or the dev .env fallback). Never log these. */
+	/** API keys from the Keychain. Never log these. */
 	secret(account: SecretAccount): Promise<string | null>;
 	/** Store a non-secret value (e.g. IGDB token expiry) in settings. */
 	setSecret?(account: SecretAccount, value: string): Promise<void>;

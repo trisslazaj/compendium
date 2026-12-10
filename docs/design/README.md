@@ -148,15 +148,15 @@ The app doesn't port the letter keys, h j k l, `.`, − or `/` above: it has ten
 
 ## Changes the mock proposes to the spec
 
-These aren't in SPEC.md yet. Fold them in, or drop them, when M1 starts:
+The proposals this mock made, and where each one landed in SPEC.md:
 
 1. **A Home view** at the top of the sidebar: the Continue shelf, the Lately diary, and the Recently Finished and Up Next shelves (the app later dropped Recently Finished: finishes show in Lately). The view shortcuts become ⌘1–⌘7 (Home first) instead of ⌘1–⌘6.
 2. **Space for Quick Look**, a preview that opens only when you ask, so it doesn't break the no-modals rule. *Adopted: SPEC "Quick Look", with an edit row (status, stars, ♥) the mock doesn't have.*
-3. **No stars on Library grid cards.** Ratings show in the list view, Tiers, Home's Lately cards ("Finished · ★★★★½") and Quick Look. The spec lists "small stars and ♥" on cards.
+3. **No stars on Library grid cards.** Ratings show in the list view, Tiers, Home's Lately cards ("Finished · ★★★★½") and Quick Look. The spec lists "small stars and ♥" on cards. *Adopted: a grid card shows stars only when the Library is sorted by rating.*
 4. **"All" is the first status tab**, not the last, and statuses with zero entries are hidden. *Adopted: SPEC "Library".*
 5. **Medium chips become an "All Media" popup** in the scope bar. *Adopted: SPEC "Library".*
 6. **Stats is a year in covers with a written summary,** instead of "one scrolling page of eight panels". The mock covers the Activity panel's idea. *Adopted in SPEC revision 7; the app has since grown it into a written portrait of the whole library, with the year in covers as its second part (see the Screens table and SPEC "Stats"). The mock still shows only the year.*
-7. **Mouse:** single click selects and double-click opens (as in Photos and Finder). Shelves, strips, diary rows and links open on a single click.
+7. **Mouse:** single click selects and double-click opens (as in Photos and Finder). Shelves, strips, diary rows and links open on a single click. *Adopted: SPEC "Library".*
 
 ## Not designed yet
 

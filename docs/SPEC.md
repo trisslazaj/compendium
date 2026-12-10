@@ -1,6 +1,6 @@
 # Compendium — Spec
 
-Revision 15 · Dec 5, 2026 · trisslazaj · v1 plus kinds as data, presets, fuzzy dates, Export Everything, the Commonplace's notes and their map, Pick, Where to Find and Tiers as an index of your nine definitions, and a design pass over every screen
+Revision 16 · Dec 10, 2026 · trisslazaj · v1 plus kinds as data, presets, fuzzy dates, Export Everything, the Commonplace's notes and their map, Pick, Where to Find and Tiers as an index of your nine definitions, a design pass over every screen, and About with every source's credit
 
 Revision 2 folds in a research pass over the Nov 5 draft. Tauri plugin source was read, keyless APIs were called live, image encoding was tested in a real WebKit view on the target Mac, and the whole spec was reviewed for gaps. **Items marked [Open] are undecided.** See [Open decisions](#open-decisions). [Changes from the Nov 5 draft](#changes-from-the-nov-5-draft) lists what moved and why. Revision 3 records the decisions made after that review: the app identifier, one group for light and web novels, one entry per work, a lossless COMPENDIUM export, and the native-layer language constraint. Revision 4 replaces Tauri with Electrobun, so the whole app is TypeScript, after a hands-on test; see [Platform layer](#platform-layer). Revision 5 keeps the toolchain inside the repo folder, makes the repo private until v1, and adds moving to a new Mac (see [Moving to a new Mac](#moving-to-a-new-mac)). Revision 6 settles the visual direction (decision 7): clean and Mac-native, with a clickable reference in `docs/design/`, and the doorway app icon in `assets/icon/`. Revision 7 brings the spec in line with the code after four more commits. The app is now meant to work for anyone who clones it (see [Goals](#goals) and [Non-goals](#non-goals)): kinds are data and you can add your own, a new library picks a preset, and tier labels, medium groups, abbreviations and palette prefixes are edited in Settings. It also adds the work page's related sections, a Diary page, drag to rank inside a tier, dates that can be just a year or a month with a "Roughly when?" pass, Export Everything with restore from a ZIP or JSON, a packaging script, and [Dev and stable builds](#dev-and-stable-builds). Promises the code doesn't keep yet are marked **[Not built yet]** instead of being removed. The Home view and Stats as a year in covers, proposed in `docs/design/`, are built, so this revision describes them as adopted. Revision 8 adds the Commonplace: notes (a quote, a thought, a pasted picture, a link) attached to any number of works, with their data (migration 006), core calls, backups and two new sidebar views, Commonplace and Map, whose screens are **[Not built yet]**; the views move to ⌘1–⌘9 and Settings to ⌘,. Revision 9 adds [Pick](#pick) (one work to start, chosen from your own ratings, on ⌘0) and Where to Find (search links by kind, on the work page and on Pick, edited in Settings). Revision 10 redraws [Tiers](#tiers) as one wall that fits the window, where a cover's size is its rating; a tier opens to full size in place. Revision 11 folds the Map into the [Commonplace](#commonplace): notes can be related to each other (migration 007), the Commonplace gets a second view, the map, which draws your notes and only the lines you made between them, and the computed graph of works (with its sidebar view, `/map`, `graph.ts` and `getGraph`) is gone. The views are ⌘1 to ⌘9 down the sidebar again: Browse is ⌘5 and Pick ⌘6. Revision 12 makes relating something you do by hand everywhere in the Commonplace: on the wall a note lists the notes it's related to and any two can be tied with a thread from a card's corner, and the map becomes one cluster of cards as big as what they say, with threads you can cut where they hang. Revision 13 turns the Commonplace's wall of cards into a list, one reading column with dates in the margin, so it no longer looks like the map (the toolbar says List | Map), and lets the map's cards be collapsed to a line each. Revision 14 redraws [Tiers](#tiers) again, as an index: your nine definitions in order under a header you can change ("How I rate things", with an engraving shaped by how your ratings fall), each opening to its works by medium, in your order, by title or by when you last rated them. It replaces revision 10's wall of covers sized by rating. Revision 15 records a design pass over every screen: the toolbar names the page, there is one page frame and three headings, covers are sized by their role, text that explained the app is cut, and a change moves things instead of swapping the screen. [Stats](#stats) is no longer a written portrait: it's one page of short lists in columns, the years as bars, a few odd facts and two shelves. [Tiers](#tiers) sets its scale in two columns beside a wave that follows the tier you're on, with three columns about how you rate under it. [Pick](#pick) shows the next best candidates under the pick, the Library's All tab leads with In Progress, the [work page](#work-detail) puts your record under the title, and export, backups and restore move from Import to Settings.
 
@@ -119,7 +119,7 @@ This section is for anyone proposing UI or visual design. Everything outside it 
 - **Stats:** one scrolling page: a written portrait of the library with covers as the evidence, then the years with dated finishes; see [Stats](#stats).
 - **Import:** pick a source, then a review queue showing one item at a time: the raw line, its editable parsed fields, five candidate covers, and a progress bar. Ends with a commit summary.
 - **Settings:** API keys, each with a Test button and an on/off state per source. Editors for tier labels, media kinds, medium groups, palette prefixes and import abbreviations, a "start again from a preset" row, the data and backup folders, Export Everything, and theme.
-- **About:** attribution for every source. **[Not built yet]**: Settings ends with a "This Build" group (version, channel, SQLite, schema, database path), and the work page credits its source, but there is no About screen.
+- **About:** the last group in Settings. The version, with SQLite, schema and database path folded under it, then "Data From": one row per source with what its terms ask us to say and a link to its site. The work page credits its own source.
 
 **States to design.**
 
@@ -143,7 +143,7 @@ This section is for anyone proposing UI or visual design. Everything outside it 
 - Card sizes and ratios as above, with titles at most 2 lines.
 - Covers render only from local files.
 - No modals for routine events.
-- The TMDB logo and attribution sentence, and the Last.fm AudioScrobbler badge, must appear somewhere sensible (About plus the relevant detail pages).
+- TMDB's approved logo sits beside its attribution sentence in About. Last.fm's terms ask for a "powered by AudioScrobbler and Last.fm" logo but no longer publish one, so About says it in text and links to Last.fm.
 
 ## Data model
 
@@ -565,7 +565,7 @@ A preset is a named starting point for three settings: tier labels, medium group
 3. **Source signals.**
    - Hardcover `book_category_id`: 9 = web novel, 10 = light novel, 4 = comic, anything else = book.
    - TMDB movie vs tv.
-   - The anime/manga source's format and media-type fields **[Open: decision 2]**.
+   - Kitsu's manga `subtype` (manhwa, manhua, novel) and anime subtype.
 4. **Heuristic for an ambiguous "novel"** (MangaUpdates type `Novel` can't tell the two apart): country of origin KR or CN → web_novel; JP with a light-novel imprint publisher → light_novel; otherwise web_novel. A kind from this rule shows as a guess on the palette row's badge, and you can change it on the detail page at any time.
 
 **Provisional ratings.** A provisional rating, like TBATE at Vol. 8.5, shows as `~★★★★` with a dashed cover border. Stats leaves provisional ratings out of anything rating-based unless you count them (a line on the page, there only when you have any). When you mark the entry completed, Compendium asks once whether to keep or change the rating, then clears the flag.
@@ -608,7 +608,7 @@ Each kind has one primary source and at most one fallback, and every source sits
 export type Kind = 'movie' | 'show' | 'anime' | 'manga' | 'manhwa' | 'manhua'
   | 'light_novel' | 'web_novel' | 'book' | 'comic' | 'game' | 'album';
 export type SourceId = 'tmdb' | 'igdb' | 'hardcover' | 'openlibrary' | 'mangaupdates'
-  | 'musicbrainz' | 'lastfm' | 'manual' /* | anime/manga source, decision 2 */;
+  | 'musicbrainz' | 'lastfm' | 'kitsu' | 'tvmaze' | 'manual';
 export type Unit = 'episode' | 'chapter' | 'volume' | 'page' | 'track' | 'none';
 export type BrowseSort = 'trending' | 'popular' | 'top_rated' | 'new';
 
@@ -684,27 +684,13 @@ The search order per kind lives in `src/core/sources/registry.ts` (`SEARCH_ORDER
 
 **Progress chips:** `Ch. 249`, `Ep. 12`, `S4 E1`, `Vol. 8.5`, `p. 123`.
 
-### Anime and manga source [Open: decision 2]
+### Kitsu and TVmaze: anime, manga and keyless shows (decision 2)
 
-AniList was the planned primary source. It is dropped. Its terms now say: *"Use of the AniList API within competing, non-complementary services of the same nature is prohibited. This includes, but is not limited to, anime and manga list or tracker services. The restriction applies to all data provided through the API, including both user data and media data."* The authorisation-on-request route was removed.
+AniList was the planned primary source and is dropped: its terms now ban list and tracker apps, media data included.
 
-A replacement is chosen before M2. It must:
-
-- Allow use in a personal list/tracker app, in writing.
-- Cover anime, manga, manhwa and manhua, with covers.
-- Ideally tell light novels from web novels.
-- Expose relations (adaptations, sequels) for suggested links.
-- Be free and keyless, or use a free key.
-- Have a documented rate limit.
-
-Candidates to evaluate:
-
-- MyAnimeList's official API (free client ID)
-- Kitsu (keyless)
-- MangaDex (manga, manhwa and manhua only; keyless)
-- TMDB, already integrated, which covers anime shows and films
-
-Jikan is excluded because it scrapes MyAnimeList.
+- **Kitsu** covers anime, manga, manhwa, manhua and light novels. Keyless JSON:API at `kitsu.app`, images on `media.kitsu.app` (older records still use the `kitsu.io` hosts). No documented rate limit, so 2 requests a second. Anime and manga ids are separate number spaces, stored as `anime:41084` or `manga:8`. The manga `subtype` decides the kind; oneshots and OEL count as manga.
+- **MangaUpdates** is the fallback for manga, manhwa, manhua and light novels, and the primary for web novels (below).
+- **TVmaze** finds shows until a TMDB key is added. Keyless, data CC BY-SA 4.0, at least 20 calls per 10 seconds per IP. The work page's link back is its credit.
 
 ### TMDB: movies and shows
 
@@ -723,7 +709,7 @@ Jikan is excluded because it scrapes MyAnimeList.
   - `https://image.tmdb.org/t/p/w500{poster_path}` for full size.
   - `w342` for grid thumbnails (150 px cards at 2x).
   - `w92` for palette rows.
-- **Anime overlap:** this depends on decision 2. If the new anime source covers anime TV, show search hides TMDB results with genre 16 (Animation) and `original_language = ja`, with a "show anyway" toggle.
+- **Anime overlap:** anime comes from Kitsu, so TMDB show search hides results with genre 16 (Animation) and `original_language = ja`.
 - **Terms:**
   - TMDB data may not be cached longer than 6 months, so library works from TMDB get a rolling background refresh after 5 months, a few per launch.
   - Attribution uses the Terms §3 sentence: "This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB." It sits next to an approved TMDB logo, less prominent than the app's own branding.
@@ -881,7 +867,7 @@ Anything in your library is stored on disk and works offline. Only search and br
 | Cover Art Archive | 5 per second | No documented limit; polite |
 | Open Library | 1 per second (3 with a contact User-Agent) | Documented |
 | MangaUpdates, Last.fm | 1 per second | Polite ceiling |
-| Anime/manga source | **[Open: decision 2]** | |
+| Kitsu, TVmaze | 2 per second | Kitsu documents no limit; TVmaze allows 20 per 10 s |
 
 **Failures.**
 
@@ -942,7 +928,7 @@ Home is now the first view (see [Home](#home)); the heading keeps its old name s
   - Date Added was dropped: on a real library it was the import order (236 of 237 entries arrived in two imports), so it said nothing that Updated doesn't.
 - **List view:** a table with thumbnail, title, kind, year, status, progress, rating, ♥ and updated. It uses the same sort as the wall: the Title, Year, Rating and Updated headings choose it (and flip it), the others are plain headings.
 - **Filter field** in the toolbar: filters the current tab through `works_fts` (titles, alternative titles and creators; one or two letters match titles and alternative titles only), the same match as the command bar's "In your library".
-- **Clicking or Enter** opens the full detail page; double-click too. Space is [Quick Look](#quick-look).
+- **Clicking** selects a card and **double-click or Enter** opens its work page, as in Photos and Finder. Space is [Quick Look](#quick-look).
 - **No status bar:** a card's full summary is in Quick Look and on the work page. Short confirmations and the rate-limit line float in a small pill at the bottom of the content, only while there's something to say.
 - **Progress:**
   - +1 progress on hover for In progress and Caught up covers, or `+` on the selected one.
@@ -1096,7 +1082,7 @@ The bar has two jobs, kept apart: **plain text searches**, and **everything that
 - **Paging:** 30 results per page, assembled across source pages, with a "More" button. No infinite scroll.
 - **Cards:** an "in library" badge (matched through `work_ids`, falling back to normalised title + year + kind), and a round + that adds to the backlog. Opening a card (its catalogue page) offers the other statuses.
 - **Music:** a tag field with suggestions (hip-hop, k-pop, jazz, and so on), backed by Last.fm.
-- **Light & Web Novels:** light novels browse through the anime/manga source (decision 2); web novels have no browse source.
+- **Light & Web Novels:** light novels browse through Kitsu; web novels have no browse source.
 - **Memory:** the last filters used are remembered per medium group.
 
 ### Pick
@@ -1548,7 +1534,9 @@ The repo stays local at first, then becomes a private GitHub repo, and goes publ
      - `musicbrainz.org`, `coverartarchive.org`
      - `archive.org` and any `*.archive.org` host (Cover Art Archive and Open Library covers both redirect through them)
      - `ws.audioscrobbler.com`
-     - the anime/manga source's hosts **[Open: decision 2]**
+     - `lastfm.freetls.fastly.net` (Last.fm images)
+     - `kitsu.app`, `kitsu.io`, `media.kitsu.app`, `media.kitsu.io`
+     - `api.tvmaze.com`, `static.tvmaze.com`
 2. **Strict CSP** on the window, as a `<meta>` tag in `src/ui/index.html`:
    - `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' appdata: data:; font-src 'self'; connect-src 'self' ws://localhost:* ws://127.0.0.1:*; object-src 'none'; base-uri 'none'; form-action 'none'`
    - The `ws://` entries are Electrobun's internal channel (confirmed working at M0). Only Vite's dev server relaxes the policy; release builds ship it as written.
@@ -1566,7 +1554,6 @@ The repo stays local at first, then becomes a private GitHub repo, and goes publ
 | igdb_access_token | IGDB | Fetched by the app; its expiry is stored in settings |
 | hardcover_token | Hardcover | Hardcover → Account → API keys, `read:catalog` scope |
 | lastfm_api_key | Last.fm | Last.fm API account page |
-| (anime/manga source, if keyed) | decision 2 | |
 
 **How keys are stored.** Keys are written and read with macOS's `/usr/bin/security` tool. Secrets go in on stdin, never as arguments, so they never appear in process listings. The trade-off: items written by that tool can be read back by it without a prompt, so any program running as you could read them the same way. In exchange there are no "allow access" prompts after rebuilds. For personal API keys that's acceptable.
 
@@ -1574,19 +1561,17 @@ The repo stays local at first, then becomes a private GitHub repo, and goes publ
 
 **Dev mode.**
 
-- In dev builds only, keys can come from `.env.development.local`, read explicitly by the main process when the channel is `dev`. Release builds never read env files.
-- Nothing from env files goes into the UI bundle: there are no `VITE_*` variables.
-- `.env.example` is committed with empty values.
-- A build check scans the built app for anything that looks like a token.
+- Dev builds use their own Keychain service and data folder, so testing never touches your real keys or library.
+- Keys only ever come from the Keychain. No build reads env files and there are no `VITE_*` variables, so nothing secret can reach the UI bundle. (Earlier revisions planned a dev `.env` fallback, a committed `.env.example` and a token scan of the built app; none were needed.)
 
 **.gitignore:** `.env*` (except `.env.example`), `*.db`, `covers/`, `cache/`, `exports/`, `*.zip`, `fixtures/private/`, `build/`, `dist/`, `.hutch/`, `.toolchain/`. `hutch.lock` is committed.
 
 **Pre-commit hook (from M0).** gitleaks is a secret scanner. `.githooks/pre-commit` runs `gitleaks git --pre-commit --staged`, which blocks any commit containing something that looks like an API key or password. That matters because when the repo goes public, its whole history goes public too. `scripts/setup.sh` downloads a pinned gitleaks binary into `.toolchain/` and turns the hook on (`git config core.hooksPath .githooks`), so no Homebrew install is needed.
 
-**Attribution.** An About screen and a README "Data sources" section credit every source:
+**Attribution.** Settings → About and `ATTRIBUTION.md` credit every source:
 
 - **TMDB:** the TMDB logo and the Terms §3 sentence (see TMDB).
-- **Last.fm:** the AudioScrobbler badge and per-album links.
+- **Last.fm:** "Powered by AudioScrobbler and Last.fm" with a link (Last.fm no longer publishes the badge), and per-album links.
 - **Everyone else:** a credit line and a link for IGDB, Hardcover, Open Library, MangaUpdates (required by its usage policy), MusicBrainz, Cover Art Archive and the anime/manga source.
 
 **License and fixtures.**
@@ -1598,10 +1583,13 @@ The repo stays local at first, then becomes a private GitHub repo, and goes publ
 
 **README:**
 
-- what Compendium is, with screenshots
-- setup (`scripts/setup.sh`, which installs everything inside the repo folder) and build steps
-- bring-your-own-keys setup for each source
-- the non-goals list, so nobody files issues asking for sync
+Short, and led by screenshots:
+
+- what Compendium is, in a line, and a screenshot per main screen with one line each
+- download, and the one step an unsigned app needs
+- which sources need your own key, and where to get it
+- what it won't do (accounts, sync, a server), so nobody files issues asking for sync
+- building from source; credits live in `ATTRIBUTION.md`
 
 ## Platform layer
 
@@ -1722,13 +1710,13 @@ compendium/
 │  └─ private/                     # git-ignored: your real note and exports
 ├─ tests/
 ├─ .githooks/pre-commit            # gitleaks
+├─ ATTRIBUTION.md                  # every data source and what its terms ask for
 ├─ docs/SPEC.md                    # this document
 ├─ docs/design/                    # UI reference: clickable mock and tokens (not app code)
 ├─ assets/icon/                    # app icon: SVG sources, Icon Composer layers, generated AppIcon.iconset
 └─ README.md
 ```
 
-`.env.example` and `ATTRIBUTION.md`, planned in earlier revisions, aren't in the repo **[Not built yet]**.
 
 ### Testing
 
@@ -1810,7 +1798,7 @@ Not in the API yet: `refreshWork` (refresh metadata) **[Not built yet]**. Earlie
 
 ## Build order
 
-Eight milestones, each one usable on its own. The app replaces Apple Notes at M3, and Browse comes last because it's the least essential. Each milestone is discussed in detail before it's built, then built in its own session, and it stops when its done-when checks pass.
+Eight milestones, each one usable on its own. The app replaces Apple Notes at M3, and Browse comes last because it's the least essential. M0 and M1 were discussed in detail before they were built; from then on milestones were built straight through and reviewed at the end. Each stops when its done-when checks pass.
 
 1. **M0, scaffold and foundations.**
    - **Build:**
@@ -1849,7 +1837,7 @@ Eight milestones, each one usable on its own. The app replaces Apple Notes at M3
      - Covered by automated tests and checked in the preview, then by you in the app.
 3. **M2, first sources and the palette.**
    - **Build:**
-     - TMDB, IGDB and the anime/manga source chosen in decision 2.
+     - TMDB, IGDB and Kitsu (decision 2).
      - The rate limiter, `api_cache`, the image cache and throttle handling.
      - Cmd+K with results mode.
      - Detail pages for hits.
@@ -1905,7 +1893,7 @@ Eight milestones, each one usable on its own. The app replaces Apple Notes at M3
 | 4 | Light and web novels share one group, "Light & Web Novels" (renamable in settings) | Decided | — |
 | 5 | One entry and one rating per work; rereads tracked with `times_completed`; parts a source lists as one work (Chainsaw Man Part 1/2) stay one work | Decided | — |
 | 6 | App identifier `io.github.trisslazaj.compendium`, from the repo owner's GitHub name | Decided | — |
-| 7 | **Visual design direction:** clean and Mac-native; reference and proposed spec changes in `docs/design/README.md` | Decided (Home and Stats as a year in covers adopted in revision 7; the other proposals pending) | M1 (UI build) |
+| 7 | **Visual design direction:** clean and Mac-native; reference and proposed spec changes in `docs/design/README.md` | Decided (every proposal in `docs/design/README.md` adopted by revision 16) | M1 (UI build) |
 | 8 | Mac only for v1 | Decided | — |
 | 9 | Music: albums only | Decided | — |
 | 10 | **API keys when moving Macs:** re-enter them (default), or include them in "Export everything" encrypted with a password (not built) | Default: re-enter | M3 |
