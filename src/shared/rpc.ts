@@ -602,6 +602,10 @@ export interface SourceStatus {
 	keys: KeyFieldStatus[];
 	getKeyUrl?: string;
 	note?: string;
+	/** The source's home page (About links to it). */
+	site: string;
+	/** What its terms ask the app to say, if anything. */
+	credit?: string;
 }
 
 export interface SettingsView {
@@ -966,6 +970,8 @@ export interface CoreApi {
 	revealInFinder(p: { target: "dataFolder" | "backupFolder" }): Promise<Result>;
 	/** Opens a source's "get an API key" page in the default browser. */
 	openKeyPage(p: { sourceId: string }): Promise<Result>;
+	/** Opens a source's home page (Settings → About). Only URLs from the source catalog, never one from the UI. */
+	openSourceSite(p: { sourceId: string }): Promise<Result>;
 	/** Opens the work's page on its source (TVmaze, Kitsu…) in the default browser. Only the stored URL, never one from the UI. */
 	openSourcePage(p: { workId: string }): Promise<Result>;
 

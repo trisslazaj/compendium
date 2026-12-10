@@ -113,6 +113,16 @@ describe("settings and shell actions", () => {
 		expect(calls).toEqual(["open:https://www.themoviedb.org/settings/api"]);
 	});
 
+	test("every source has a home page for About, opened only from the catalog", async () => {
+		const { core, calls } = makeCore();
+		const sources = await core.getSources({});
+		for (const s of sources) expect(new URL(s.site).protocol).toBe("https:");
+		expect(sources.find((s) => s.id === "tmdb")!.credit).toContain("not endorsed, certified, or otherwise approved by TMDB");
+		expect(await core.openSourceSite({ sourceId: "kitsu" })).toEqual({ ok: true });
+		expect(await core.openSourceSite({ sourceId: "https://evil.example" })).toEqual({ ok: false, error: "Unknown source." });
+		expect(calls).toEqual(["open:https://kitsu.app"]);
+	});
+
 	test("app info", async () => {
 		const { core } = makeCore();
 		const info = await core.getAppInfo({});

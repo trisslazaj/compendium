@@ -155,6 +155,8 @@ export function createCore(deps: CoreDeps): CoreApi {
 						keys,
 						getKeyUrl: s.getKeyUrl,
 						note: s.note,
+						site: s.site,
+						credit: s.credit,
 					};
 				}),
 			);
@@ -202,6 +204,14 @@ export function createCore(deps: CoreDeps): CoreApi {
 			// Only URLs from the source catalog can be opened, never one sent by the UI.
 			const url = SOURCES.find((s) => s.id === sourceId)?.getKeyUrl;
 			if (!url) return { ok: false, error: "That source has no key page." };
+			shell.openExternal(url);
+			return { ok: true };
+		},
+
+		async openSourceSite(p) {
+			const { sourceId } = z.object({ sourceId: z.string() }).parse(p);
+			const url = SOURCES.find((s) => s.id === sourceId)?.site;
+			if (!url) return { ok: false, error: "Unknown source." };
 			shell.openExternal(url);
 			return { ok: true };
 		},

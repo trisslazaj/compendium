@@ -184,38 +184,3 @@ export function DataSection() {
 }
 
 const formatBytes = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
-
-/** The version, with the details only a bug report needs folded under it. */
-export function AboutSection() {
-	const info = useQuery({ queryKey: ["appInfo"], queryFn: () => api.getAppInfo({}) });
-	const d = info.data;
-	if (!d) return null;
-	return (
-		<>
-			<Heading>This Build</Heading>
-			<Group>
-				<Fold
-					label={
-						<span className="flex items-center gap-4">
-							<span className="w-[110px] shrink-0 text-text-2">Version</span>
-							<span>
-								{d.version} <span className="text-text-3">({d.channel})</span>
-							</span>
-						</span>
-					}
-				>
-					<GroupRow label="SQLite">{d.sqliteVersion}</GroupRow>
-					<GroupRow label="Schema">v{d.schemaVersion}</GroupRow>
-					<GroupRow label="Database">
-						<Path>{d.dbPath}</Path>
-					</GroupRow>
-					{d.snapshot && (
-						<GroupRow label="Last Snapshot">
-							<Path>{d.snapshot}</Path>
-						</GroupRow>
-					)}
-				</Fold>
-			</Group>
-		</>
-	);
-}
