@@ -16,7 +16,7 @@ import { useGridSelection, useOpenWork, type GridSelection } from "../lib/select
 import { kindYear } from "../lib/format";
 import { kindInfo } from "../lib/kinds";
 import { StarText } from "../components/Stars";
-import { WelcomeRestore } from "../components/Welcome";
+import { WelcomePresets, WelcomeRestore } from "../components/Welcome";
 
 type Item = EntryCard & { key: string };
 type LatelyItem = LatelyCard & { key: string };
@@ -130,20 +130,24 @@ export function HomePage() {
 			<div className="page now-page">
 				{home.error && <p className="text-danger">{String(home.error)}</p>}
 				{empty && (
-					<div className="empty welcome-now">
-						<Horizon seed="Compendium" />
-						<b>Welcome to Compendium</b>
+					<>
+						<div className="empty welcome-now">
+							<Horizon seed="Compendium" />
+							<b>Welcome to Compendium</b>
 
-						<div className="actions">
-							<button type="button" className="btn-primary" onClick={() => setPaletteOpen(true)}>
-								Search or Add
-							</button>
-							<Link to="/import" className="btn">
-								Import
-							</Link>
-							<WelcomeRestore />
+							<div className="actions">
+								<button type="button" className="btn-primary" onClick={() => setPaletteOpen(true)}>
+									Search or Add
+								</button>
+								<Link to="/import" className="btn">
+									Import
+								</Link>
+								<WelcomeRestore />
+							</div>
 						</div>
-					</div>
+						{/* Under the band, not in it: the band is one line and three buttons. Shows only for a new, empty library. */}
+						<WelcomePresets />
+					</>
 				)}
 				{d && !empty && (
 					<>

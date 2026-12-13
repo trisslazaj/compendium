@@ -1,5 +1,7 @@
 # Design reference
 
+> **Historical.** This is the November 2026 mock the first version of the UI was built from. The app has moved on since: for how it looks now, see the screenshots in the [README](../../README.md) and the direction in [DESIGN.md](../../DESIGN.md).
+
 This folder is the visual reference for building Compendium's UI (decision 7, needed by M1). It contains a clickable mock of the whole app plus the notes below. The mock is **not app code**. It's plain HTML, CSS and JS with fake data and generated placeholder covers. Port the look and the motion, not the code.
 
 Where this reference and [SPEC.md](../SPEC.md) disagree on behaviour, the spec wins, except for the proposed changes listed in [Changes the mock proposes to the spec](#changes-the-mock-proposes-to-the-spec).

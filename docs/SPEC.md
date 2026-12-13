@@ -10,7 +10,7 @@ Migration 008 keeps the queue on entries and the reason for saving on an attache
 
 Revision 18 splits Up next into parallel paths by medium. Migration 009 adds an optional custom path to each queued entry. Names last while at least one title uses them. Returning a work to Saved or starting it releases its place. Home takes one work from each path per round, up to five. Pick draws from each path's first matching unseen work and keeps other matches visible. Its chart draws from a specific path on click. Browse fits whole rows to the window. Each Commonplace note has its own Edit, Reply and link actions.
 
-Revision 19 brings the body of the spec in line with revisions 17 and 18, which until now had only the notes above. Home is [Now](#now), the sidebar is five views under Search or Add, and the [Library](#library), the [Backlog](#backlog), [the thread reader](#the-thread-reader), the bookmark for [chapters and episodes](#chapters-and-episodes), [Pick](#pick)'s pools and the `save`, `queue` and `pick … from …` commands are described where they belong. It changes no behaviour. It found one thing the redesign dropped, marked **[Not shown]**: the preset choice on first launch (see [Now](#now)).
+Revision 19 brings the body of the spec in line with revisions 17 and 18, which until now had only the notes above. Home is [Now](#now), the sidebar is five views under Search or Add, and the [Library](#library), the [Backlog](#backlog), [the thread reader](#the-thread-reader), the bookmark for [chapters and episodes](#chapters-and-episodes), [Pick](#pick)'s pools and the `save`, `queue` and `pick … from …` commands are described where they belong. It changes no behaviour. It found one thing the redesign dropped, the preset choice on first launch, which version 1.0.0 put back under the welcome (see [Now](#now)).
 
 ## Overview
 
@@ -132,7 +132,7 @@ This section is for anyone proposing UI or visual design. Everything outside it 
 
 **States to design.**
 
-- First launch, with an empty library and zero API keys (some sources live, some locked): the welcome with Search or Add, Import, Restore from a File… and the preset choice (**[Not shown]** since revision 17; see [Now](#now)).
+- First launch, with an empty library and zero API keys (some sources live, some locked): the welcome with Search or Add, Import, Restore from a File… and, under it, the preset choice (see [Now](#now)).
 - Loading.
 - An "offline" badge on search and browse.
 - The rate-limit status line ("MusicBrainz is rate-limiting, 4 lookups queued"). It is never a modal.
@@ -580,7 +580,7 @@ A preset is a named starting point for three settings: tier labels, medium group
 | Plain | Masterpiece … Horrible | Movies and Shows first | none |
 | The original | the author's, "changed something in me" … "disgrace to media" | Manga & Anime first | the author's (TBATE, JJBA …) |
 
-- **New library.** Migration 002 seeds "The original", so that's what a library starts with. While the `preset` setting is null and there isn't a single entry, the welcome is meant to offer the choice (pointing at a preset previews its labels, and clicking applies it). **[Not shown]** since revision 17: see First launch under [Now](#now). A library with entries is never asked, so an existing library keeps its settings.
+- **New library.** Migration 002 seeds "The original", so that's what a library starts with. While the `preset` setting is null and there isn't a single entry, the welcome offers the choice (pointing at a preset previews its labels, and clicking applies it): see First launch under [Now](#now). A library with entries is never asked, so an existing library keeps its settings.
 - **Start again.** Settings → Start Again from a Preset applies any preset later, after a confirm that shows what will change.
 - **What applying changes.** It overwrites those three settings and records the `preset`. Nothing else changes: your library, custom kinds, palette prefixes, keys and theme stay. Your custom kinds keep their places: each joins the preset's group with the same id (or, failing that, the same name), or keeps its old group at the end if the preset has no match.
 
@@ -796,7 +796,7 @@ limit 10;
 - **Images:** served from `assets.hardcover.app`.
 
 **Open Library (fallback, no key)**
-- **User-Agent:** `Compendium/0.1.0 (https://github.com/trisslazaj/compendium; <contact email from Settings>)`. With a contact address the limit is 3 requests a second; without one it's 1.
+- **User-Agent:** `Compendium/1.0.0 (https://github.com/trisslazaj/compendium; <contact email from Settings>)`. With a contact address the limit is 3 requests a second; without one it's 1.
 - **Search:** `GET https://openlibrary.org/search.json?q=&fields=key,title,author_name,first_publish_year,cover_i,isbn&limit=10`.
 - **Covers:** `https://covers.openlibrary.org/b/id/{cover_i}-L.jpg?default=false`, so a missing cover is a 404, not a blank image. The URL redirects through `archive.org` to `iaNNNN.us.archive.org`.
 - **Browse:** `search.json` with a subject filter, `sort=trending|readinglog|rating|new` and a `first_publish_year` range. The subjects API can't sort and its comics results are noise, so it isn't used.
@@ -826,7 +826,7 @@ limit 10;
   - Results omit `secondary-types` when there are none.
   - The display artist is `artist-credit[].name` plus `joinphrase` ("Ye" vs "Kanye West").
 - **Details:** `GET /ws/2/release-group/{mbid}?inc=artist-credits+genres+tags&fmt=json`. Albums have no progress: `unit = 'none'`.
-- **Etiquette:** every request sends `User-Agent: Compendium/0.1.0 ( https://github.com/trisslazaj/compendium )`, and the app ceiling is 1 request a second. That limit is MusicBrainz's rule, not a suggestion.
+- **Etiquette:** every request sends `User-Agent: Compendium/1.0.0 ( https://github.com/trisslazaj/compendium )`, and the app ceiling is 1 request a second. That limit is MusicBrainz's rule, not a suggestion.
 - **Covers:**
   - `https://coverartarchive.org/release-group/{mbid}/front-500` for grids and full size, `front-250` for palette rows.
   - The URL redirects through `archive.org` to `*.archive.org`.
@@ -933,7 +933,7 @@ While Tiers or Roughly when? is open the sidebar keeps Stats highlighted, Settin
   - **Lately:** the last 7 days of the diary as a dated journal: a heading per day, then a line per work with its title and, briefly, what you did. Finishes are there too. "Show All" opens the [Diary](#diary). A quiet week keeps the heading and the link, with "Nothing in the last week."; with no diary at all, Lately is hidden.
   - **Up Next:** up to five works from the front of your [Backlog](#backlog)'s paths: the first of each path, then the second of each, until there are five (`upNext` in `src/shared/paths.ts`). Each line is the path's name, the title and, when there is one, the reason you saved it. Alternatives at the same place on a path follow each other under "or". "Show All" opens the Backlog. With nothing queued there is no Up Next: a saved work isn't next until you queue it.
 - **A click opens** a work from any of these lists. The arrows and Space ([Quick Look](#quick-look)) work on them as on a wall.
-- **First launch:** an empty library shows a welcome instead, over the horizon: Search or Add (opens the palette), Import, and Restore from a File… (a JSON backup or an Export Everything ZIP, for a new Mac; no confirm, because there's nothing to replace and the core keeps a copy anyway). The preset choice that sat under them ("Plain" or "The original", previewed on hover and applied on click; see [Presets](#presets)) is **[Not shown]** since revision 17: `WelcomePresets` is still in `src/ui/components/Welcome.tsx`, but the welcome no longer draws it, so a new library starts on "The original" until you change it in Settings → Start Again from a Preset (issue #45).
+- **First launch:** an empty library shows a welcome instead, over the horizon: Search or Add (opens the palette), Import, and Restore from a File… (a JSON backup or an Export Everything ZIP, for a new Mac; no confirm, because there's nothing to replace and the core keeps a copy anyway). Under the band sits the preset choice, "Pick a starting point": "Plain" or "The original", previewed on hover and applied on click (`WelcomePresets` in `src/ui/components/Welcome.tsx`; see [Presets](#presets)). Revision 17 dropped it from the welcome and version 1.0.0 put it back (issue #45).
 
 ### Diary
 

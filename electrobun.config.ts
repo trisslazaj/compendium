@@ -4,7 +4,7 @@ export default {
 	app: {
 		name: "Compendium",
 		identifier: "io.github.trisslazaj.compendium",
-		version: "0.1.0",
+		version: "1.0.0",
 	},
 	build: {
 		mainProcess: "bun",

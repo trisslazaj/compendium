@@ -28,7 +28,7 @@ export function WelcomeRestore() {
 }
 
 /**
- * The preset choice in Home's welcome, next to Search or Add and Import. The core decides when to
+ * The preset choice under Now's welcome band. The core decides when to
  * offer it (getPresets().offer: no preset picked yet and not one entry), so a library that has
  * entries is never asked and keeps the settings it has. Renders nothing otherwise.
  */
@@ -62,7 +62,7 @@ function PresetChooser({ presets, picked, onPick }: { presets: Preset[]; picked:
 	const label = (rating: number) => shown?.values.tiers.find((t) => t.rating === rating)?.label;
 
 	return (
-		<div className="mx-auto mt-11 flex max-w-[460px] flex-col items-center gap-2">
+		<div className="flex max-w-[460px] flex-col items-start gap-2">
 			<span className="text-[12px] font-semibold text-text-2">Pick a starting point</span>
 			<div className="seg" onMouseLeave={() => setHover(null)}>
 				{presets.map((p) => (
