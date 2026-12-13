@@ -17,6 +17,7 @@ const CreatorZ = z.object({ name: z.string().trim().min(1).max(200), role: z.str
 
 export const DetailsZ = z
 	.object({
+		chapters: z.array(z.object({ n: z.number().int().positive(), title: z.string().trim().min(1).max(300) })).max(5000).optional(),
 		cast: z.array(z.object({ name: z.string().min(1), character: z.string().optional() })).optional(),
 		runtime_minutes: z.number().int().positive().optional(),
 		network: z.string().optional(),

@@ -1,3 +1,4 @@
+import { Bookmark } from "../../components/Bookmark";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -172,6 +173,7 @@ export function EntryPanel({
 					<Chevron />
 				</button>
 				{showProgress && <ProgressStepper work={work} entry={entry} plusRef={plus} onBump={bump} onBack={back} onSet={(p) => set({ progress: p })} />}
+				{entry.status === "in_progress" && <Bookmark workId={work.id} kind={work.kind} position={!entry.progress.text && unit === (work.kind === "book" ? "chapter" : "episode") ? entry.progress.value : null} season={entry.progress.season} />}
 				<RatingPicker
 					ref={rating}
 					value={entry.rating}

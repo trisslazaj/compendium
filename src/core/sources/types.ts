@@ -95,6 +95,9 @@ export interface SourceAdapter {
 	/** Requests per second ceiling, burst and concurrency (see the spec's rate-limit table). */
 	limits: { perSecond: number; burst: number; concurrency?: number; perDay?: number };
 	search(q: string, kinds: BuiltinKind[], o?: CallOpts): Promise<CatalogHit[]>;
+	/** Other verified artwork for the same source id, requested only after the primary image fails. */
+	coverAlternatives?(sourceId: string): AsyncIterable<string>;
+	contents?(sourceId: string, season: number): Promise<import("../../shared/contents").Part[]>;
 	details(sourceId: string, kind: BuiltinKind, o?: CallOpts): Promise<SourceDetails>;
 	browse?(q: SourceBrowseQuery, o?: CallOpts): Promise<{ hits: CatalogHit[]; hasMore: boolean }>;
 	browseSorts?: BrowseSort[];

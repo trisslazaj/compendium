@@ -1,3 +1,4 @@
+import { openThread } from "../../Thread";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { ClipView } from "../../../../shared/rpc";
@@ -821,7 +822,13 @@ export function NoteMap({
 										<img src={clipImageSrc(note.image)} alt="" draggable={false} />
 									</button>
 								)}
-								{note.body && <ClipText text={note.body} className={`nc-body serif${note.source === "entry_why" ? " why" : ""}`} onLink={(url) => void actions.openLink(note.id, url)} />}
+								{note.body && (
+									<ClipText
+										text={note.body}
+										className={`nc-body serif${note.source === "entry_why" ? " why" : ""}`}
+										onLink={(url) => void actions.openLink(note.id, url)}
+									/>
+								)}
 								{note.works.length > 0 && (
 									<div className="nc-works">
 										{note.works.map((w) => (
@@ -830,6 +837,9 @@ export function NoteMap({
 									</div>
 								)}
 
+								<button className="intent-link thread-link" onClick={() => openThread(note.id)}>
+									Follow thread ↗
+								</button>
 								<div className="nc-sec">
 									<h3>
 										<RelatedGlyph />
@@ -854,7 +864,13 @@ export function NoteMap({
 													{relatedMeta(r) && <span className="nc-row-meta">{relatedMeta(r)}</span>}
 												</span>
 											</button>
-											<button type="button" className="nc-row-x" title="No longer related" aria-label={`No longer related to “${relatedTitle(r)}”`} onClick={() => void actions.unrelate(note.id, r.id)}>
+											<button
+												type="button"
+												className="nc-row-x"
+												title="No longer related"
+												aria-label={`No longer related to “${relatedTitle(r)}”`}
+												onClick={() => void actions.unrelate(note.id, r.id)}
+											>
 												<XIcon />
 											</button>
 										</div>
@@ -885,7 +901,12 @@ export function NoteMap({
 									</button>
 								) : (
 									note.works[0] && (
-										<button type="button" className="btn" onClick={() => onOpenWork(note.works[0]!.workId)} title={`Edit it on ${note.works[0].title}'s page (↩)`}>
+										<button
+											type="button"
+											className="btn"
+											onClick={() => onOpenWork(note.works[0]!.workId)}
+											title={`Edit it on ${note.works[0].title}'s page (↩)`}
+										>
 											Open {note.works[0].title}
 										</button>
 									)
@@ -903,7 +924,13 @@ export function NoteMap({
 						<path d="M5 6.3h6M5 8.7h4" />
 					</svg>
 				</button>
-				<button type="button" aria-pressed={mini} title="Collapse each note to one line" aria-label="Collapse each note to one line" onClick={() => toggleMini(true)}>
+				<button
+					type="button"
+					aria-pressed={mini}
+					title="Collapse each note to one line"
+					aria-label="Collapse each note to one line"
+					onClick={() => toggleMini(true)}
+				>
 					<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
 						<rect x="2.5" y="3.2" width="8" height="3.6" rx="1.8" />
 						<rect x="5.5" y="9.2" width="8" height="3.6" rx="1.8" />
@@ -911,7 +938,11 @@ export function NoteMap({
 				</button>
 			</div>
 			<div className="nmap-zoom" role="group" aria-label="Zoom">
-				<button type="button" title="Zoom out" onClick={() => fly(zoomAt(view.current.cam, view.current.w, view.current.h, view.current.w / 2, view.current.h / 2, 1 / 1.5, minZoom(fitK())), 200)}>
+				<button
+					type="button"
+					title="Zoom out"
+					onClick={() => fly(zoomAt(view.current.cam, view.current.w, view.current.h, view.current.w / 2, view.current.h / 2, 1 / 1.5, minZoom(fitK())), 200)}
+				>
 					<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
 						<path d="M4 8h8" />
 					</svg>
@@ -921,7 +952,11 @@ export function NoteMap({
 						<path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" />
 					</svg>
 				</button>
-				<button type="button" title="Zoom in" onClick={() => fly(zoomAt(view.current.cam, view.current.w, view.current.h, view.current.w / 2, view.current.h / 2, 1.5, minZoom(fitK())), 200)}>
+				<button
+					type="button"
+					title="Zoom in"
+					onClick={() => fly(zoomAt(view.current.cam, view.current.w, view.current.h, view.current.w / 2, view.current.h / 2, 1.5, minZoom(fitK())), 200)}
+				>
 					<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
 						<path d="M4 8h8M8 4v8" />
 					</svg>

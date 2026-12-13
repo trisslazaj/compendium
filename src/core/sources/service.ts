@@ -30,6 +30,7 @@ export interface SourceServiceDeps {
 	fetch?: FetchFn;
 	/** Called when a source's queue backs up or recovers, for the window's rate-limit line ("Kitsu is rate-limiting, 4 lookups queued"). */
 	onQueue?: (status: QueueStatus) => void;
+	onCoverMiss?: () => void;
 	/** Tests: replace the 9 real adapters. */
 	factories?: AdapterFactory[];
 	/** Tests: so throttle retries don't really wait. */
@@ -38,6 +39,7 @@ export interface SourceServiceDeps {
 
 type Api = Pick<
 	CoreApi,
+	| "getContents"
 	| "searchPlan"
 	| "searchLibrary"
 	| "searchSource"
@@ -59,7 +61,7 @@ export interface SourceService extends Api {
 	/** For import commit: fetch details and store the work (no entry). Returns the work id. */
 	upsertWorkFromHit(ref: HitRef): Promise<string>;
 	/** Downloads and stores a work's cover from its URL through the image cache and rate limiters. Never throws. Used after a restore. */
-	storeCover(workId: string, coverUrl: string | null): Promise<void>;
+	storeCover(workId: string, coverUrl: string | null, refill?: boolean): Promise<void>;
 }
 
 const SEARCH_LIMIT = 8;
@@ -146,6 +148,17 @@ export function createSourceService(deps: SourceServiceDeps): SourceService {
 		};
 	}
 
+	// The renderer only knows the requested URL. Associate lazy thumbnails with their exact game id.
+	const gameImages = new Map<string, string>();
+	function rememberGameImage(h: CatalogHit) {
+		if (h.source !== "igdb") return;
+		for (const url of [h.coverUrl, h.thumbUrl]) {
+			if (!url) continue;
+			gameImages.set(url, h.sourceId);
+			if (gameImages.size > 4096) gameImages.delete(gameImages.keys().next().value!);
+		}
+	}
+
 	type LibraryMatch = { workId: string; entryId: string | null };
 
 	/** Fills hit.inLibrary: the same source id, any known external id, then title + year + kind. */
@@ -161,6 +174,7 @@ export function createSourceService(deps: SourceServiceDeps): SourceService {
 			 WHERE w.kind = ? AND w.year = ? AND lower(w.title) = lower(?) LIMIT 1`,
 		);
 		return hits.map((h) => {
+			rememberGameImage(h);
 			const match =
 				(bySource.get(h.source, h.sourceId) as LibraryMatch | null) ??
 				(byIds.get(h.source, h.sourceId) as LibraryMatch | null) ??
@@ -184,30 +198,52 @@ export function createSourceService(deps: SourceServiceDeps): SourceService {
 		return details;
 	}
 
-	/** Stores a cover from the image cache, or downloads it from an allowed host. Never fails the caller. */
-	async function storeCover(workId: string, coverUrl: string | null) {
-		if (!coverUrl) return;
-		const cached = await images.cacheImageFile(coverUrl);
-		if (cached) {
-			try {
-				await setCover(coverCtx, workId, { path: cached.path });
-				return;
-			} catch {
-				// fall through to a direct download
+	/** Keep every candidate on the normal image allowlist, rate limiter, disk cache and in-flight deduplication path. */
+	async function* coverFiles(url: string | null, gameId?: string | null) {
+		if (url) {
+			const cached = await images.cacheImageFile(url);
+			if (cached) yield { ...cached, url };
+		}
+		const igdb = gameId && registry.get("igdb");
+		if (!igdb || !igdb.coverAlternatives || !gameId) return;
+		for await (const alt of igdb.coverAlternatives(gameId)) {
+			if (alt === url) continue;
+			const cached = await images.cacheImageFile(alt);
+			if (cached) yield { ...cached, url: alt };
+		}
+	}
+
+	async function cachedArt(url: string | null, gameId?: string) {
+		for await (const file of coverFiles(url, gameId)) return file.src;
+		return null;
+	}
+
+	/** A cover failure must never roll back a successful add. */
+	async function storeCover(workId: string, coverUrl: string | null, refill = false) {
+		const row = getWorkRow(db, workId);
+		if (!row) return;
+		const gameId = row.source === "igdb" ? row.source_id : null;
+		if (!coverUrl && !gameId) return;
+		if (refill && row.cover_url !== coverUrl) return;
+		try {
+			if (gameId && JSON.parse(row.overrides || "{}").cover) return;
+			for await (const file of coverFiles(coverUrl, gameId)) {
+				try {
+					await setCover(coverCtx, workId, { path: file.path }, { url: file.url, expected: row });
+					return;
+				} catch {
+					// An undecodable image may still have a usable alternative.
+				}
 			}
-		}
-		let url: URL;
-		try {
-			url = new URL(coverUrl);
+			// Keep the original direct retry for other providers. Do not repeat a blocked IGDB request.
+			if (!gameId && coverUrl && isAllowedUrl(new URL(coverUrl), registry.hosts())) {
+				await setCover(coverCtx, workId, { url: coverUrl });
+				return;
+			}
 		} catch {
-			return;
+			// Offline or no alternate artwork.
 		}
-		if (!isAllowedUrl(url, registry.hosts())) return;
-		try {
-			await setCover(coverCtx, workId, { url: coverUrl });
-		} catch {
-			// The work stays; its page offers a cover picker.
-		}
+		if (gameId && !refill) deps.onCoverMiss?.();
 	}
 
 	/** Inserts the entry, or updates the status of the one already there. Never a duplicate. */
@@ -266,6 +302,31 @@ export function createSourceService(deps: SourceServiceDeps): SourceService {
 	return {
 		storeCover,
 
+		async getContents({ workId, season }) {
+			const row = getWorkRow(db, workId);
+			if (!row || !Number.isInteger(season) || season < 1 || season > 1000) return [];
+			if (row.kind === "book") {
+				const saved = JSON.parse(row.details).chapters;
+				if (saved?.length) return saved;
+				if (row.source !== "openlibrary") return [];
+			} else if (row.kind !== "show" || !["tvmaze", "tmdb"].includes(row.source)) return [];
+			const adapter = registry.get(row.source);
+			if (!adapter?.contents || !row.source_id) return [];
+			if (row.source === "tmdb") {
+				// A linked IMDb id permits a precise keyless fallback. Never match by title.
+				const link = db.query("SELECT source_id FROM work_ids WHERE work_id=? AND source='imdb'").get(workId) as {source_id: string} | null;
+				const fallback = registry.get("tvmaze");
+				if (link && /^tt\d+$/.test(link.source_id) && fallback?.contents) {
+					if (await registry.isEnabled("tmdb")) {
+						const list = await adapter.contents(row.source_id, season).catch(() => []);
+						if (list.length) return list;
+					}
+					return fallback.contents(link.source_id, season);
+				}
+			}
+			return (await registry.isEnabled(row.source)) ? adapter.contents(row.source_id, season) : [];
+		},
+
 		async searchPlan(p) {
 			// Custom kinds drop out here: no source searches them.
 			const scope = p.scope === "all" ? [...BUILTIN_KINDS] : (p.scope ?? []).filter(isBuiltinKind);
@@ -317,7 +378,8 @@ export function createSourceService(deps: SourceServiceDeps): SourceService {
 		},
 
 		async cacheImage(p) {
-			return { src: await images.cacheImage(String(p.url ?? "")) };
+			const url = String(p.url ?? "");
+			return { src: await cachedArt(url, gameImages.get(url)) };
 		},
 
 		async previewHit(p) {
@@ -329,7 +391,8 @@ export function createSourceService(deps: SourceServiceDeps): SourceService {
 			try {
 				const d = await fetchDetails(adapter, ref, "interactive");
 				const c = cleanDetails(d);
-				const [full, thumb] = await Promise.all([images.cacheImage(c.coverUrl ?? ""), images.cacheImage(d.thumbUrl ?? c.coverUrl ?? "")]);
+				const gameId = d.source === "igdb" ? d.sourceId : undefined;
+				const [full, thumb] = await Promise.all([cachedArt(c.coverUrl, gameId), cachedArt(d.thumbUrl ?? c.coverUrl, gameId)]);
 				const now = nowIso(clock);
 				const work: WorkView = {
 					id: `${adapter.id}:${d.sourceId}`,
@@ -378,7 +441,7 @@ export function createSourceService(deps: SourceServiceDeps): SourceService {
 				} else {
 					// Already stored (an earlier add, or an import): fill in a missing cover, keep the rest.
 					const row = getWorkRow(db, workId);
-					if (row && !row.cover_file && row.cover_url) await storeCover(workId, row.cover_url);
+					if (row && !row.cover_file) await storeCover(workId, row.cover_url);
 				}
 				const entryId = addOrUpdateEntry(workId, status, rating);
 				return { ok: true, workId, entryId };
@@ -566,7 +629,7 @@ export function createSourceService(deps: SourceServiceDeps): SourceService {
 			const row = getWorkRow(db, parsed.data.workId);
 			if (!row) return { ok: false, error: "That work no longer exists." };
 			try {
-				if (!row.cover_file && row.cover_url) await storeCover(row.id, row.cover_url);
+				if (!row.cover_file) await storeCover(row.id, row.cover_url);
 				return { ok: true, entryId: addOrUpdateEntry(row.id, parsed.data.status, undefined) };
 			} catch (e) {
 				return { ok: false, error: sourceMessage(e, "Compendium") };

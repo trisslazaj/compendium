@@ -51,13 +51,14 @@ import type {
 	Unit,
 } from "../shared/rpc";
 import { ClipError, createClip, deleteClip, getClip, getClipRow, type ClipsCtx } from "./clips";
+import { changeIntent } from "./intent";
 import { getKinds } from "./customKinds";
 import { transaction, type Db } from "./db/database";
 import { systemClock, todayLocal, type Clock } from "./db/time";
 import { ulid } from "./db/ulid";
 import * as entries from "./entries";
 import { BuiltinKind, HALF_STEP_UNITS, KindId } from "./kinds";
-import { cardContext, toCard, type CardRow } from "./library";
+import { REASON_COLUMNS, cardContext, toCard, type CardRow } from "./library";
 import { getSetting } from "./settings";
 import { findWorkBySource } from "./sources/store";
 import { insertManualWork } from "./works";
@@ -113,7 +114,7 @@ type LibRow = CardRow & { alt_titles: string; work_unit: Unit | null; season_epi
 
 /** The card query (library.ts), plus what matching and progress need: alt titles, unit, seasons. */
 const LIB_SELECT = `
-	SELECT e.*, w.kind, w.title, w.year, w.creators, w.cover_file, w.cover_color, w.updated_at AS work_updated_at,
+	SELECT e.*, ${REASON_COLUMNS}, w.kind, w.title, w.year, w.creators, w.cover_file, w.cover_color, w.updated_at AS work_updated_at,
 	       w.total_units AS total_units, w.alt_titles AS alt_titles, w.unit AS work_unit, w.season_episodes AS season_episodes
 	FROM entries e JOIN works w ON w.id = e.work_id`;
 
@@ -162,6 +163,8 @@ const ASK: Record<CommandAction, string> = {
 	rate: "Type a title, then a rating from 1 to 5 stars.",
 	love: "Type a title to give it a ♥.",
 	unlove: "Type a title to take its ♥ away.",
+	queue: "Choose something for Up Next.",
+	save: "Type a title, then an optional reason.",
 	add: "Type a title to add to your Backlog.",
 	hold: "Type a title to put On Hold.",
 	drop: "Type a title to mark Dropped.",
@@ -209,6 +212,7 @@ interface Name {
 const named = (n: Name) => (n.kind ? `${n.title} (${n.kind})` : n.title);
 
 type Effect =
+	| { type: "collect"; name: Name; target: { workId: string } | { hit: CommandHit }; queue: boolean; reason: string }
 	| { type: "entry"; entryId: string; name: Name; kind: Kind; steps: Step[] }
 	| { type: "add"; hit: CommandHit; status: Status; rating: number | null; patch: EntryPatch }
 	| { type: "open"; workId: string; name: Name }
@@ -228,6 +232,18 @@ type StoredRow = Record<string, unknown> & { _rowid: number };
 
 /** The last command that can be undone. */
 type UndoRecord =
+	| {
+			type: "collect";
+			token: string;
+			entryId: string;
+			added: boolean;
+			before: number | null;
+			after: number | null;
+			path: string | null;
+			updatedAt: string;
+			noteId?: string;
+			noteAt?: string;
+	  }
 	| ({ token: string; entryId: string; title: string } & (
 			| {
 					type: "edit";
@@ -590,6 +606,11 @@ export function createCommands(deps: CommandDeps): Commands {
 	/** The line for an effect (and its parts), from a dry run of the real thing, or why it would be refused. */
 	function preview(effect: Effect): { line: string; effect: CommandEffect } | { problem: string } {
 		try {
+			if (effect.type === "collect") {
+				const change = effect.queue ? "Add to queue" : "Save for later";
+				const text = effect.reason ? change + " · " + effect.reason : change;
+				return { line: named(effect.name) + " · " + text, effect: { ...effect.name, changes: [{ text }], danger: false } };
+			}
 			if (effect.type === "open") {
 				return { line: `Open ${named(effect.name)}`, effect: { ...effect.name, changes: [{ text: "Open its page" }], danger: false } };
 			}
@@ -649,7 +670,7 @@ export function createCommands(deps: CommandDeps): Commands {
 	 */
 	function preferRunnable(ranked: Scored[], action: CommandAction, args: CommandArgs, kinds: KindRegistry): Item[] {
 		// Arguments that can't be used are wrong for every work alike, and open and delete always run.
-		if (args.problem || action === "open" || action === "delete") return ranked.map((m) => m.item);
+		if (action === "save" || action === "queue" || args.problem || action === "open" || action === "delete") return ranked.map((m) => m.item);
 		const pos = args.position?.type === "at" ? args.position : null;
 		const fit = (row: LibRow) => {
 			const steps = entrySteps(action, args, row, kinds);
@@ -765,6 +786,12 @@ export function createCommands(deps: CommandDeps): Commands {
 		// Beginning") mustn't hide the very entry that was picked.
 		const pickedEntry = pick && "entryId" in pick ? (all.find((i) => i.row.id === pick.entryId) ?? null) : null;
 		const plan: CommandPlan = { ...empty, action: cmd.action };
+		// Split the private sentence before constructing a source search. A pinned title
+		// can itself contain "because".
+		const collecting = cmd.action === "save" || cmd.action === "queue";
+		const split = collecting ? cmd.words.findIndex((w, i) => i > 0 && w.at >= (req.titleEnd ?? 0) && w.text.toLowerCase() === "because") : -1;
+		const reason = split < 0 ? "" : text.slice(cmd.words[split]!.at + 7).trim();
+		if (split >= 0) cmd.words = cmd.words.slice(0, split);
 		const words = cmd.words.map((w) => w.text);
 		// Two entries with one title (a web novel and its manga): the line names the kind as well.
 		const sharing = new Map<string, number>();
@@ -782,7 +809,7 @@ export function createCommands(deps: CommandDeps): Commands {
 		// Nothing typed after the action word yet: offer what you're in the middle of (the backlog, to
 		// start something), say what to type, and let Tab fill in the top one.
 		if (!words.length || pinned === 0) {
-			const want: Status[] = cmd.action === "start" ? ["backlog"] : ["in_progress", "caught_up"];
+			const want: Status[] = collecting || cmd.action === "start" ? ["backlog"] : ["in_progress", "caught_up"];
 			const offered =
 				cmd.action === "add" ? [] : lib.filter((i) => want.includes(i.row.status)).sort((a, b) => b.row.updated_at.localeCompare(a.row.updated_at));
 			const top = pickedEntry ?? offered[0];
@@ -866,9 +893,19 @@ export function createCommands(deps: CommandDeps): Commands {
 			const args = used!.args;
 			const steps =
 				args.problem ??
-				(unfinished && used === reading ? unfinished : cmd.action === "open" || cmd.action === "delete" ? [] : entrySteps(cmd.action, args, row, registry, named(name)));
+				(unfinished && used === reading
+					? unfinished
+					: collecting || cmd.action === "open" || cmd.action === "delete"
+						? []
+						: entrySteps(cmd.action, args, row, registry, named(name)));
 			if (typeof steps === "string") problem = steps;
-			else if (cmd.action === "open") effect = { type: "open", workId: row.work_id, name };
+			else if (collecting) {
+				if (row.status !== "backlog") problem = "Already in your library · " + STATUS_NAME[row.status];
+				else if (reason && row.reason_id) problem = "Already has a reason. Edit it in Backlog.";
+				else if (!reason && (cmd.action === "save" || row.queue_rank != null))
+					problem = cmd.action === "queue" ? "Already queued." : "Already saved. Add a reason with “because”.";
+				else effect = { type: "collect", name, target: { workId: row.work_id }, queue: cmd.action === "queue" && row.queue_rank == null, reason };
+			} else if (cmd.action === "open") effect = { type: "open", workId: row.work_id, name };
 			else if (cmd.action === "delete") effect = { type: "remove", entryId: row.id, name };
 			else effect = { type: "entry", entryId: row.id, name, kind: row.kind, steps };
 		} else if (hitPick) {
@@ -880,11 +917,17 @@ export function createCommands(deps: CommandDeps): Commands {
 				? `${hitPick.title} isn't in your library.`
 				: (used.args.problem ?? addFor(cmd.action, used.args, hitPick, registry));
 			if (typeof add === "string") problem = add;
+			else if (collecting)
+				effect = { type: "collect", name: { title: hitPick.title, kind: null }, target: { hit: hitPick }, queue: cmd.action === "queue", reason };
 			else effect = { type: "add", hit: hitPick, ...add };
 		} else {
 			problem = `Nothing in your library matches “${titleOf(sourceReading)}”.`;
 		}
 
+		if (collecting && split >= 0 && !reason) {
+			effect = null;
+			problem = "Finish the reason after “because”.";
+		}
 		if (effect) {
 			const p = preview(effect);
 			if ("line" in p) {
@@ -898,7 +941,7 @@ export function createCommands(deps: CommandDeps): Commands {
 		plan.problem = problem;
 		if (used) plan.titleEnd = cmd.words[used.words - 1]!.at + words[used.words - 1]!.length;
 		const next = used && !used.args.position && !problem ? (plan.next?.text ?? null) : null;
-		plan.ghost = ghostFor(text, cmd, used?.words ?? words.length, targetTitle, next, pinned !== null);
+		plan.ghost = split >= 0 ? null : ghostFor(text, cmd, used?.words ?? words.length, targetTitle, next, pinned !== null);
 		return { plan, effect: problem ? null : effect };
 	}
 
@@ -944,6 +987,38 @@ export function createCommands(deps: CommandDeps): Commands {
 			if (!effect || plan.problem || plan.preview === null) return { ok: false, error: plan.problem ?? "That can't run yet." };
 			// The library changed between the preview and ↩: show the new line rather than do something else.
 			if (plan.preview !== expect) return { ok: false, error: "That changed just now. Check the line and press ↩ again." };
+
+			if (effect.type === "collect") {
+				let workId: string;
+				const added = "hit" in effect.target;
+				if ("hit" in effect.target) {
+					const { source, sourceId, kind } = effect.target.hit;
+					const saved = await deps.addFromHit({ source, sourceId, kind, status: "backlog" });
+					if (!saved.ok) return saved;
+					workId = saved.workId;
+				} else workId = effect.target.workId;
+				const row = libRowForWork(workId);
+				if (!row || row.status !== "backlog" || (effect.reason && row.reason_id)) return { ok: false, error: "That title changed. Choose it again." };
+				try {
+					const recorded = transaction(db, () => {
+						if (effect.queue) {
+							const r = changeIntent(clipsCtx, { action: "queue", workId, rank: "last" });
+							if (!r.ok) throw new Error(r.error);
+						}
+						let noteId: string | undefined;
+						if (effect.reason) {
+							const r = changeIntent(clipsCtx, { action: "reason", workId, body: effect.reason });
+							if (!r.ok) throw new Error(r.error);
+							noteId = r.noteId;
+						}
+						return { noteId, noteAt: noteId ? getClipRow(db, noteId)?.updated_at : undefined, after: libRowForWork(workId)!.queue_rank ?? null };
+					});
+					last = { type: "collect", token: ulid(), entryId: row.id, added, path: row.queue_path ?? null, before: row.queue_rank ?? null, updatedAt: row.updated_at, ...recorded };
+					return { ok: true, message: plan.preview, undo: last.token, open: null };
+				} catch (e) {
+					return { ok: false, error: (added ? "Saved to Backlog. " : "") + refusal(e) };
+				}
+			}
 
 			if (effect.type === "open") return { ok: true, message: plan.preview, undo: null, open: effect.workId };
 
@@ -1024,6 +1099,20 @@ export function createCommands(deps: CommandDeps): Commands {
 			const { token } = z.object({ token: z.string() }).parse(p);
 			const u = last;
 			if (!u || u.token !== token) return { ok: false, error: "Only the last command can be undone." };
+			if (u.type === "collect") {
+				const row = entries.getEntryRow(db, u.entryId);
+				const changedNote =
+					u.noteId && (getClipRow(db, u.noteId)?.updated_at !== u.noteAt || db.query("SELECT 1 FROM clip_relations WHERE a=? OR b=?").get(u.noteId, u.noteId));
+				if (!row || changedNote || row.updated_at !== u.updatedAt || row.queue_rank !== u.after || (row.queue_path ?? null) !== u.path)
+					return { ok: false, error: "This save changed. Keeping your edits." };
+				transaction(db, () => {
+					if (u.noteId) deleteClip(clipsCtx, u.noteId);
+					if (u.added) entries.deleteEntry(db, u.entryId);
+					else db.query("UPDATE entries SET queue_rank=? WHERE id=?").run(u.before, u.entryId);
+				});
+				last = null;
+				return { ok: true };
+			}
 			if (u.type === "removed") return restore(u);
 			if (u.type === "note") {
 				// As for an entry: gone already, or edited since (in the Commonplace), and it stays as it is.
@@ -1055,7 +1144,9 @@ export function createCommands(deps: CommandDeps): Commands {
 					   progress_unit = $progress_unit, progress_text = $progress_text, rating = $rating,
 					   rating_provisional = $rating_provisional, loved = $loved, why = $why, note = $note, owned = $owned,
 					   started_on = $started_on, finished_on = $finished_on, times_completed = $times_completed,
-					   status_changed_at = $status_changed_at, updated_at = $updated_at, tier_rank = $tier_rank
+					   status_changed_at = $status_changed_at, updated_at = $updated_at, tier_rank = $tier_rank,
+					   queue_path = CASE WHEN status <> 'backlog' AND $status = 'backlog' THEN $queue_path ELSE queue_path END,
+					   queue_rank = CASE WHEN status <> 'backlog' AND $status = 'backlog' THEN $queue_rank ELSE queue_rank END
 					 WHERE id = $id`,
 				).run({
 					id: b.id,
@@ -1076,6 +1167,8 @@ export function createCommands(deps: CommandDeps): Commands {
 					status_changed_at: b.status_changed_at,
 					updated_at: b.updated_at,
 					tier_rank: b.tier_rank,
+					queue_rank: b.queue_rank ?? null,
+					queue_path: b.queue_path ?? null,
 				});
 			});
 			last = null;

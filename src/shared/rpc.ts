@@ -83,6 +83,7 @@ export interface Creator {
 }
 
 export interface WorkDetails {
+	chapters?: import("./contents").Part[];
 	cast?: { name: string; character?: string }[];
 	runtime_minutes?: number;
 	network?: string;
@@ -128,6 +129,10 @@ export interface Progress {
 
 /** Everything a cover card, the list view and Quick Look need. */
 export interface EntryCard {
+	queueRank?: number | null;
+	queuePath?: string | null;
+	reasonId?: string | null;
+	reason?: string | null;
 	entryId: string;
 	workId: string;
 	kind: Kind;
@@ -395,7 +400,7 @@ export interface HomeView {
 	lately: LatelyDay[]; // the last 7 days (today included), newest first; at most 24 cards
 	/** The Diary has any days at all, so a quiet week still shows Lately's heading and its link. */
 	hasDiary: boolean;
-	upNext: EntryCard[]; // backlog, oldest first
+	upNext: EntryCard[]; // first explicit queue choices
 }
 
 // --- the full diary (src/core/home.ts, getDiary) ---
@@ -708,7 +713,8 @@ export interface SeriesSummary {
  * What a command does: log progress (read, watched, played…), finish, start, rate, ♥, set a status,
  * open, take it out of the library, or keep a note in the Commonplace.
  */
-export type CommandAction = "log" | "finish" | "start" | "rate" | "love" | "unlove" | "add" | "hold" | "drop" | "caught" | "open" | "delete" | "note";
+export type CommandAction =
+	"log" | "finish" | "start" | "rate" | "love" | "unlove" | "add" | "queue" | "save" | "hold" | "drop" | "caught" | "open" | "delete" | "note";
 
 /** A source hit the bar can add: its ref, and its titles to match the typed words against. */
 export interface CommandHit extends HitRef {
@@ -930,13 +936,23 @@ export interface ClipPatch {
  * two of them, each pair once. The window lays it out (src/ui/components/clips/map/).
  */
 export interface ClipMap {
+	/** Explicit source, destination pairs. Old associations stay undirected. */
+	trails?: [string, string][];
+	reasonIds?: string[];
 	notes: ClipView[];
 	relations: [string, string][];
 }
 
 export type ClipResult = { ok: true; clip: ClipView } | { ok: false; error: string };
 
+export type IntentChange =
+	| { action: "queue"; workId: string; rank: "first" | "last" | number | null; path?: string | null }
+	| { action: "reason"; workId: string; body: string }
+	| { action: "lead"; from: string; workId: string; body: string }
+	| { action: "reply"; from: string; body: string; workId?: string };
+
 export interface CoreApi {
+	changeIntent(p: IntentChange): Promise<{ ok: true; noteId?: string } | { ok: false; error: string }>;
 	// app and settings (M0)
 	getAppInfo(p: Record<string, never>): Promise<AppInfo>;
 	getSources(p: Record<string, never>): Promise<SourceStatus[]>;
@@ -987,22 +1003,21 @@ export interface CoreApi {
 	getLibraryMeta(p: Record<string, never>): Promise<{ groups: MediumGroup[]; tiers: Tier[]; kinds: KindInfo[]; prefixes: Record<string, Kind> }>;
 	listLibrary(p: LibraryQuery): Promise<{ cards: EntryCard[]; counts: Record<Status | "all", number> }>;
 	getWork(p: { workId: string }): Promise<{ work: WorkView; entry: EntryView | null; history: HistoryEvent[] } | null>;
-	addManual(p: { work: WorkInput; status: Status; cover?: CoverInput }): Promise<
-		{ ok: true; workId: string; coverError?: string } | { ok: false; error: string }
-	>;
+	addManual(p: {
+		work: WorkInput;
+		status: Status;
+		cover?: CoverInput;
+	}): Promise<{ ok: true; workId: string; coverError?: string } | { ok: false; error: string }>;
 	updateWork(p: { workId: string; patch: Partial<WorkInput>; cover?: CoverInput | { remove: true } }): Promise<Result>;
-	updateEntry(p: { entryId: string; patch: EntryPatch }): Promise<
-		{ ok: true; entry: EntryView; confirmRating?: boolean } | { ok: false; error: string }
-	>;
-	bumpProgress(p: { entryId: string; delta: 1 | 0.5 }): Promise<
-		{ ok: true; entry: EntryView; reachedEnd: boolean } | { ok: false; error: string }
-	>;
+	updateEntry(p: { entryId: string; patch: EntryPatch }): Promise<{ ok: true; entry: EntryView; confirmRating?: boolean } | { ok: false; error: string }>;
+	bumpProgress(p: { entryId: string; delta: 1 | 0.5 }): Promise<{ ok: true; entry: EntryView; reachedEnd: boolean } | { ok: false; error: string }>;
 	startReread(p: { entryId: string }): Promise<{ ok: true; entry: EntryView } | { ok: false; error: string }>;
 	deleteEntry(p: { entryId: string }): Promise<Result>;
 	tiers(p: { lovedOnly: boolean }): Promise<{ tiers: TierSection[]; unrated: TierGroup[]; changes: TierChange[] }>;
 	/** Opens the system file picker for a cover image. */
 	pickImageFile(p: Record<string, never>): Promise<{ path: string | null }>;
 	// home (M1+)
+	getContents(p: { workId: string; season: number }): Promise<import("./contents").Part[]>;
 	getHome(p: Record<string, never>): Promise<HomeView>;
 
 	// sources, search and browse (M2, M6)
@@ -1017,9 +1032,7 @@ export interface CoreApi {
 	cacheImage(p: { url: string }): Promise<{ src: string | null }>;
 	/** Full details for a hit, as a WorkView, without adding it. */
 	previewHit(p: HitRef): Promise<{ work: WorkView; inLibrary: { workId: string } | null } | { error: string }>;
-	addFromHit(p: HitRef & { status: Status; rating?: number | null }): Promise<
-		{ ok: true; workId: string; entryId: string } | { ok: false; error: string }
-	>;
+	addFromHit(p: HitRef & { status: Status; rating?: number | null }): Promise<{ ok: true; workId: string; entryId: string } | { ok: false; error: string }>;
 	/** Points a work (usually hand-made) at a source title: metadata and cover come from it, your entry stays. */
 	rematchWork(p: { workId: string } & HitRef): Promise<Result>;
 	browseOptions(p: { group: string }): Promise<BrowseOptions>;
@@ -1041,9 +1054,11 @@ export interface CoreApi {
 	/** Every series, for the "Add to Series" picker. */
 	listSeries(p: Record<string, never>): Promise<SeriesSummary[]>;
 	/** Puts a work in a series at a position, or moves it there. A name that matches no series of yours makes a new one. */
-	addToSeries(p: { workId: string; series: { id: string } | { name: string }; position: number | null }): Promise<
-		{ ok: true; seriesId: string } | { ok: false; error: string }
-	>;
+	addToSeries(p: {
+		workId: string;
+		series: { id: string } | { name: string };
+		position: number | null;
+	}): Promise<{ ok: true; seriesId: string } | { ok: false; error: string }>;
 	/** Takes a work out of a series. A series you made that ends up empty is deleted. */
 	removeFromSeries(p: { workId: string; seriesId: string }): Promise<Result>;
 	/** Adds a stored work (a linked work you opened) to the library, or changes its status if it's already there. */
@@ -1061,9 +1076,9 @@ export interface CoreApi {
 	decideReviewItem(p: { itemId: string; choice: ImportChoice }): Promise<{ ok: true; workId: string | null } | { ok: false; error: string }>;
 	/** Searches the sources again for undecided items (all of them, or the ones given). Clear matches are added. */
 	rematchReview(p: { itemIds?: string[] }): Promise<{ ok: true; count: number } | { ok: false; error: string }>;
-	commitImport(p: { sessionId: string }): Promise<
-		{ ok: true; created: number; updated: number; skipped: number; pending: number } | { ok: false; error: string }
-	>;
+	commitImport(p: {
+		sessionId: string;
+	}): Promise<{ ok: true; created: number; updated: number; skipped: number; pending: number } | { ok: false; error: string }>;
 
 	// export and backup (M3, M7)
 	exportCompendium(p: Record<string, never>): Promise<{ ok: true; path: string } | { ok: false; error: string }>;
@@ -1186,6 +1201,8 @@ export type PickFrom = "backlog" | "paused" | "again";
 export type PickLength = "short" | "medium" | "long";
 
 export interface PickQuery {
+	prefer?: string;
+	pool?: "queue" | "saved" | "all";
 	from: PickFrom;
 	/** A medium group id; null for anything. */
 	group?: string | null;
@@ -1199,6 +1216,8 @@ export interface PickQuery {
 }
 
 export interface PickView {
+	mix?: {name:string; count:number; next:string}[];
+	queued?: boolean;
 	pick: {
 		card: EntryCard;
 		/** One or two sentences on why this one: "From Kentaro Miura, who made Berserk (★★★★★)." */

@@ -12,6 +12,7 @@ import { pop } from "../lib/motion";
 import { useEntryActions } from "../lib/mutations";
 import { Cover, HitCover } from "./Cover";
 import { Menu } from "./Dialog";
+import { WorkIntent } from "./Intent";
 import { RatingPicker } from "./RatingPicker";
 import { StarText } from "./Stars";
 
@@ -135,7 +136,7 @@ export function QuickLookHost() {
 		const before = document.activeElement as HTMLElement | null;
 		const onKey = (e: globalThis.KeyboardEvent) => {
 			if (e.key !== "Tab" || dialogOpen()) return;
-			const stops = [...(panel.current?.querySelectorAll<HTMLElement>('button:not([tabindex="-1"]), [tabindex="0"]') ?? [])];
+			const stops = [...(panel.current?.querySelectorAll<HTMLElement>('button:not([tabindex="-1"]), textarea, [tabindex="0"]') ?? [])];
 			if (!stops.length) return;
 			const at = stops.indexOf(document.activeElement as HTMLElement);
 			const next = at < 0 ? (e.shiftKey ? stops.length - 1 : 0) : (at + (e.shiftKey ? -1 : 1) + stops.length) % stops.length;
@@ -186,7 +187,15 @@ function Panel({ item, onOpen, ref }: { item: QuickLookItem; onOpen: () => void;
 		if ((ev.key === " " || ev.key === "Enter") && (ev.target as HTMLElement).tagName === "BUTTON") ev.stopPropagation();
 	};
 	return (
-		<div ref={ref} className="qlp" style={{ ["--c" as string]: item.coverColor ?? undefined }} onDoubleClick={onOpen} onKeyDown={ownKeys}>
+		<div
+			ref={ref}
+			className="qlp"
+			style={{ ["--c" as string]: item.coverColor ?? undefined }}
+			onDoubleClick={(e) => {
+				if (!(e.target as Element).closest("button,textarea,input")) onOpen();
+			}}
+			onKeyDown={ownKeys}
+		>
 			<div>
 				{item.thumb || !item.remoteUrl ? (
 					<Cover {...cover} src={item.thumb ?? null} dashed={entry ? entry.provisional && entry.rating !== null : item.provisional} creator={item.creator} />
@@ -201,13 +210,10 @@ function Panel({ item, onOpen, ref }: { item: QuickLookItem; onOpen: () => void;
 					{loved && !entry && <span className="love ml-2 text-[18px]">♥</span>}
 				</h2>
 				{item.creator && <div className="ql-by">{item.creator}</div>}
+				{item.workId && entry?.status === "backlog" && <WorkIntent key={item.workId} workId={item.workId} compact />}
 				{entry && <EditRow entry={entry} title={item.title} tiers={meta.data?.tiers ?? []} onOpen={onOpen} />}
-				<div className="meta3">
-					{facts.map((f) => (
-						<Fact key={f.label} {...f} />
-					))}
-				</div>
-				{w?.synopsis && <p className="ql-syn">{w.synopsis}</p>}
+				<div className="meta3">{entry?.status !== "backlog" && facts.map((f) => <Fact key={f.label} {...f} />)}</div>
+				{entry?.status !== "backlog" && w?.synopsis && <p className="ql-syn">{w.synopsis}</p>}
 			</div>
 		</div>
 	);

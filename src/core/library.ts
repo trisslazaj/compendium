@@ -1,3 +1,5 @@
+import { titleSortKey } from "../shared/title";
+export { titleSortKey } from "../shared/title";
 import { z } from "zod";
 import type { KindRegistry } from "../shared/kinds";
 import type { EntryCard, Kind, LibraryQuery, MediumGroup, Status as StatusT, TierCard, TierChange, TierGroup, TierSection } from "../shared/rpc";
@@ -18,6 +20,8 @@ export const LibraryQueryZ = z.object({
 });
 
 export type CardRow = EntryRow & {
+	reason_id?: string | null;
+	reason?: string | null;
 	kind: Kind;
 	title: string;
 	year: number | null;
@@ -29,8 +33,12 @@ export type CardRow = EntryRow & {
 };
 
 /** The one card query; Stats and Home build cards with it too. */
+export const REASON_COLUMNS = `
+	(SELECT clip_id FROM clip_works WHERE work_id = e.work_id AND is_reason = 1) AS reason_id,
+	(SELECT c.body FROM clip_works cw JOIN clips c ON c.id = cw.clip_id WHERE cw.work_id = e.work_id AND cw.is_reason = 1) AS reason`;
+
 export const CARD_SELECT = `
-	SELECT e.*, w.kind, w.title, w.year, w.creators, w.cover_file, w.cover_color, w.updated_at AS work_updated_at,
+	SELECT e.*, ${REASON_COLUMNS}, w.kind, w.title, w.year, w.creators, w.cover_file, w.cover_color, w.updated_at AS work_updated_at,
 	       w.total_units AS total_units
 	FROM entries e JOIN works w ON w.id = e.work_id`;
 
@@ -71,6 +79,10 @@ export function toCard(r: CardRow, ctx: CardContext): EntryCard {
 	const cover = coverUrls({ id: r.work_id, cover_file: r.cover_file, updated_at: r.work_updated_at });
 	return {
 		entryId: r.id,
+		queueRank: r.queue_rank ?? null,
+		queuePath: r.queue_path ?? null,
+		reasonId: r.reason_id ?? null,
+		reason: r.reason ?? null,
 		workId: r.work_id,
 		kind: r.kind,
 		groupId: ctx.groupOf.get(r.kind) ?? OTHER_GROUP.id,
@@ -127,7 +139,11 @@ export function listLibrary(db: Db, raw: LibraryQuery) {
 		params.kind = query.kind;
 	}
 	const search = searchClause(query.q ?? "", params);
-	if (search) where.push(search);
+	if (search) {
+		params.words = query.q!.trim();
+		where.push(`(${search} OR EXISTS (SELECT 1 FROM clip_works cw JOIN clips c ON c.id = cw.clip_id
+			WHERE cw.work_id = w.id AND cw.is_reason = 1 AND instr(lower(c.body),lower($words)) > 0))`);
+	}
 
 	const base = where.length ? `WHERE ${where.join(" AND ")}` : "";
 	const countRows = db.query(`SELECT e.status AS status, COUNT(*) AS n FROM entries e JOIN works w ON w.id = e.work_id ${base} GROUP BY e.status`)
@@ -152,12 +168,6 @@ export function listLibrary(db: Db, raw: LibraryQuery) {
 // before "Resident Evil 10").
 
 const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
-
-/** "The Dark Knight" → "Dark Knight"; leading punctuation goes too ("[Oshi no Ko]" → "Oshi no Ko]"). */
-export function titleSortKey(title: string): string {
-	const t = title.trim().replace(/^[^\p{L}\p{N}]+/u, "");
-	return t.replace(/^(?:the|an|a)\s+(?=\S)/i, "") || t;
-}
 
 type SortRow = Pick<CardRow, "id" | "title" | "year" | "kind" | "rating" | "tier_rank" | "loved" | "updated_at" | "created_at">;
 

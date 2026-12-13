@@ -76,7 +76,7 @@ export function StatsPage() {
 
 	return (
 		<>
-			<PageChrome title="Stats" />
+			<PageChrome title="Stats" tools={<Link className="thread-link" to="/tiers">Tiers ↗</Link>} />
 			{stats.error && !view && (
 				<div className="page">
 					<div className="empty">

@@ -43,9 +43,9 @@ describe("shortcut registry", () => {
 		const views = hotkeyRows().find((r) => r.label === "Switch view")!;
 		expect(views.keys).toBe(`⌘${NUMBERED_VIEWS[0]!.key}–⌘${NUMBERED_VIEWS[NUMBERED_VIEWS.length - 1]!.key}`);
 		expect(views.keys).toBe("⌘1–⌘9");
-		expect(NAV.map((n) => n.label)).toEqual(["Home", "Library", "Tiers", "Commonplace", "Browse", "Pick", "Stats", "Review", "Import", "Settings"]);
+		expect(NAV.map((n) => n.label)).toEqual(["Now", "Library", "Tiers", "Commonplace", "Browse", "Pick", "Stats", "Review", "Import", "Settings"]);
 		// Every view but Settings has a number, and the numbers run down the sidebar.
-		expect(NUMBERED_VIEWS.map((n) => n.label)).toEqual(["Home", "Library", "Tiers", "Commonplace", "Browse", "Pick", "Stats", "Review", "Import"]);
+		expect(NUMBERED_VIEWS.map((n) => n.label)).toEqual(["Now", "Library", "Tiers", "Commonplace", "Browse", "Pick", "Stats", "Review", "Import"]);
 		expect(NUMBERED_VIEWS.map((n) => n.key)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9"]);
 		expect(NAV.find((n) => n.action === "settings")?.key).toBe(",");
 		expect(hotkeyRows().some((r) => r.keys.includes("⌘,"))).toBe(false);

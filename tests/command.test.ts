@@ -11,7 +11,7 @@ import { memoryStore } from "../src/core/secrets";
 import { createSourceService } from "../src/core/sources/service";
 import { hit, type SourceAdapter, type SourceDetails } from "../src/core/sources/types";
 import { insertManualWork } from "../src/core/works";
-import { completeAction, noteMention, parseArgs, pasteIsNote, readCommand, readNote, titleScore } from "../src/shared/command";
+import { completeAction, noteMention, parseArgs, pasteIsNote, readCommand, readNote, readPick, titleScore } from "../src/shared/command";
 import type { CommandNote, CommandPick, CommandRequest, Kind, Status, WorkInput } from "../src/shared/rpc";
 
 // The ⌘K bar's commands: the grammar (src/shared/command.ts), and resolving, previewing, running
@@ -22,6 +22,11 @@ const TODAY = "2026-11-11";
 // --- the grammar ---------------------------------------------------------------------------------
 
 describe("reading a command", () => {
+	test("Pick requests specify the length and pool without taking over ordinary titles", () => {
+		expect(readPick("pick something short from saved")).toEqual({ length: "short", pool: "saved" });
+		expect(readPick("Pick from my queue")).toEqual({ length: null, pool: "queue" });
+		expect(readPick("Pick Me Up")).toBeNull();
+	});
 	test("an action word and a space make a command; the words after it keep their places", () => {
 		const c = readCommand("read tbate 250")!;
 		expect(c.action).toBe("log");
@@ -596,6 +601,31 @@ describe("a settled title (the title chip)", () => {
 // --- running and undoing ------------------------------------------------------------------------------
 
 describe("running and undoing", () => {
+	test("a catalogue save creates a reason and can be undone", async () => {
+		const { db, run, commands } = setup();
+		const hit: CommandPick = { hit: { source: "openlibrary", sourceId: "OL1", kind: "book", title: "Blood Meridian" } };
+		const result = await run("save Blood Meridian because the language", hit);
+		if (!result.ok) throw Error(result.error);
+		expect(db.query("SELECT status, queue_rank FROM entries").get()).toEqual({ status: "backlog", queue_rank: null });
+		expect(db.query("SELECT body FROM clips").get()).toEqual({ body: "the language" });
+		expect(commands.undo({ token: result.undo! }).ok).toBe(true);
+		expect(db.query("SELECT * FROM entries").get()).toBeNull();
+		expect(db.query("SELECT * FROM clips").get()).toBeNull();
+	});
+
+	test("queue accepts a private reason and undoes both changes together", async () => {
+		const { db, plan, run, row, ids, commands } = library();
+		expect(plan("save blood meridian because a private memory").search?.query).toBe("blood meridian");
+		const result = await run("queue mr. robot because the soundtrack");
+		if (!result.ok) throw Error(result.error);
+		expect(row(ids.robot).queue_rank).toBeNumber();
+		expect(db.query("SELECT body FROM clips").get()).toEqual({ body: "the soundtrack" });
+		expect(plan("save mr. robot because a second reason").problem).toContain("Already has");
+		expect(commands.undo({ token: result.undo! }).ok).toBe(true);
+		expect(row(ids.robot).queue_rank).toBeNull();
+		expect(db.query("SELECT body FROM clips").get()).toBeNull();
+	});
+
 	/** Runs a command, checks it changed the entry and wrote history, then undoes it and checks it's all back. */
 	async function roundTrip(text: string, entryId: (ids: ReturnType<typeof library>["ids"]) => string, check: (after: entries.EntryRow) => void) {
 		const lib = library();

@@ -1,8 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { pathOf } from "../../shared/paths";
+import { readPick } from "../../shared/command";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { isBuiltinKind } from "../../shared/kinds";
 import type { BrowseQuery, BrowseSort, CatalogHit, PickFrom, PickLength, PickQuery, PickView } from "../../shared/rpc";
+import { Wave } from "../components/Wave";
+import { openThread } from "../components/Thread";
 import { api } from "../rpc";
 import { useUiActions } from "../state";
 import { PageChrome, PopButton, type PopOption } from "../components/Shell";
@@ -24,14 +28,24 @@ import { hitVtName, rememberHit } from "./Catalogue";
 
 type From = PickFrom | "new";
 
-const FROM_LABEL: Record<From, string> = { backlog: "My Backlog", paused: "Something I Paused", again: "An Old Favourite", new: "Something New" };
-const FROM_ORDER: From[] = ["backlog", "paused", "again", "new"];
+type Source = Exclude<From, "backlog"> | NonNullable<PickQuery["pool"]>;
+const SOURCE_LABEL: Record<Source, string> = {
+	queue: "Up next",
+	saved: "Saved",
+	all: "Entire Backlog",
+	paused: "Something I Paused",
+	again: "An Old Favourite",
+	new: "Something New",
+};
+const SOURCE_ORDER: (Source | "-")[] = ["queue", "saved", "all", "-", "paused", "again", "new"];
+const WAVE_KIND: Record<string, string> = { Reading: "book", Watching: "movie", Playing: "game", Listening: "album" };
 const LENGTH_LABEL: Record<PickLength, string> = { short: "Short", medium: "Medium", long: "Long" };
 /** What "Something New" draws from, best first: whichever of these the source can sort by. */
 const NEW_SORTS: BrowseSort[] = ["top_rated", "popular", "trending", "new"];
 const NEW_SORT_PHRASE: Record<BrowseSort, string> = { top_rated: "Among the top rated on", popular: "Among the most popular on", trending: "Trending on", new: "New on" };
 
 interface Filters {
+	pool?: PickQuery["pool"];
 	group: string | null;
 	from: From;
 	genre: string | null;
@@ -61,6 +75,13 @@ export function PickPage() {
 		rerender((n) => n + 1);
 	};
 
+	const ask = useRouterState({ select: (s) => s.location.searchStr });
+	useEffect(() => {
+		const params = new URLSearchParams(ask);
+		const request = readPick(params.get("ask") ?? "");
+		if (request) setFilters({ ...request, from: "backlog", group: params.get("group"), genre: null, decade: null });
+	}, [ask]);
+
 	const isNew = filters.from === "new";
 	const allGroups = meta.data?.groups ?? [];
 	// Something new comes from a source, and a source browses one medium group at a time.
@@ -70,7 +91,15 @@ export function PickPage() {
 	const decade = DECADES.find((d) => d.id === filters.decade) ?? null;
 
 	// --- from your library ---
-	const query: PickQuery = { from: isNew ? "backlog" : (filters.from as PickFrom), group: gid, genre: filters.genre, length: filters.length, yearFrom: decade?.from ?? null, yearTo: decade?.to ?? null };
+	const query: PickQuery = {
+		pool: filters.pool,
+		from: isNew ? "backlog" : (filters.from as PickFrom),
+		group: gid,
+		genre: filters.genre,
+		length: filters.length,
+		yearFrom: decade?.from ?? null,
+		yearTo: decade?.to ?? null,
+	};
 	const local = useQuery({
 		queryKey: ["pick", query, memory.draw],
 		queryFn: () => api.pick({ ...query, seen: memory.seen }),
@@ -81,14 +110,14 @@ export function PickPage() {
 	// the words cross-fade and the shelf closes the gap (never a one-frame swap).
 	const qc = useQueryClient();
 	const drawing = useRef(false);
-	const another = async (entryId: string) => {
+	const another = async (entryId: string, prefer?: string) => {
 		if (drawing.current) return;
 		drawing.current = true;
 		// After a full round it starts again from the one just shown.
 		const seen = local.data?.wrapped ? [entryId] : [...memory.seen, entryId];
 		const draw = memory.draw + 1;
 		try {
-			await qc.prefetchQuery({ queryKey: ["pick", query, draw], queryFn: () => api.pick({ ...query, seen }) });
+			await qc.prefetchQuery({ queryKey: ["pick", query, draw], queryFn: () => api.pick({ ...query, seen, prefer }) });
 		} finally {
 			drawing.current = false;
 		}
@@ -115,20 +144,21 @@ export function PickPage() {
 		...[...new Set([...(filters.genre ? [filters.genre] : []), ...genres])].map((g) => ({ value: g, label: g, on: g === filters.genre })),
 	];
 
-	// Like the Library: where it comes from as tabs, the rest as popups.
+	const source: Source = filters.from === "backlog" ? (filters.pool ?? (view?.queued ? "queue" : "all")) : filters.from;
 	const scope = (
 		<>
-			<div className="tabs" role="tablist">
-				{FROM_ORDER.map((f) => (
-					<button key={f} type="button" role="tab" aria-selected={f === filters.from} className={`tab${f === filters.from ? " on" : ""}`} onClick={() => setFilters({ from: f, genre: null })}>
-						{FROM_LABEL[f]}
-					</button>
-				))}
-			</div>
+			<PopButton<Source>
+				value={SOURCE_LABEL[source]}
+				options={SOURCE_ORDER.map((s) => (s === "-" ? "-" : { value: s, label: SOURCE_LABEL[s], on: source === s }))}
+				onPick={(s) => setFilters(s === "queue" || s === "saved" || s === "all" ? { from: "backlog", pool: s, genre: null } : { from: s, genre: null })}
+			/>
 			<div className="scope-right">
 				<PopButton<string>
 					value={group?.name ?? "All Media"}
-					options={[...(isNew ? [] : ([{ value: "", label: "All Media", on: !gid }, "-"] as PopOption<string>[])), ...groups.map((g): PopOption<string> => ({ value: g.id, label: g.name, on: g.id === gid }))]}
+					options={[
+						...(isNew ? [] : ([{ value: "", label: "All Media", on: !gid }, "-"] as PopOption<string>[])),
+						...groups.map((g): PopOption<string> => ({ value: g.id, label: g.name, on: g.id === gid })),
+					]}
 					onPick={(g) => setFilters({ group: g || null, genre: null })}
 				/>
 				<PopButton<string> value={filters.genre ?? "Any Genre"} options={genreOptions} onPick={(g) => setFilters({ genre: g || null })} />
@@ -145,7 +175,11 @@ export function PickPage() {
 				)}
 				<PopButton<string>
 					value={decade?.label ?? "Any Year"}
-					options={[{ value: "", label: "Any Year", on: !decade }, "-", ...DECADES.map((d): PopOption<string> => ({ value: d.id, label: d.label, on: d.id === decade?.id }))]}
+					options={[
+						{ value: "", label: "Any Year", on: !decade },
+						"-",
+						...DECADES.map((d): PopOption<string> => ({ value: d.id, label: d.label, on: d.id === decade?.id })),
+					]}
 					onPick={(d) => setFilters({ decade: d || null })}
 				/>
 			</div>
@@ -178,12 +212,31 @@ export function PickPage() {
 	} else if (!view) {
 		body = null;
 	} else if (!view.pick) {
-		body = <NoFit view={view} from={filters.from as PickFrom} />;
+		body =
+			filters.from === "backlog" && !view.pool && (view.queued || filters.pool) && filters.pool !== "all" ? (
+				<Empty
+					title={filters.pool === "saved" ? "Nothing in Saved here" : "Nothing queued here"}
+					text="Try another source."
+					retry={() => setFilters({ pool: "all", group: null, genre: null, length: null, decade: null })}
+					retryLabel="Entire Backlog"
+				/>
+			) : (
+				<NoFit view={view} from={filters.from as PickFrom} />
+			);
 	} else {
 		// Which draw this is: the count goes up with each Another and starts again after a full round.
 		const nth = view.wrapped ? 1 : Math.min(memory.seen.length + 1, view.fits);
 		body = (
-			<LibraryPick view={view} nth={nth} from={filters.from as PickFrom} dim={local.isPlaceholderData && !held} onAnother={(id) => void another(id)} onHold={() => setHeld(view)} />
+			<LibraryPick
+				view={view}
+				nth={nth}
+				from={filters.from as PickFrom}
+				dim={local.isPlaceholderData && !held}
+				onAnother={another}
+				canBroaden={(source !== "all" && (source !== "saved" || !!view.queued)) || view.pool > view.fits}
+				onBroaden={() => setFilters({ pool: "all", genre: null, length: null, decade: null, group: null })}
+				onHold={() => setHeld(view)}
+			/>
 		);
 	}
 
@@ -208,16 +261,20 @@ function LibraryPick({
 	dim,
 	onAnother,
 	onHold,
+	canBroaden,
+	onBroaden,
 }: {
 	view: PickView;
 	nth: number;
 	from: PickFrom;
 	dim: boolean;
-	onAnother: (entryId: string) => void;
+	onAnother: (entryId: string, prefer?: string) => void;
+	canBroaden: boolean;
+	onBroaden: () => void;
 	/** Keep showing this pick until its page opens. */
 	onHold: () => void;
 }) {
-	const { card, reasons, synopsis, length } = view.pick!;
+	const { card, reasons, length } = view.pick!;
 	const openWork = useOpenWork();
 	const refresh = useRefreshLibrary();
 	const { toast } = useUiActions();
@@ -235,7 +292,10 @@ function LibraryPick({
 		if (busy) return;
 		setBusy(true);
 		try {
-			const r = from === "again" ? await api.startReread({ entryId: card.entryId }) : await api.updateEntry({ entryId: card.entryId, patch: { status: "in_progress" } });
+			const r =
+				from === "again"
+					? await api.startReread({ entryId: card.entryId })
+					: await api.updateEntry({ entryId: card.entryId, patch: { status: "in_progress" } });
 			if (!r.ok) return toast(r.error, "error");
 			onHold();
 			refresh();
@@ -248,39 +308,101 @@ function LibraryPick({
 	};
 	const startLabel = from === "again" ? `Start ${kindInfo(card.kind).again}` : from === "paused" ? "Pick It Back Up" : "Start Now";
 
-	// Under the pick, the next best: a shelf like Home's, so a click opens the work.
+	// The chart draws another match on the chosen path. The shelf is always available.
 	const others = useMemo(() => view.others.map((c) => ({ ...c, key: c.workId })), [view.others]);
 	const sel = useGridSelection(others, { onOpen: (c) => void openWork(c.workId), openOnClick: true });
 
 	return (
 		<>
-		<section className="banner pick" style={{ ["--c" as string]: card.coverColor ?? placeholderColor(card.title, card.kind), opacity: dim ? 0.6 : 1 }}>
-			<div className="banner-art" aria-hidden>
-				{card.thumb && !artFailed && <img key={card.thumb} src={previewSrc(card.thumb)} alt="" decoding="async" draggable={false} onError={() => setArtFailed(true)} />}
+			<div className="pick-layout">
+				<section className="banner pick" style={{ ["--c" as string]: card.coverColor ?? placeholderColor(card.title, card.kind), opacity: dim ? 0.6 : 1 }}>
+					<div className="banner-art" aria-hidden>
+						{card.thumb && !artFailed && (
+							<img key={card.thumb} src={previewSrc(card.thumb)} alt="" decoding="async" draggable={false} onError={() => setArtFailed(true)} />
+						)}
+					</div>
+					<div ref={cover} className="banner-cover" onClick={open}>
+						<Cover title={card.title} kind={card.kind} src={coverSrc(card, COVER)} width={COVER} creator={card.creator} vt={`cv-${card.workId}`} />
+					</div>
+					<PickText
+						eyebrow={`${nth} of ${view.fits} · ${POOL_WORD[from]}`}
+						title={card.title}
+						meta={[card.creator, kindYear(card.kind, card.year), length]}
+						reasons={from === "backlog" && card.reason ? [card.reason] : reasons.slice(0, 1)}
+						onOpen={open}
+					>
+						<button type="button" className="btn-primary" disabled={busy} onClick={() => void start()}>
+							{startLabel}
+						</button>
+						<button
+							type="button"
+							className="btn"
+							disabled={view.fits < 2}
+							title={view.fits < 2 ? "It's the only one that fits" : undefined}
+							onClick={() => onAnother(card.entryId)}
+						>
+							Another
+						</button>
+						<button type="button" className="btn" onClick={open}>
+							Open
+						</button>
+						{card.reasonId && (
+							<button type="button" className="intent-link thread-link" onClick={() => openThread(card.reasonId!)}>
+								Follow thread ↗
+							</button>
+						)}
+						<WhereToFind kind={card.kind} title={card.title} creator={card.creator} year={card.year} className="btn" />
+					</PickText>
+				</section>
+				<aside className="pick-mix">
+					<Wave
+						className="mix-wave"
+						shares={(view.mix ?? []).map((p) => ({ kind: Object.hasOwn(WAVE_KIND, p.name) ? WAVE_KIND[p.name]! : p.name, n: p.count }))}
+						energy={Math.min(1, view.fits / 10)}
+					/>
+					<div className="mix-title">
+						<h2 className="serif">In the mix</h2>
+						<span>{view.fits}</span>
+					</div>
+					{view.mix?.map(({ name, count, next }) => (
+						<button
+							key={name}
+							className={"mix-bar" + (pathOf(card) === name ? " current" : "")}
+							disabled={!next}
+							title={next ? "Pick from " + name : "No more unseen matches in " + name}
+							onClick={() => onAnother(card.entryId, next)}
+						>
+							<span>
+								{name}
+								{next && <em aria-hidden="true"> ↗</em>}
+							</span>
+							<span>{count}</span>
+							<i>
+								<b style={{ width: (100 * count) / (view.mix?.[0]?.count || 1) + "%" }} />
+							</i>
+						</button>
+					))}
+					{from === "backlog" && (
+						<div className="mix-links">
+							{canBroaden && (
+								<button className="intent-link" onClick={onBroaden}>
+									Show all
+								</button>
+							)}
+							<Link className="thread-link" to="/backlog">
+								Edit queue ↗
+							</Link>
+						</div>
+					)}
+				</aside>
 			</div>
-			<div ref={cover} className="banner-cover" onClick={open}>
-				<Cover title={card.title} kind={card.kind} src={coverSrc(card, COVER)} width={COVER} creator={card.creator} vt={`cv-${card.workId}`} />
-			</div>
-			<PickText eyebrow={`${nth} of ${view.fits} · ${POOL_WORD[from]}`} title={card.title} meta={[card.creator, kindYear(card.kind, card.year), length]} reasons={reasons} synopsis={synopsis} onOpen={open}>
-				<button type="button" className="btn-primary" disabled={busy} onClick={() => void start()}>
-					{startLabel}
-				</button>
-				<button type="button" className="btn" disabled={view.fits < 2} title={view.fits < 2 ? "It's the only one that fits" : undefined} onClick={() => onAnother(card.entryId)}>
-					Another
-				</button>
-				<button type="button" className="btn" onClick={open}>
-					Open
-				</button>
-				<WhereToFind kind={card.kind} title={card.title} creator={card.creator} year={card.year} className="btn" />
-			</PickText>
-		</section>
-		{others.length > 0 && (
-			<Others>
-				{others.map((c) => (
-					<CoverCard key={c.key} card={c} bind={sel.bind(c.key)} sub={kindYear(c.kind, c.year)} />
-				))}
-			</Others>
-		)}
+			{others.length > 0 && (
+				<Others>
+					{others.map((c) => (
+						<CoverCard key={c.key} card={c} bind={sel.bind(c.key)} sub={kindYear(c.kind, c.year)} />
+					))}
+				</Others>
+			)}
 		</>
 	);
 }
@@ -408,41 +530,53 @@ function NewPick({ group, music, sort, genre, yearFrom, yearTo, sourceName }: { 
 
 	return (
 		<>
-		<section className="banner pick" style={{ ["--c" as string]: placeholderColor(hit.title, hit.kind) }}>
-			<div className="banner-art" aria-hidden>
-				{img.data?.src && <img key={img.data.src} src={previewSrc(img.data.src)} alt="" decoding="async" draggable={false} />}
-			</div>
-			<div ref={cover} className="banner-cover" onClick={open}>
-				<HitCover title={hit.title} kind={hit.kind} url={hit.thumbUrl ?? hit.coverUrl} width={COVER} vt={mine ? `cv-${mine}` : hitVtName(hit.source, hit.sourceId)} />
-			</div>
-			<PickText eyebrow={hitSubline(hit)} title={hit.title} meta={[hit.kind === "album" ? null : creator]} reasons={[`${NEW_SORT_PHRASE[sort]} ${sourceName}${genre ? `, in ${genre}` : ""}.`]} synopsis={null} onOpen={open}>
-				{mine ? (
-					<button type="button" className="btn-primary" onClick={open}>
-						✓ In Backlog · Open
+			<section className="banner pick" style={{ ["--c" as string]: placeholderColor(hit.title, hit.kind) }}>
+				<div className="banner-art" aria-hidden>
+					{img.data?.src && <img key={img.data.src} src={previewSrc(img.data.src)} alt="" decoding="async" draggable={false} />}
+				</div>
+				<div ref={cover} className="banner-cover" onClick={open}>
+					<HitCover
+						title={hit.title}
+						kind={hit.kind}
+						url={hit.thumbUrl ?? hit.coverUrl}
+						width={COVER}
+						vt={mine ? `cv-${mine}` : hitVtName(hit.source, hit.sourceId)}
+					/>
+				</div>
+				<PickText
+					eyebrow={hitSubline(hit)}
+					title={hit.title}
+					meta={[hit.kind === "album" ? null : creator]}
+					reasons={[`${NEW_SORT_PHRASE[sort]} ${sourceName}${genre ? `, in ${genre}` : ""}.`]}
+					onOpen={open}
+				>
+					{mine ? (
+						<button type="button" className="btn-primary" onClick={open}>
+							✓ In Backlog · Open
+						</button>
+					) : (
+						<button type="button" className="btn-primary" disabled={busy} onClick={() => void add()}>
+							Add to Backlog
+						</button>
+					)}
+					<button type="button" className="btn" onClick={() => void next()}>
+						Another
 					</button>
-				) : (
-					<button type="button" className="btn-primary" disabled={busy} onClick={() => void add()}>
-						Add to Backlog
-					</button>
-				)}
-				<button type="button" className="btn" onClick={() => void next()}>
-					Another
-				</button>
-				{!mine && (
-					<button type="button" className="btn" onClick={open}>
-						Open
-					</button>
-				)}
-				<WhereToFind kind={hit.kind} title={hit.title} creator={creator} year={hit.year} className="btn" />
-			</PickText>
-		</section>
-		{others.length > 0 && (
-			<Others>
-				{others.map((it) => (
-					<HitCard key={it.key} hit={it.hit} {...sel.bind(it.key)} />
-				))}
-			</Others>
-		)}
+					{!mine && (
+						<button type="button" className="btn" onClick={open}>
+							Open
+						</button>
+					)}
+					<WhereToFind kind={hit.kind} title={hit.title} creator={creator} year={hit.year} className="btn" />
+				</PickText>
+			</section>
+			{others.length > 0 && (
+				<Others>
+					{others.map((it) => (
+						<HitCard key={it.key} hit={it.hit} {...sel.bind(it.key)} />
+					))}
+				</Others>
+			)}
 		</>
 	);
 }
@@ -450,7 +584,7 @@ function NewPick({ group, music, sort, genre, yearFrom, yearTo, sourceName }: { 
 // --- shared pieces -----------------------------------------------------------------------------
 
 /** The pick's cover: lead size, like Home's banner. */
-const COVER = 220;
+const COVER = 184;
 /** How many of the next candidates sit on the shelf under a pick from a source. */
 const OTHERS = 14;
 
@@ -458,24 +592,33 @@ const OTHERS = 14;
 function Others({ children }: { children: ReactNode }) {
 	return (
 		<div className="page">
-			<section className="section">
-				<h2 className="sh">Or One of These</h2>
+			<section className="section pick-others">
+				<h2 className="sh">Other matches</h2>
 				<div className="shelf">{children}</div>
 			</section>
 		</div>
 	);
 }
 
-/**
- * The words beside the cover: where it sits in the draw, why it was picked (the page's point, so it
- * leads, above the title), who made it and what it is, a little of what it's about, and the buttons.
- */
-function PickText({ eyebrow, title, meta, reasons, synopsis, onOpen, children }: { eyebrow: string; title: string; meta: (string | null)[]; reasons: string[]; synopsis: string | null; onOpen: () => void; children: ReactNode }) {
+function PickText({
+	eyebrow,
+	title,
+	meta,
+	reasons,
+	onOpen,
+	children,
+}: {
+	eyebrow: string;
+	title: string;
+	meta: (string | null)[];
+	reasons: string[];
+	onOpen: () => void;
+	children: ReactNode;
+}) {
 	const sub = meta.filter(Boolean);
 	return (
 		<div className="banner-text">
 			<div className="eyebrow">{eyebrow}</div>
-			<p className="pick-why">{reasons.join(" ")}</p>
 			<h2 className="banner-title" onClick={onOpen}>
 				{title}
 			</h2>
@@ -484,7 +627,7 @@ function PickText({ eyebrow, title, meta, reasons, synopsis, onOpen, children }:
 					<span className="by">{sub.join(" · ")}</span>
 				</div>
 			)}
-			{synopsis && <p className="banner-syn">{synopsis}</p>}
+			<p className="pick-why">{reasons.join(" ")}</p>
 			<div className="banner-actions">{children}</div>
 		</div>
 	);

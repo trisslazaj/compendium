@@ -1,6 +1,8 @@
+import { titleSortKey } from "../../shared/title";
+import { Dice } from "../components/Dice";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { EntryCard, Kind, LibraryQuery, Sort, Status } from "../../shared/rpc";
+import type { EntryCard, Kind, LibraryQuery, Sort } from "../../shared/rpc";
 import { api } from "../rpc";
 import { useUiActions } from "../state";
 import { CoverCard } from "../components/CoverCard";
@@ -10,17 +12,16 @@ import { PageChrome, PopButton, type PopOption } from "../components/Shell";
 import { useEntryKeys } from "../lib/cardKeys";
 import { contentEl, swap, useReflow } from "../lib/motion";
 import { useGridSelection, useOpenWork, type GridSelection } from "../lib/selection";
-import { kindYear, LIBRARY_TABS, relDay, STATUS_LABEL, STATUS_ORDER, tabForStatus, type LibraryTab } from "../lib/format";
+import { kindYear, LIBRARY_TABS, relDay, STATUS_LABEL, STATUS_ORDER, type LibraryTab } from "../lib/format";
 import { isSquare, kindInfo, kindLabel } from "../lib/kinds";
 import { rowsBetween, sectionedLayout, type WallLayout, type WallSize } from "../lib/wall";
+import { Wave } from "../components/Wave";
 import { Stars } from "../components/Stars";
 
 // The Library: a wall of covers (or a list) for one status tab, in one order. The core sorts
 // (src/core/library.ts); the wall and the list share that one order, so "sorted by" means the same
 // in both. Each sort has a natural direction; choosing the sort that's already on flips it.
-// A tab that holds several statuses (In Progress with Caught Up and Hiatus) shows the wall in one
-// section per status, each in the chosen order; All shows one section per tab, In Progress first and
-// a size larger (the lead). The list has a Status column instead.
+// All is one uninterrupted wall. Narrower status groups keep their real subheadings.
 
 const SORTS: { id: Sort; label: string; asc: boolean }[] = [
 	{ id: "updated", label: "Updated", asc: false },
@@ -31,24 +32,17 @@ const SORTS: { id: Sort; label: string; asc: boolean }[] = [
 const ascending = (sort: Sort, reverse: boolean) => SORTS.find((s) => s.id === sort)!.asc !== reverse;
 
 /**
- * The wall's three sizes. Wall and Medium are covers alone (the selected one shows its title on a
- * small plate); Big brings the titles back under every cover. Row heights are aims: each row is
+ * The wall's three sizes. Wall and Medium are covers alone with a shared
+ * heading; Big brings the titles back under every cover. Row heights are aims: each row is
  * stretched a little to run edge to edge (lib/wall.ts).
  */
 type Size = "wall" | "medium" | "big";
 const SIZES: Record<Size, WallSize & { label: string }> = {
 	wall: { label: "Wall", rowHeight: 144, gap: 10, rowGap: 10, caption: 0 },
-	medium: { label: "Medium", rowHeight: 204, gap: 16, rowGap: 16, caption: 0 },
+	medium: { label: "Medium", rowHeight: 186, gap: 22, rowGap: 24, caption: 0 },
 	big: { label: "Big, with titles", rowHeight: 255, gap: 22, rowGap: 20, caption: 60 },
 };
-/** The selected cover's plate is at most this wide (theme.css, .wall-cap). */
-const CAPTION_MAX = 220;
-/**
- * A status heading in the wall (theme.css, .wall-head): its height, and the space above all but the
- * first. Without captions that space also has to hold the selected cover's plate from the row above.
- */
-const HEAD = { height: 32, gap: 56 };
-const HEAD_CAPTIONED = { height: 32, gap: 10 };
+const HEAD = { height: 32, gap: 18 };
 
 const LIST_COLS: { label: string; sort?: Sort; right?: boolean }[] = [
 	{ label: "Title", sort: "title" },
@@ -85,12 +79,7 @@ const remembered: {
 	/** Where the content was scrolled and how wide the wall was, so it comes back drawn at the right place. */
 	scroll: number;
 	wallWidth: number;
-} = { status: "all", group: null, kind: null, sort: "updated", reverse: false, view: "grid", size: "wall", scroll: 0, wallWidth: 0 };
-
-/** Opens the Library on a status tab (Home's "Show All"). */
-export const showLibraryTab = (status: Status | "all") => {
-	remembered.status = status === "all" ? "all" : tabForStatus(status);
-};
+} = { status: "all", group: null, kind: null, sort: "title", reverse: false, view: "list", size: "medium", scroll: 0, wallWidth: 0 };
 
 const qlShowing = () => quickLook.get() !== null;
 
@@ -124,21 +113,13 @@ export function LibraryPage() {
 	const counts = lib.data?.counts;
 	const all = useMemo<Item[]>(() => (lib.data?.cards ?? []).map((c) => ({ ...c, key: c.workId })), [lib.data]);
 
-	// An emptied tab falls back to All, and zero-count tabs aren't shown.
 	const tabCount = (id: LibraryTab) =>
 		id === "all" ? (counts?.all ?? 0) : (LIBRARY_TABS.find((x) => x.id === id)?.statuses ?? []).reduce((n, s) => n + (counts?.[s] ?? 0), 0);
-	const shownTab: LibraryTab = tab !== "all" && counts && !tabCount(tab) ? "all" : tab;
+	const shownTab = tab;
 	const tabStatuses = shownTab === "all" ? STATUS_ORDER : LIBRARY_TABS.find((x) => x.id === shownTab)!.statuses;
 	const live = useMemo(() => all.filter((c) => tabStatuses.includes(c.status)), [all, tabStatuses]);
-	// The wall groups a tab's statuses under headings (the chosen order runs inside each), and All its
-	// four tabs; one group alone needs no heading, and the list stays one run.
 	const sectioned = useMemo(() => {
-		const heads =
-			view === "list"
-				? []
-				: shownTab === "all"
-					? LIBRARY_TABS.map((t) => ({ id: t.id, label: t.label, statuses: t.statuses }))
-					: tabStatuses.map((s) => ({ id: s, label: STATUS_LABEL[s], statuses: [s] }));
+		const heads = view === "list" || shownTab === "all" ? [] : tabStatuses.map((s) => ({ id: s, label: STATUS_LABEL[s], statuses: [s] }));
 		const groups = heads.map((h) => ({ ...h, cards: h.statuses.flatMap((s) => live.filter((c) => c.status === s)) })).filter((g) => g.cards.length > 0);
 		if (groups.length < 2) return { cards: live, sections: NO_SECTIONS };
 		return { cards: groups.flatMap((g) => g.cards), sections: groups.map((g): Section => ({ id: g.id, label: g.label, count: g.cards.length })) };
@@ -175,16 +156,15 @@ export function LibraryPage() {
 		() => `${context}|${sections.map((s) => `${s.id}${s.count}`).join(",")}|${ordered.map((c) => c.key).join(",")}`,
 		[context, sections, ordered],
 	);
-	// On All, In Progress leads at Medium (with its progress pills) above the dense wall.
-	const lead = shownTab === "all" && size === "wall" && sections[0]?.id === "active";
 	// No cards is no wall at all, not a wall of none: useReflow then puts the first cards up at once,
 	// rather than holding the empty wall (and "No results") for a frame to slide them in.
-	const next = useMemo(() => (ordered.length ? [{ cards: ordered, size, sections, lead }] : []), [ordered, size, sections, lead]);
+	const next = useMemo(() => (ordered.length ? [{ cards: ordered, size, sections }] : []), [ordered, size, sections]);
 	const [wall] = useReflow(next, signature, animate);
 	const shown = wall?.cards ?? NO_CARDS;
 
 	const sel = useGridSelection(shown, {
 		onOpen: (c) => void openWork(c.workId),
+		openOnClick: true,
 		onKey: entryKeys.onKey,
 		layout: view === "list" ? "list" : "grid",
 	});
@@ -235,41 +215,54 @@ export function LibraryPage() {
 	];
 	const total = counts?.all ?? 0;
 	const filtered = Boolean(debouncedQ || group || kind);
-	const viewButton = (v: "list" | Size, title: string, icon: ReactNode) => (
-		<button
-			type="button"
-			title={title}
-			aria-label={title}
-			aria-pressed={v === "list" ? view === "list" : view === "grid" && size === v}
-			onClick={() =>
-				show(() => {
-					if (v === "list") {
-						if (view !== "list") toTop();
-						setView("list");
-					} else {
-						if (view === "list") toTop();
-						setView("grid");
-						setSize(v);
-					}
-				})
-			}
-		>
-			{icon}
-		</button>
-	);
-
+	const statusOptions = [{ id: "all" as const, label: "All works" }, ...LIBRARY_TABS];
+	const picked = sel.selectedKey && sel.bind(sel.selectedKey)["aria-selected"] ? shown.find((c) => c.key === sel.selectedKey) : null;
+	const shares = useMemo(() => {
+		const map = new Map<string, number>();
+		for (const c of shown) map.set(c.kind, (map.get(c.kind) ?? 0) + 1);
+		return Array.from(map, ([kind, n]) => ({ kind, n }));
+	}, [shown]);
 	return (
 		<>
 			<PageChrome
 				title="Library"
 				tools={
 					<>
-						<div className="seg">
-							{viewButton("wall", SIZES.wall.label, ICONS.wall)}
-							{viewButton("medium", SIZES.medium.label, ICONS.medium)}
-							{viewButton("big", SIZES.big.label, ICONS.big)}
-							{viewButton("list", "List", ICONS.list)}
-						</div>
+						<PopButton<LibraryTab>
+							value={statusOptions.find((o) => o.id === tab)!.label}
+							options={statusOptions.map((o) => ({ value: o.id, label: o.label + "  ·  " + tabCount(o.id), on: o.id === tab }))}
+							onPick={(v) =>
+								show(() => {
+									toTop();
+									setTab(v);
+								})
+							}
+						/>
+						<PopButton<string>
+							value={view === "list" ? "Index" : "View"}
+							options={[
+								...(["wall", "medium", "big", "list"] as const).map((v) => ({
+									value: v,
+									label: v === "list" ? "Index" : SIZES[v].label,
+									on: v === "list" ? view === "list" : view === "grid" && size === v,
+								})),
+								"-",
+								...SORTS.map((s) => ({ value: s.id, label: "Sort by " + s.label + (s.id === sort ? " " + arrow : ""), on: s.id === sort })),
+							]}
+							onPick={(v) => {
+								if (SORTS.some((s) => s.id === v)) return pickSort(v as Sort);
+								show(() => {
+									if (v === "list") {
+										toTop();
+										setView("list");
+									} else {
+										if (view === "list") toTop();
+										setView("grid");
+										setSize(v as Size);
+									}
+								});
+							}}
+						/>
 						<label className="search">
 							<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6">
 								<circle cx="7" cy="7" r="4.8" />
@@ -289,66 +282,61 @@ export function LibraryPage() {
 										e.currentTarget.blur();
 									}
 								}}
-								placeholder="Filter"
+								placeholder="Title or reason"
+								maxLength={200}
 								autoComplete="off"
 								spellCheck={false}
 							/>
 						</label>
 					</>
 				}
-				scope={
-					// Stays up while a filter shows nothing, so you can always switch back.
-					counts && (total > 0 || filtered) ? (
-						<>
-							<div className="tabs">
-								{[{ id: "all" as const, label: "All" }, ...LIBRARY_TABS]
-									.filter((x) => x.id === "all" || tabCount(x.id) > 0)
-									.map((x) => (
-										<button
-											key={x.id}
-											type="button"
-											className={`tab${shownTab === x.id ? " on" : ""}`}
-											onClick={() =>
-												show(() => {
-													toTop();
-													setTab(x.id);
-												})
-											}
-										>
-											{x.label}
-											<span>{tabCount(x.id)}</span>
-										</button>
-									))}
-							</div>
-							<div className="scope-right">
-								{/* The list sorts from its column headings instead. */}
-								{view === "grid" && (
-									<PopButton
-										label="Sort:"
-										value={`${SORTS.find((s) => s.id === sort)!.label} ${arrow}`}
-										options={SORTS.map((s) => ({ value: s.id, label: s.id === sort ? `${s.label} ${arrow}` : s.label, on: s.id === sort }))}
-										onPick={pickSort}
-									/>
-								)}
-								<PopButton
-									value={mediaLabel}
-									options={mediaOptions}
-									onPick={(v) => {
-										const [t, g, k] = v.split(":");
-										const media = { group: t ? g! : null, kind: t === "k" ? (k as Kind) : null };
-										show(() => {
-											setGroup(media.group);
-											setKind(media.kind);
-										}, media);
-									}}
-								/>
-							</div>
-						</>
-					) : null
-				}
 			/>
 			{/* The region show() cross-fades is the scrolled area around this page (theme.css, .page.library). */}
 			<div className={`page library${view === "list" && shown.length ? " list" : ""}`}>
+				<div className="index-tools">
+					<PopButton
+						value={mediaLabel}
+						options={mediaOptions}
+						onPick={(v) => {
+							const [t, g, k] = v.split(":");
+							const media = { group: t ? g! : null, kind: t === "k" ? k! : null };
+							show(() => {
+								toTop();
+								setGroup(media.group);
+								setKind(media.kind);
+							}, media);
+						}}
+					/>
+
+					<span>{shown.length.toLocaleString()} works</span>
+					{view === "list" && sort === "title" && (
+						<div className="alphabet">
+							{[...new Set(shown.map(initial))].map((letter) => (
+								<button key={letter} onClick={() => document.getElementById("letter-" + letter)?.scrollIntoView({ block: "start" })}>
+									{letter}
+								</button>
+							))}
+						</div>
+					)}
+					{shown.length > 0 && <Dice label="Pick from these works" onPick={() => void openWork(shown[Math.floor(Math.random() * shown.length)]!.workId)} />}
+				</div>
+				{view === "grid" && shown.length > 0 && (
+					<div className="collection-head">
+						<div>
+							<h2 className="serif">
+								{picked?.loved && <i className="love">♥ </i>}
+								{picked?.title ??
+									(sort === "updated"
+										? reverse
+											? "Least recently updated"
+											: "Recently updated"
+										: "By " + SORTS.find((s) => s.id === sort)!.label.toLowerCase() + " " + arrow)}
+							</h2>
+							<span>{picked ? facts.get(picked.key) : shown.length.toLocaleString() + " works"}</span>
+						</div>
+						<Wave shares={shares} className="collection-wave" energy={Math.min(1, shown.length / 60)} />
+					</div>
+				)}
 				{lib.error && <p className="text-danger">{String(lib.error)}</p>}
 				{lib.data && total === 0 && !filtered && (
 					<div className="empty">
@@ -364,7 +352,11 @@ export function LibraryPage() {
 				{lib.data && !shown.length && (total > 0 || filtered) && (
 					<div className="empty">
 						<b>No results</b>
-						{debouncedQ ? `Nothing in your library matches “${debouncedQ}”.` : group || kind ? `No ${kind ? kindInfo(kind).nounPlural : mediaLabel.toLowerCase()} in your library yet.` : "Nothing here with these filters."}
+						{debouncedQ
+							? `Nothing in your library matches “${debouncedQ}”.`
+							: group || kind
+								? `No ${kind ? kindInfo(kind).nounPlural : mediaLabel.toLowerCase()} in your library yet.`
+								: "Nothing here with these filters."}
 						{(group || kind) && (
 							<div className="actions">
 								<button
@@ -390,7 +382,15 @@ export function LibraryPage() {
 					(view === "list" ? (
 						<ListView cards={shown} bind={sel.bind} sort={sort} asc={ascending(sort, reverse)} onSort={pickSort} />
 					) : (
-						<Wall cards={shown} sections={wall!.sections} size={wall!.size} lead={wall!.lead} bind={sel.bind} selectedKey={sel.selectedKey} facts={facts} onPlus={entryKeys.bump} />
+						<Wall
+							cards={shown}
+							sections={wall!.sections}
+							size={wall!.size}
+							bind={sel.bind}
+							selectedKey={sel.selectedKey}
+							facts={facts}
+							onPlus={entryKeys.bump}
+						/>
 					))}
 			</div>
 		</>
@@ -398,6 +398,7 @@ export function LibraryPage() {
 }
 
 function cardFact(c: Item, sort: Sort): ReactNode {
+	if (c.reason && c.status === "backlog") return c.reason;
 	if (sort === "rating") return c.rating ? <Stars className="stars-s" rating={c.rating} provisional={c.provisional} /> : "Unrated";
 	if ((c.status === "in_progress" || c.status === "caught_up") && c.progressLabel) return c.progressLabel;
 	return kindYear(c.kind, c.year);
@@ -414,7 +415,6 @@ function Wall({
 	cards,
 	sections,
 	size,
-	lead,
 	bind,
 	selectedKey,
 	facts,
@@ -423,8 +423,6 @@ function Wall({
 	cards: Item[];
 	sections: Section[];
 	size: Size;
-	/** The first section at Medium (All's In Progress) when the rest is the dense wall. */
-	lead: boolean;
 	bind: BindFn;
 	selectedKey: string | null;
 	facts: Map<string, ReactNode>;
@@ -437,16 +435,16 @@ function Wall({
 	// Headings only when the sections account for every cover (they always should).
 	const heads = sections.length > 1 && sections.reduce((n, x) => n + x.count, 0) === cards.length ? sections : NO_SECTIONS;
 	const layout = useMemo(() => {
-		const sizes = heads.length ? heads.map((_, i) => (i === 0 && lead ? SIZES.medium : s)) : [s];
+		const sizes = heads.length ? heads.map(() => s) : [s];
 		return sectionedLayout(
 			cards.map((c) => (isSquare(c.kind) ? 1 : 2 / 3)),
 			heads.length ? heads.map((x) => x.count) : [cards.length],
 			width,
 			sizes,
-			sizes.map((z) => (z.caption ? 0 : (CAPTION_MAX - (z.rowHeight * 2) / 3) / 2)),
-			heads.length ? (s.caption ? HEAD_CAPTIONED : HEAD) : null,
+			sizes.map(() => 0),
+			heads.length ? HEAD : null,
 		);
-	}, [cards, heads, width, s, lead]);
+	}, [cards, heads, width, s]);
 
 	// Width from the page; the drawn rows follow the scroll (re-drawn every 80 px or so).
 	useLayoutEffect(() => {
@@ -547,6 +545,11 @@ const chev = (up: boolean) => (
 	</svg>
 );
 
+function initial(c: Item) {
+	const first = Array.from(titleSortKey(c.title).normalize("NFD"))[0] ?? "";
+	return /\p{L}/u.test(first) ? first.toUpperCase() : "#";
+}
+
 function ListView({ cards, bind, sort, asc, onSort }: { cards: Item[]; bind: BindFn; sort: Sort; asc: boolean; onSort: (s: Sort) => void }) {
 	return (
 		<div>
@@ -565,59 +568,36 @@ function ListView({ cards, bind, sort, asc, onSort }: { cards: Item[]; bind: Bin
 					),
 				)}
 			</div>
-			{cards.map((c) => (
-				<div key={c.key} className="lrow" {...bind(c.key)}>
-					<Cover title={c.title} kind={c.kind} src={c.thumb} width={isSquare(c.kind) ? 32 : 26} className="flat" vt={`cv-${c.workId}`} />
-					<div className="ltitle">
-						<b>
-							{c.title}
-							{c.rereading && <span className="tag">{kindInfo(c.kind).again}</span>}
-							{!c.rereading && c.timesCompleted > 1 && <span className="tag">×{c.timesCompleted}</span>}
-							{c.needsWhy && <span className="tag">Why?</span>}
-						</b>
-						{c.creator && <span className="muted">{c.creator}</span>}
+			{cards.map((c, i) => (
+				<div key={c.key}>
+					{sort === "title" && (!i || initial(c) !== initial(cards[i - 1]!)) && (
+						<h3 id={"letter-" + initial(c)} className="index-letter">
+							{initial(c)}
+						</h3>
+					)}
+					<div className="lrow" title={c.title} {...bind(c.key)}>
+						<Cover title={c.title} kind={c.kind} src={c.thumb} width={isSquare(c.kind) ? 32 : 26} className="flat" vt={`cv-${c.workId}`} />
+						<div className="ltitle">
+							<b>
+								{c.title}
+								{c.rereading && <span className="tag">{kindInfo(c.kind).again}</span>}
+								{!c.rereading && c.timesCompleted > 1 && <span className="tag">×{c.timesCompleted}</span>}
+								{c.needsWhy && <span className="tag">Why?</span>}
+							</b>
+							{c.creator && <span className="muted">{c.creator}</span>}
+						</div>
+						<div className="muted">{kindLabel(c.kind)}</div>
+						<div className="muted">{c.year ?? "—"}</div>
+						<div className="muted">{STATUS_LABEL[c.status]}</div>
+						<div className="muted">{c.progressLabel ?? "—"}</div>
+						<div className="muted">{c.rating ? <Stars className="stars-s" rating={c.rating} provisional={c.provisional} /> : "—"}</div>
+						<div>
+							<span className="love">{c.loved ? "♥" : ""}</span>
+						</div>
+						<div className="muted r">{relDay(c.updatedAt)}</div>
 					</div>
-					<div className="muted">{kindLabel(c.kind)}</div>
-					<div className="muted">{c.year ?? "—"}</div>
-					<div className="muted">{STATUS_LABEL[c.status]}</div>
-					<div className="muted">{c.progressLabel ?? "—"}</div>
-					<div className="muted">{c.rating ? <Stars className="stars-s" rating={c.rating} provisional={c.provisional} /> : "—"}</div>
-					<div>
-						<span className="love">{c.loved ? "♥" : ""}</span>
-					</div>
-					<div className="muted r">{relDay(c.updatedAt)}</div>
 				</div>
 			))}
 		</div>
 	);
 }
-
-const ICONS = {
-	// Many small covers, fewer bigger ones, covers with titles, a list.
-	wall: (
-		<svg viewBox="0 0 16 16" fill="currentColor">
-			{[1.5, 6.25, 11].flatMap((x) => [1.5, 6.25, 11].map((y) => <rect key={`${x}-${y}`} x={x} y={y} width="3.5" height="3.5" rx="0.7" />))}
-		</svg>
-	),
-	medium: (
-		<svg viewBox="0 0 16 16" fill="currentColor">
-			<rect x="2" y="2" width="5" height="5" rx="1" />
-			<rect x="9" y="2" width="5" height="5" rx="1" />
-			<rect x="2" y="9" width="5" height="5" rx="1" />
-			<rect x="9" y="9" width="5" height="5" rx="1" />
-		</svg>
-	),
-	big: (
-		<svg viewBox="0 0 16 16" fill="currentColor">
-			<rect x="2" y="1.5" width="5" height="8.5" rx="1" />
-			<rect x="9" y="1.5" width="5" height="8.5" rx="1" />
-			<rect x="2" y="12" width="5" height="1.5" rx="0.75" />
-			<rect x="9" y="12" width="5" height="1.5" rx="0.75" />
-		</svg>
-	),
-	list: (
-		<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
-			<path d="M2.5 4h11M2.5 8h11M2.5 12h11" />
-		</svg>
-	),
-};

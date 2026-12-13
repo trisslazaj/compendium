@@ -47,7 +47,7 @@ export const HitCard = memo(function HitCard({ hit, width = 150, enterDelay = nu
 			}}
 			{...sel}
 		>
-			<div className="card-art" style={{ height: coverHeight(hit.kind, width) }}>
+			<div className="card-art" style={{ aspectRatio: width / coverHeight(hit.kind, width) }}>
 				<HitCover title={hit.title} kind={hit.kind} url={hit.thumbUrl ?? hit.coverUrl} width={width} vt={hitCoverVt(hit)}>
 					{inLibrary && <span className="pill lib">✓ In Library</span>}
 				</HitCover>

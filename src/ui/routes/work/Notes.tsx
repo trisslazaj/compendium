@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import type { ClipView } from "../../../shared/rpc";
 import { api } from "../../rpc";
+import { useCollection } from "../../components/Intent";
 import { ClipText } from "../../components/clips/ClipText";
 import { WorkLine } from "../../components/clips/ClipRow";
 import { Composer, XIcon } from "../../components/clips/Composer";
@@ -27,7 +28,9 @@ export function WorkNotes({ workId, position }: { workId: string; position: stri
 	const notes = useQuery({ queryKey: CLIP_KEYS.work(workId), queryFn: () => api.clipsForWork({ workId }) });
 	const [editing, setEditing] = useState<string | null>(null);
 	const [big, setBig] = useState<NonNullable<ClipView["image"]> | null>(null);
-	const list = notes.data ?? [];
+	// The reason is already shown alongside the entry.
+	const reasonId = useCollection().data?.cards.find(c => c.workId === workId)?.reasonId;
+	const list = notes.data?.filter(n => n.id !== reasonId) ?? [];
 	const open = useCallback((id: string) => void openWork(id), [openWork]);
 
 	return (

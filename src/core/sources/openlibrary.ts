@@ -1,3 +1,4 @@
+import { numberedChapters } from "../../shared/contents";
 // Open Library: the keyless fallback for books and comics, and their browse source. 1 request a second
 // (3 with a contact address in the User-Agent; the HTTP layer sets that). Covers come from covers.openlibrary.org
 // with ?default=false, so a missing cover is a 404 rather than a blank image; they redirect through archive.org.
@@ -205,6 +206,15 @@ export function createOpenlibrary(ctx: SourceContext): SourceAdapter {
 				.filter((x): x is { h: CatalogHit; weak: boolean; i: number } => !!x);
 			hits.sort((a, b) => Number(a.weak) - Number(b.weak) || a.i - b.i);
 			return hits.slice(0, limit).map((x) => x.h);
+		},
+
+		async contents(id) {
+			if (!/^OL\d+W$/.test(id)) return [];
+			type Row = { label?: string; title?: string };
+			const work = await ctx.http.json<{ table_of_contents?: Row[] }>({
+				source: "openlibrary", url: `${SITE}/works/${id}.json`, cache: "details",
+			});
+			return numberedChapters((work.table_of_contents ?? []).map((r) => [r.label, r.title].filter(Boolean).join(" ")));
 		},
 
 		async details(sourceId, kind, o) {

@@ -1,4 +1,6 @@
 @import "tailwindcss";
+@import "./collection.css";
+@import "./folio.css";
 
 /*
   Design tokens from docs/design/README.md ("Tokens"). Clean, Mac-native: quiet graphite chrome,
@@ -693,9 +695,7 @@ textarea,
 		scroll-margin: 28px 18px 40px;
 	}
 
-	/* The Library's wall (routes/Library.tsx, lib/wall.ts): covers placed row by row, edge to edge,
-	   no captions. Only the selected cover says what it is, on a small frosted plate that floats over
-	   the row below, so nothing moves when the selection does. */
+	/* Library titles follow selection in the sticky header. */
 	.wall {
 		position: relative;
 	}
@@ -727,58 +727,6 @@ textarea,
 	}
 	.wall-tile:has(> .card[aria-selected="true"]) {
 		z-index: 2;
-	}
-	.wall-cap {
-		position: absolute;
-		top: calc(100% + 8px);
-		left: 50%;
-		z-index: 5;
-		width: max-content;
-		max-width: 220px;
-		padding: 4px 9px 5px;
-		border-radius: 8px;
-		background: var(--color-menu);
-		backdrop-filter: blur(20px) saturate(1.5);
-		-webkit-backdrop-filter: blur(20px) saturate(1.5);
-		box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.45), inset 0 0 0 0.5px rgb(255 255 255 / 0.1), 0 8px 22px rgb(0 0 0 / 0.32);
-		translate: -50% 0;
-		pointer-events: none;
-		animation: cap-in 140ms var(--ease-mac);
-	}
-	html.light .wall-cap {
-		box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.12), 0 6px 18px rgb(0 0 0 / 0.14);
-	}
-	/* Near the wall's edges the plate lines up with the cover instead of centring on it. */
-	.wall-tile[data-edge="start"] .wall-cap {
-		left: 0;
-		translate: none;
-	}
-	.wall-tile[data-edge="end"] .wall-cap {
-		left: auto;
-		right: 0;
-		translate: none;
-	}
-	.wall-cap-t {
-		display: flex;
-		align-items: baseline;
-		gap: 5px;
-		font-size: 12px;
-		font-weight: 600;
-		line-height: 1.3;
-	}
-	.wall-cap-t > span:first-child {
-		min-width: 0;
-		overflow: hidden;
-		white-space: nowrap;
-		text-overflow: ellipsis;
-	}
-	.wall-cap-s {
-		overflow: hidden;
-		font-size: 11px;
-		line-height: 1.35;
-		color: var(--color-text-2);
-		white-space: nowrap;
-		text-overflow: ellipsis;
 	}
 	.card {
 		position: relative;
@@ -1766,14 +1714,14 @@ textarea,
 		gap: 6px;
 		height: 150px;
 	}
-	.st-bars > i {
+	.st-bars > a {
 		flex: 1;
 		border-radius: 3px 3px 1px 1px;
 		background: color-mix(in srgb, var(--color-text) 17%, transparent);
 		transform-origin: bottom;
 		transition: height 300ms var(--ease-mac);
 	}
-	.st-bars > i.on {
+	.st-bars > a.on {
 		background: var(--color-accent);
 	}
 	.st-ends {
@@ -1923,7 +1871,7 @@ textarea,
 			animation: st-grow 560ms var(--ease-mac) both;
 			animation-delay: calc(var(--i) * 30ms + 60ms);
 		}
-		.st-bars > i,
+		.st-bars > a,
 		.st-cols > button > i {
 			animation: st-rise 560ms var(--ease-mac) both;
 			animation-delay: calc(var(--i) * 24ms + 60ms);
@@ -2238,12 +2186,6 @@ textarea,
 		opacity: 0;
 	}
 }
-@keyframes cap-in {
-	from {
-		opacity: 0;
-	}
-}
-
 /* Navigation: the old page fades out in 160 ms; the new one fades in and rises 8 px over 300 ms.
    Named covers (cv-<workId>) morph between views. The sidebar and floating notices stay put. */
 ::view-transition-group(*) {
@@ -2370,16 +2312,6 @@ html[data-vt^="ql-"] .card .cover {
 html[data-vt^="ql-"] .card[aria-selected="true"] .cover {
 	box-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 18px -8px var(--color-shadow);
 }
-/* The Library's caption plate would show through the panel; it comes back once the cover has landed. */
-.wall-cap {
-	transition: opacity 160ms var(--ease-mac);
-}
-html[data-vt^="ql-"] .wall-cap,
-html:has([data-quicklook]) .wall-cap {
-	opacity: 0;
-	transition: none;
-}
-
 @media (prefers-reduced-motion: reduce) {
 	*,
 	*::before,

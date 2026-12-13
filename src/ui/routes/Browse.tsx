@@ -1,3 +1,4 @@
+import { Dice } from "../components/Dice";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -234,7 +235,7 @@ export function BrowsePage() {
 	const optsLoading = !opts && !options.error;
 	const grid = (
 		<>
-			<div className="cgrid transition-opacity duration-200" style={{ opacity: results.isPlaceholderData || optsLoading ? 0.55 : 1 }}>
+			<div className="cgrid browse-grid transition-opacity duration-200" style={{ opacity: results.isPlaceholderData || optsLoading ? 0.55 : 1 }}>
 				{shown.map((it) => (
 					<HitCard
 						key={it.key}
@@ -282,7 +283,7 @@ export function BrowsePage() {
 
 	return (
 		<div className="page">
-			<PageChrome title="Browse" subtitle={sourceName || undefined} scope={scope} />
+			<PageChrome title="Browse" subtitle={sourceName || undefined} scope={scope} tools={!results.isPlaceholderData && shown.length > 0 && <Dice label="Pick from these results" onPick={() => openHit(shown[Math.floor(Math.random() * shown.length)]!.hit)} />} />
 			{opts?.note && canBrowse && <p className="quiet mb-4">{opts.note}</p>}
 			{/* A group nothing can browse already says so (NeedsKey); this covers a mixed group with some kinds keyless. */}
 			{canBrowse && <KeyHint scope={group?.kinds} className="quiet mb-4" onOpenSettings={() => void navigate({ to: "/settings" })} />}
@@ -382,10 +383,10 @@ function Empty({ title, text, retry, action = retry && { label: "Try Again", run
 /** Grey cards in the shape of the grid while the first page loads. */
 function Skeleton({ square }: { square: boolean }) {
 	return (
-		<div className="cgrid" aria-busy="true" aria-label="Loading">
+		<div className="cgrid browse-grid" aria-busy="true" aria-label="Loading">
 			{Array.from({ length: 12 }, (_, i) => (
-				<div key={i} style={{ width: 150, animation: `rise-in 320ms var(--ease-mac) ${i * 25}ms both` }}>
-					<div className="animate-pulse rounded-[6px] bg-fill-2" style={{ height: square ? 150 : 225 }} />
+				<div key={i} style={{ animation: `rise-in 320ms var(--ease-mac) ${i * 25}ms both` }}>
+					<div className="animate-pulse rounded-[6px] bg-fill-2" style={{ aspectRatio: square ? "1" : "2 / 3" }} />
 					<div className="mt-2.5 h-3 w-4/5 animate-pulse rounded bg-fill" />
 					<div className="mt-1.5 h-2.5 w-1/2 animate-pulse rounded bg-fill" />
 				</div>

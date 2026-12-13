@@ -6,6 +6,7 @@ import { BACKUP_TABLES, createBackupService, pruneBackups, snapshot } from "../s
 import { openDatabase, transaction, type Db } from "../src/core/db/database";
 import { migrate } from "../src/core/db/migrate";
 import * as entries from "../src/core/entries";
+import { changeIntent } from "../src/core/intent";
 import { setSetting } from "../src/core/settings";
 import { insertManualWork } from "../src/core/works";
 
@@ -57,7 +58,7 @@ describe("JSON backups", () => {
 		const r = await s.svc.backupNow({});
 		expect(r).toEqual({ ok: true, path: join(s.backupDir, "compendium-backup-2026-11-06-0900.json") });
 		const file = JSON.parse(readFileSync((r as { path: string }).path, "utf8"));
-		expect(file).toMatchObject({ format_version: 1, schema_version: 7, app_version: "0.1.0-test", exported_at: "2026-11-06T" + file.exported_at.slice(11) });
+		expect(file).toMatchObject({ format_version: 1, schema_version: 9, app_version: "0.1.0-test", exported_at: "2026-11-06T" + file.exported_at.slice(11) });
 		// Your order inside a tier travels with the entry.
 		expect(file.entries.map((e: { rating: number; tier_rank: number | null }) => [e.rating, e.tier_rank])).toEqual([
 			[10, null],
@@ -75,6 +76,12 @@ describe("JSON backups", () => {
 	test("backup → change things → restore gives identical rows", async () => {
 		const s = setup();
 		seed(s.db);
+		const workId = insertManualWork(s.db, { title: "Drive", kind: "movie" });
+		transaction(s.db, () => entries.insertEntry({ db: s.db }, workId, { status: "backlog" }));
+		expect(changeIntent(s, { action: "queue", workId, rank: "first", path: "Weekends" }).ok).toBe(true);
+		const reason = changeIntent(s, { action: "reason", workId, body: "Soundtrack" });
+		if (!reason.ok || !reason.noteId) throw Error("Missing reason");
+		expect(changeIntent(s, { action: "reply", from: reason.noteId, body: "Worth it" }).ok).toBe(true);
 		const before = dump(s.db);
 		const { path } = (await s.svc.backupNow({})) as { path: string };
 

@@ -192,7 +192,7 @@ ApplicationMenu.setApplicationMenu([
 		submenu: [
 			view("Command Palette", "palette", "k"),
 			{ type: "separator" },
-			view("Home", "home", "1"),
+			view("Now", "home", "1"),
 			view("Library", "library", "2"),
 			view("Tiers", "tiers", "3"),
 			view("Commonplace", "commonplace", "4"),

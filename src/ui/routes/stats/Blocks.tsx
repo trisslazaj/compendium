@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import type { CSSProperties, ReactNode } from "react";
 import type { StatsCount, StatsFact, StatsSpreadBar } from "../../../shared/rpc";
 import { stars } from "../../lib/format";
@@ -67,10 +68,10 @@ export function RatingBars({ bars }: { bars: StatsSpreadBar[] }) {
 	const max = Math.max(1, ...bars.map((b) => b.n));
 	const say = (b: StatsSpreadBar) => `${stars(b.rating)}: ${b.n}${b.label ? ` · ${b.label}` : ""}`;
 	return (
-		<div role="img" aria-label={bars.map(say).join(", ")}>
+		<div role="group" aria-label="Open a rating in Tiers">
 			<div className="st-bars">
 				{bars.map((b, i) => (
-					<i key={b.rating} className={b.common ? "on" : undefined} style={{ height: `${Math.max(3, Math.round((b.n / max) * 100))}%`, "--i": i } as CSSProperties} title={say(b)} />
+					<Link to="/tiers" search={{ rating: b.rating }} aria-label={"Open tier " + say(b)} key={b.rating} className={b.common ? "on" : undefined} style={{ height: `${Math.max(3, Math.round((b.n / max) * 100))}%`, "--i": i } as CSSProperties} title={say(b)} />
 				))}
 			</div>
 			<div className="st-ends" aria-hidden="true">

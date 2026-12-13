@@ -2,6 +2,7 @@ import { memo, type PointerEvent as ReactPointerEvent } from "react";
 import type { ClipView, ClipWork } from "../../../shared/rpc";
 import { clipImageSrc } from "../../lib/clips";
 import { isSquare } from "../../lib/kinds";
+import { openThread } from "../Thread";
 import { Cover } from "../Cover";
 import { ClipText } from "./ClipText";
 import { XIcon } from "./Composer";
@@ -90,18 +91,31 @@ export const ClipRow = memo(function ClipRow({
 				</button>
 			)}
 			{clip.body && <ClipText text={clip.body} lines={14} className="clip-body serif" onLink={(url) => onLink(clip.id, url)} />}
-			{(works.length > 0 || label) && (
-				<footer className="clip-foot">
-					{works.map((w) => (
-						<WorkLine key={w.workId} work={w} onOpen={onOpenWork} />
-					))}
-					{clip.works.length > works.length && <span className="clip-more-works">+{clip.works.length - works.length} more</span>}
-					{label && <span className="clip-label">{label}</span>}
-				</footer>
-			)}
+			<footer className="clip-foot">
+				{works.map((w) => (
+					<WorkLine key={w.workId} work={w} onOpen={onOpenWork} />
+				))}
+				{clip.works.length > works.length && <span className="clip-more-works">+{clip.works.length - works.length} more</span>}
+				{label && <span className="clip-label">{label}</span>}
+				<button
+					type="button"
+					className={"thread-link clip-follow" + (clip.related.length ? " connected" : "")}
+					onClick={(e) => {
+						e.stopPropagation();
+						openThread(clip.id);
+					}}
+				>
+					{clip.related.length ? "Follow thread ↗" : "Thread ↗"}
+				</button>
+			</footer>
 			<RelatedLines clip={clip} onJump={onJump} onPeek={onPeek} onMap={onRelated} />
 
 			<div className="clip-acts">
+				{own && <button type="button" className="clip-act" aria-label="Edit this note" title="Edit this note" onClick={(e) => {e.stopPropagation(); onEdit(clip);}}>
+					<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+						<path d="M2 14l.7-3.5L11 2.2a1.8 1.8 0 0 1 2.8 2.8l-8.3 8.3zM9.5 3.8l2.7 2.7"/>
+					</svg>
+				</button>}
 				{clip.related.length > 0 && (
 					<button
 						type="button"

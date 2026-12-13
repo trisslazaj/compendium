@@ -16,6 +16,16 @@ Compendium keeps movies, shows, anime, manga, books, games and albums in one pla
 
 ![Command bar](docs/screenshots/bar.jpg)
 
+### Pick up where you stopped
+
+Now brings forward the last title you touched. **Chapters** and **Episodes** record the last part you finished. Select a title or type its number. If a book has no named chapters, you can review and save the numbered contents from a local EPUB or paste them in. Only the chapter numbers and names are stored.
+
+The sidebar search opens ⌘K. Browse and Import live there. Use the dice in Library, Browse and Backlog to pick within your selection. Click a rating bar in Stats to open that tier.
+
+### Plan a few things in parallel
+
+Save a possibility with `save drive because of the soundtrack`. In Backlog, **+** queues it by medium. Click the title to add a reason or choose a custom path. Drag to reorder. Choose **Alternative to…** to branch at the same spot. Now and Pick follow these paths. Try `queue dark age` or `pick something short from saved` in ⌘K.
+
 ### Rate in your own words
 
 Half stars, and a line for what each step means to you. ♥ is separate, for the ones that stuck.
@@ -30,7 +40,7 @@ What you finished each year, the genres and creators you keep coming back to, an
 
 ### Keep the lines that stuck
 
-A thought, a quote or a picture, attached to the works it's about. Relate notes to each other and the map draws them.
+A thought, a quote or a picture, attached to the works it's about. Open a thread to write back to an earlier note or choose **This led me to…** to connect the next work. The map draws the links you make.
 
 ![Commonplace](docs/screenshots/commonplace.jpg)
 

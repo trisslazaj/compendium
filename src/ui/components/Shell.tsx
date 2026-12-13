@@ -3,17 +3,18 @@ import { createPortal } from "react-dom";
 import { Link, Outlet, useCanGoBack, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, inApp, onInvalidate, onMenu, onQueue } from "../rpc";
-import { HOTKEYS, NAV, SIDEBAR_BOTTOM } from "../nav";
+import { HOTKEYS, NAV, PRIMARY_ACTIONS, SIDEBAR_BOTTOM } from "../nav";
 import { useUiActions, useUiValues } from "../state";
 import { useKeys } from "../lib/keys";
 import { Hotkeys } from "./Hotkeys";
 import { Notices } from "./Notices";
 import { Palette } from "./Palette";
+import { ThreadHost } from "./Thread";
 import { QuickLookHost } from "./QuickLook";
 import { WorkForm } from "./WorkForm";
 import type { LibraryQuery, MenuAction } from "../../shared/rpc";
 
-// The window: sidebar, toolbar (back/forward, view title, view tools, +), scope bar, and the scrolling
+// The window: sidebar, toolbar (back/forward, view title, view tools), scope bar, and the scrolling
 // content, with short notices floating over its bottom edge. Pages fill the toolbar and scope bar
 // with <PageChrome>.
 
@@ -25,8 +26,7 @@ interface Slots {
 const SlotsCtx = createContext<Slots>({ title: null, tools: null, scope: null });
 
 /**
- * A page's part of the window chrome: the toolbar title and subtitle, view tools (left of the +
- * button), and the scope bar (status tabs and popups; hidden when a page passes none).
+ * A page's part of the window chrome: the toolbar title and subtitle, view tools, and the scope bar (status tabs and popups; hidden when a page passes none).
  */
 export function PageChrome({ title, subtitle, tools, scope }: { title?: ReactNode; subtitle?: ReactNode; tools?: ReactNode; scope?: ReactNode }) {
 	const slots = useContext(SlotsCtx);
@@ -50,10 +50,10 @@ export function PageChrome({ title, subtitle, tools, scope }: { title?: ReactNod
 // The shortest query that matches the Library's default one, so the sidebar count shares its cache.
 const ALL: LibraryQuery = { status: "all", group: null, kind: null, q: "", sort: "updated" };
 
-const VIEW_NAME: Record<string, string> = Object.fromEntries(NAV.map((n) => [n.to, n.label]));
+const VIEW_NAME: Record<string, string> = { ...Object.fromEntries(NAV.map((n) => [n.to, n.label])), "/backlog": "Backlog" };
 
 /** Pages that hang off one sidebar view, however you got to them: that view stays highlighted. */
-const PARENT_VIEW: Record<string, string> = { "/diary": "/", "/roughly-when": "/stats" };
+const PARENT_VIEW: Record<string, string> = { "/tiers": "/stats", "/diary": "/", "/import": "/settings", "/roughly-when": "/stats" };
 
 /**
  * Past this much scroll, the main column is marked data-scrolled. A page whose own heading has
@@ -85,7 +85,7 @@ export function Shell() {
 	const lastList = useRef("/library");
 	const isList = path in VIEW_NAME;
 	if (isList) lastList.current = path;
-	const navPath = isList ? path : (PARENT_VIEW[path] ?? lastList.current);
+	const navPath = PARENT_VIEW[path] ?? PARENT_VIEW[lastList.current] ?? lastList.current;
 
 	// Loaded up front, so the Library opens with its wall already there.
 	useQuery({ queryKey: ["library", ALL], queryFn: () => api.listLibrary(ALL) });
@@ -162,30 +162,30 @@ export function Shell() {
 
 	// Import lines waiting for a decision; the badge shows only when there are some.
 	const review = useQuery({ queryKey: ["review"], queryFn: () => api.listReview({}), select: (d) => d.items.length });
-	const inBottom = (a: string) => (SIDEBAR_BOTTOM as readonly string[]).includes(a);
-	const top = NAV.filter((n) => !inBottom(n.action));
+	const top = PRIMARY_ACTIONS.map((a) => NAV.find((n) => n.action === a)!);
 	const item = (n: (typeof NAV)[number]) => (
 		<Link key={n.to} to={n.to} className={`side-item${navPath === n.to ? " on" : ""}`} title={`${n.label} (⌘${n.key})`}>
 			{ICONS[n.action]}
-			{n.label}
+			{n.action === "review" ? "Unmatched titles" : n.label}
 			{n.action === "review" && review.data ? <span className="n due">{review.data}</span> : null}
 		</Link>
 	);
 	// Hotkeys sits in the bottom group but opens an overlay; it's never the highlighted view.
 	const bottom = SIDEBAR_BOTTOM.map((a) => {
+		if (a === "review" && !review.data) return null;
 		if (a !== "hotkeys") return item(NAV.find((n) => n.action === a)!);
 		return (
 			<button
 				key="hotkeys"
 				type="button"
-				className="side-item"
+				className="side-item side-help"
+				aria-label="Hotkeys"
 				aria-haspopup="dialog"
 				aria-expanded={hotkeysOpen}
 				title={`${HOTKEYS.label} (${HOTKEYS.key})`}
 				onClick={() => setHotkeysOpen((open) => !open)}
 			>
 				{HOTKEYS_ICON}
-				{HOTKEYS.label}
 			</button>
 		);
 	});
@@ -202,7 +202,27 @@ export function Shell() {
 						</svg>
 						Compendium
 					</div>
-					<nav className="side-nav">{top.map(item)}</nav>
+					<button type="button" className="side-item side-search" aria-keyshortcuts="Meta+k" onClick={() => setPaletteOpen(true)}>
+						<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+							<circle cx="6.8" cy="6.8" r="4.8" /><path d="m10.5 10.5 3.6 3.6" strokeLinecap="round" />
+						</svg>
+						Search or Add <kbd>⌘K</kbd>
+					</button>
+					<nav className="side-nav">
+						{top.flatMap((n) =>
+							n.action === "library"
+								? [
+										item(n),
+										<Link key="backlog" to="/backlog" className={`side-item${navPath === "/backlog" ? " on" : ""}`}>
+											<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.35" strokeLinejoin="round">
+												<path d="M3.5 2.8a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v11.4L8 11l-4.5 3.2z" />
+											</svg>
+											Backlog
+										</Link>,
+									]
+								: [item(n)],
+						)}
+					</nav>
 					<nav className="side-nav bottom">{bottom}</nav>
 					<BuildTag />
 				</aside>
@@ -230,11 +250,7 @@ export function Shell() {
 						</div>
 						<div className="tb-tools">
 							<div className="tb-slot" ref={setToolsEl} />
-							<button type="button" className="icon-btn" title="Command bar (⌘K)" onClick={() => setPaletteOpen(true)}>
-								<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
-									<path d="M8 3v10M3 8h10" />
-								</svg>
-							</button>
+
 						</div>
 					</header>
 					<div className="scope" ref={setScopeEl} />
@@ -255,6 +271,7 @@ export function Shell() {
 				</div>
 			</div>
 			<QuickLookHost />
+			<ThreadHost />
 			{hotkeysOpen && <Hotkeys onClose={() => setHotkeysOpen(false)} />}
 			{paletteOpen && <Palette onClose={() => setPaletteOpen(false)} />}
 			{addOpen && <WorkForm onClose={() => setAddOpen(false)} />}
@@ -330,6 +347,7 @@ function PopMenu<V extends string>({ anchor, options, onPick, onClose }: { ancho
 				const at = s.picks.indexOf(s.hot);
 				const next = e.key === "ArrowDown" ? Math.min(s.picks.length - 1, at + 1) : Math.max(0, at < 0 ? s.picks.length - 1 : at - 1);
 				setHot(s.picks[next] ?? -1);
+				box.current?.querySelectorAll("button")[next]?.scrollIntoView({block:"nearest"});
 			} else if (e.key === "Enter" || e.key === " ") pick(s.hot);
 			else if (e.key !== "Tab") return;
 			// The menu owns the keyboard while it's open.

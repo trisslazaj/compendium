@@ -1,0 +1,2 @@
+# Compendium
+Use the graphite window and sidebar, warm paper text and burnt orange accent from src/ui/theme.css. Respect the light theme and reduced motion. Use native controls, compact sans labels and editorial serif headings. Separate sections with whitespace and fine rules. Artwork supports the title. Give Now a changing illustration and a dated journal, Library an index, Backlog connected nodes and Commonplace the rhythm of a notebook. Stats is the reference for structured information.

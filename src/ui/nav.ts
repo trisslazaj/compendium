@@ -1,12 +1,8 @@
 // Sidebar views, in their own module so Shell and router don't import each other
 // (that cycle made NAV undefined when the Shell module first ran).
-/**
- * Sidebar views, in order. Their ⌘ keys come from the menu bar (src/bun/index.ts): ⌘1–⌘9 down the
- * sidebar, and Settings on the standard Mac ⌘, (Compendium → Settings…). The map isn't one of them:
- * it's a way of looking at the Commonplace (its Wall | Map switch).
- */
+/** All menu destinations keep their familiar Mac shortcuts. */
 export const NAV = [
-	{ to: "/", label: "Home", key: "1", action: "home" },
+	{ to: "/", label: "Now", key: "1", action: "home" },
 	{ to: "/library", label: "Library", key: "2", action: "library" },
 	{ to: "/tiers", label: "Tiers", key: "3", action: "tiers" },
 	{ to: "/commonplace", label: "Commonplace", key: "4", action: "commonplace" },
@@ -21,11 +17,8 @@ export const NAV = [
 /** The views with a ⌘-number, in order: ⌘1 to ⌘9. */
 export const NUMBERED_VIEWS = NAV.filter((n) => /^[1-9]$/.test(n.key));
 
-/**
- * The sidebar's bottom group, in order. "hotkeys" isn't a view: it opens the Hotkeys overlay
- * (components/Hotkeys.tsx) over whatever view you're on, and is never the highlighted item.
- */
-export const SIDEBAR_BOTTOM = ["review", "import", "hotkeys", "settings"] as const;
+export const PRIMARY_ACTIONS = ["home", "library", "commonplace", "stats"] as const;
+export const SIDEBAR_BOTTOM = ["review", "settings", "hotkeys"] as const;
 
 /** The Hotkeys item: `?` opens it from anywhere but a text field. */
 export const HOTKEYS = { label: "Hotkeys", key: "?" } as const;

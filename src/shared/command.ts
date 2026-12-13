@@ -31,6 +31,8 @@ export const ACTION_WORDS: Readonly<Record<string, CommandAction>> = {
 	love: "love",
 	unlove: "unlove",
 	add: "add",
+	save: "save",
+	queue: "queue",
 	backlog: "add",
 	hold: "hold",
 	pause: "hold",
@@ -49,10 +51,12 @@ export const ACTION_WORDS: Readonly<Record<string, CommandAction>> = {
  * (read, rate, hold, drop, delete…) is about something you already have, so it only ever looks in
  * your library: typing "read be" must not list every book in existence.
  */
-export const ADDING_ACTIONS: ReadonlySet<CommandAction> = new Set(["add", "start", "finish"]);
+export const ADDING_ACTIONS: ReadonlySet<CommandAction> = new Set(["add", "start", "finish", "queue", "save"]);
 
 /** The status a command moves an entry to, for the actions that are just a status. */
 export const ACTION_STATUS: Partial<Record<CommandAction, Status>> = {
+	queue: "backlog",
+	save: "backlog",
 	add: "backlog",
 	hold: "on_hold",
 	drop: "dropped",
@@ -200,6 +204,8 @@ export const COMPLETION_ORDER = [
 	"rate",
 	"love",
 	"add",
+	"save",
+	"queue",
 	"hold",
 	"drop",
 	"caught",
@@ -476,4 +482,13 @@ export function titleScore(typed: string, title: string): number {
 		if (initials.startsWith(q[0]!)) return 65;
 	}
 	return inOrder(q, t, true) ? 60 : 0;
+}
+
+/** A complete Pick request navigates in either command bar. Other titles remain searchable. */
+export function readPick(text: string) {
+	const match = /^pick (?:something )?(?:(short|medium|long) )?from (?:(?:my|the) )?(queue|saved|backlog)$/i.exec(text.trim().replace(/\s+/g, " "));
+	if (!match) return null;
+	const length = (match[1]?.toLowerCase() ?? null) as "short" | "medium" | "long" | null;
+	const pool = match[2]!.toLowerCase();
+	return { length, pool: pool === "backlog" ? "all" as const : pool as "queue" | "saved" };
 }

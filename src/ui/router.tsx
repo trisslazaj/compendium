@@ -1,6 +1,7 @@
 import type React from "react";
 import { createHashHistory, createRootRoute, createRoute, createRouter, Outlet } from "@tanstack/react-router";
 import { Shell } from "./components/Shell";
+import { BacklogPage } from "./routes/Backlog";
 import { BarPage, IN_BAR } from "./routes/Bar";
 import { BrowsePage } from "./routes/Browse";
 import { CataloguePage } from "./routes/Catalogue";
@@ -28,6 +29,7 @@ const route = <P extends string>(path: P, component: () => React.ReactNode) => c
 const routeTree = rootRoute.addChildren([
 	route("/", HomePage),
 	route("/library", LibraryPage),
+	route("/backlog", BacklogPage),
 	route("/tiers", TiersPage),
 	route("/commonplace", CommonplacePage),
 	route("/browse", BrowsePage),

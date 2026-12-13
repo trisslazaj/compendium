@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { Aliases } from "./settings/Aliases";
 import { Appearance } from "./settings/Appearance";
 import { CommandBar } from "./settings/CommandBar";
@@ -36,6 +37,7 @@ export function SettingsPage() {
 					<FindPlaces />
 					<StartAgain />
 				</Group>
+				<Link className="thread-link" to="/import">Import a library ↗</Link>
 				<DataSection />
 				<AboutSection />
 			</div>

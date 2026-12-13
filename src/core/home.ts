@@ -2,6 +2,7 @@
 // Shelves reuse the library's cards; the diary reads the events table (only changes made in the
 // app: an import's hundreds of "added" rows aren't something you did that day). Home's "Lately" is
 // the diary's last 7 days as a shelf of cards; the Diary page pages through all of it (getDiary).
+import { upNext } from "../shared/paths";
 import { z } from "zod";
 import { UNIT_PLURAL, type KindRegistry } from "../shared/kinds";
 import type { DiaryDay, DiaryLine, DiaryPage, HomeBanner, HomeView, Kind, KindInfo, LatelyDay, Progress, Status, Unit } from "../shared/rpc";
@@ -33,7 +34,7 @@ export function getHome(db: Db, clock: Clock = systemClock): HomeView {
 		// Whether the Diary shows anything: a week with lines proves it; otherwise look for its newest
 		// day with the same walk the Diary page does.
 		hasDiary: week.length > 0 || !diaryDays(db, null, null, clock).next().done,
-		upNext: cards("backlog", "e.created_at DESC").reverse().slice(0, SHELF),
+		upNext: upNext((db.query(`${CARD_SELECT} WHERE e.status = 'backlog' AND e.queue_rank IS NOT NULL`).all() as CardRow[]).map((r) => toCard(r, ctx)), 5),
 	};
 }
 

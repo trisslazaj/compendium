@@ -1,3 +1,4 @@
+import { episodes } from "../../shared/contents";
 // TMDB: movies and shows. Needs the v4 "API Read Access Token", sent as a Bearer header on v3 endpoints.
 // Movie and TV ids are separate number spaces, so sourceIds are namespaced: "movie:603", "tv:1399".
 // See docs/SPEC.md, "TMDB: movies and shows".
@@ -295,6 +296,13 @@ export function createTmdb(ctx: SourceContext): SourceAdapter {
 				}),
 			);
 			return interleave(lists).slice(0, limit * lists.length);
+		},
+
+		async contents(sourceId, season) {
+			const { type, id } = parseTmdbId(sourceId, "show");
+			if (type !== "tv") return [];
+			const result = await get<{ episodes: { episode_number: number; name: string }[] }>(`/tv/${id}/season/${season}`, {}, "details");
+			return episodes(result.episodes.map((r) => ({ n: r.episode_number, title: r.name })));
 		},
 
 		async details(sourceId, kind, o) {

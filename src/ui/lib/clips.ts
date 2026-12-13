@@ -29,7 +29,7 @@ map: ["clips", "map"] as const,
 };
 
 /** Query keys refreshed after a note changes. */
-export const CLIP_REFRESH_KEYS: readonly string[] = ["clips"];
+export const CLIP_REFRESH_KEYS: readonly string[] = ["clips", "library", "pick", "home"];
 
 /** Refreshes every view that shows notes. */
 export function useRefreshClips() {

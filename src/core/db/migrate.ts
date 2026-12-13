@@ -7,6 +7,8 @@ import m004 from "./migrations/004_open_kinds.sql" with { type: "text" };
 import m005 from "./migrations/005_tier_rank.sql" with { type: "text" };
 import m006 from "./migrations/006_commonplace.sql" with { type: "text" };
 import m007 from "./migrations/007_clip_relations.sql" with { type: "text" };
+import m008 from "./migrations/008_intent.sql" with { type: "text" };
+import m009 from "./migrations/009_paths.sql" with { type: "text" };
 import { type Db, transaction } from "./database";
 import { nowIso, stampLocal, type Clock, systemClock } from "./time";
 
@@ -30,6 +32,8 @@ export const MIGRATIONS: Migration[] = [
 	{ version: 5, name: "005_tier_rank", sql: m005 },
 	{ version: 6, name: "006_commonplace", sql: m006 },
 	{ version: 7, name: "007_clip_relations", sql: m007 },
+	{ version: 8, name: "008_intent", sql: m008 },
+	{ version: 9, name: "009_paths", sql: m009 },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

@@ -94,7 +94,7 @@ export function HitCover({
 		queryKey: ["img", url],
 		queryFn: () => api.cacheImage({ url: url! }),
 		enabled: Boolean(url),
-		staleTime: Infinity,
+		staleTime: (q) => q.state.data?.src ? Infinity : 30_000,
 	});
 	return (
 		<Cover title={title} kind={kind} src={img.data?.src ?? null} width={width} className={className} vt={vt} viewTransitionName={viewTransitionName}>

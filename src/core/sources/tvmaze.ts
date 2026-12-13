@@ -1,3 +1,4 @@
+import { episodes } from "../../shared/contents";
 // TVmaze: the keyless stand-in for shows until a TMDB key is added. Data is CC BY-SA (credit TVmaze and link
 // back; the detail page's source link does that). Limit: at least 20 calls every 10 seconds per IP.
 import type { Creator, ReleaseStatus } from "../../shared/rpc";
@@ -110,6 +111,18 @@ export function createTvmaze(ctx: SourceContext): SourceAdapter {
 				.filter((r) => r?.show?.id && r.show.name)
 				.slice(0, o?.limit ?? 20)
 				.map((r) => toHit(r.show));
+		},
+
+		async contents(id, season) {
+			if (/^tt\d+$/.test(id)) {
+				const match = await ctx.http.json<{ id: number }>({ source: "tvmaze", url: `${API}/lookup/shows?imdb=${id}`, cache: "details" });
+				id = String(match.id);
+			}
+			if (!/^\d+$/.test(id)) return [];
+			const rows = await ctx.http.json<{season: number; number: number | null; name: string}[]>({
+				source: "tvmaze", url: `${API}/shows/${id}/episodes`, cache: "details",
+			});
+			return episodes(rows.filter((r) => r.season === season).map((r) => ({ n: r.number, title: r.name })));
 		},
 
 		async details(sourceId, _kind, o) {

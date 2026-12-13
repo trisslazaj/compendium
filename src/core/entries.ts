@@ -46,6 +46,8 @@ export interface EntryRow {
 	updated_at: string;
 	/** Your order inside its tier row; NULL = unranked (after the ranked ones, by title). See planTierMove. */
 	tier_rank: number | null;
+	queue_rank?: number | null;
+	queue_path?: string | null;
 }
 
 export class EntryError extends Error {

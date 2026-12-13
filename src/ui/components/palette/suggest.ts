@@ -17,6 +17,9 @@ export interface Suggestion {
 /** The amount segment's placeholder, or null for actions that take nothing after the title. */
 export function amountHint(action: CommandAction): string | null {
 	switch (action) {
+		case "save":
+		case "queue":
+			return "because… (optional)";
 		case "log":
 			return "250, +3 or s2e4";
 		case "finish":

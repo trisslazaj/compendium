@@ -1,20 +1,22 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import type { EntryCard, LatelyCard, LatelyDay, Status } from "../../shared/rpc";
+import type { EntryCard, LatelyCard, LatelyDay } from "../../shared/rpc";
 import { api } from "../rpc";
 import { useUiActions } from "../state";
 import { ContinueBanner } from "../components/ContinueBanner";
-import { CoverCard } from "../components/CoverCard";
+import { Cover } from "../components/Cover";
+import { Horizon } from "../components/Horizon";
+import { Bookmark } from "../components/Bookmark";
+import { pathOf } from "../../shared/paths";
 import { PageChrome } from "../components/Shell";
 import { useEntryKeys } from "../lib/cardKeys";
 import { setMorphTarget, useReflow } from "../lib/motion";
 import { useGridSelection, useOpenWork, type GridSelection } from "../lib/selection";
 import { kindYear } from "../lib/format";
 import { kindInfo } from "../lib/kinds";
-import { showLibraryTab } from "./Library";
 import { StarText } from "../components/Stars";
-import { WelcomePresets, WelcomeRestore } from "../components/Welcome";
+import { WelcomeRestore } from "../components/Welcome";
 
 type Item = EntryCard & { key: string };
 type LatelyItem = LatelyCard & { key: string };
@@ -49,7 +51,15 @@ export function HomePage() {
 			...day,
 			cards: day.cards.map((c) => ({ ...c, key: `lately-${day.day}-${c.workId}` })),
 		}));
-		return { banner, cont: banner ? cont.slice(1) : cont, lately, upNext: keyed(d?.upNext) };
+		// Keep alternatives adjacent while retaining the order of the first choice on each path.
+		const slots = new Map<string, Item[]>();
+		for (const item of keyed(d?.upNext)) {
+			const slot = JSON.stringify([pathOf(item), item.queueRank]);
+			if (!slots.has(slot)) slots.set(slot, []);
+			slots.get(slot)!.push(item);
+		}
+		const upNext = [...slots.values()].flatMap((slot) => slot.map((c, i) => ({ ...c, alternative: i > 0 })));
+		return { banner, cont: banner ? cont.slice(1) : cont, lately, upNext };
 	}, [d]);
 	// A card that changes shelf (finished, started) slides to its new place; a new work in the
 	// banner trades places with it (theme.css cross-fades the rest of the banner).
@@ -64,10 +74,7 @@ export function HomePage() {
 		if (d) loaded.current = true;
 	}, [d]);
 	// In the order they sit on the page. The banner isn't in the grid: its buttons are plain buttons.
-	const items = useMemo(
-		() => [...shelves.cont, ...shelves.lately.flatMap((g) => g.cards), ...shelves.upNext],
-		[shelves],
-	);
+	const items = useMemo(() => [...shelves.cont, ...shelves.lately.flatMap((g) => g.cards), ...shelves.upNext], [shelves]);
 	// The selection keeps its card's cover named for the morph into the work page (a layout effect
 	// in useGridSelection, run on every render). The banner's cover takes the name instead (the
 	// layout effect below runs after it) when the banner opens its work, and on the way back from
@@ -102,16 +109,12 @@ export function HomePage() {
 		void openWork(workId);
 	};
 
-	const showAll = (status: Status) => {
-		showLibraryTab(status);
-		void navigate({ to: "/library" });
-	};
 	const empty = d?.empty;
 	const banner = shelves.banner;
 
 	return (
 		<>
-			<PageChrome title="Home" />
+			<PageChrome title="Now" subtitle={new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })} />
 			{/* Keyed by work: another work gets a fresh banner (and cover element) of its own. */}
 			{banner && (
 				<ContinueBanner
@@ -124,12 +127,13 @@ export function HomePage() {
 					onFinish={() => entryKeys.setStatus(banner.card, "completed")}
 				/>
 			)}
-			<div className="page">
+			<div className="page now-page">
 				{home.error && <p className="text-danger">{String(home.error)}</p>}
 				{empty && (
-					<div className="empty">
+					<div className="empty welcome-now">
+						<Horizon seed="Compendium" />
 						<b>Welcome to Compendium</b>
-						Add what you're reading, watching and playing, or bring in your list.
+
 						<div className="actions">
 							<button type="button" className="btn-primary" onClick={() => setPaletteOpen(true)}>
 								Search or Add
@@ -139,51 +143,87 @@ export function HomePage() {
 							</Link>
 							<WelcomeRestore />
 						</div>
-						<WelcomePresets />
 					</div>
 				)}
 				{d && !empty && (
 					<>
-						{/* Under the banner, the rest of what's in progress; nothing left, no heading. */}
-						{(shelves.cont.length > 0 || !banner) && (
+						{!banner && (
+							<div className="quiet-now">
+								<Horizon seed="A new day" />
+								<h2 className="serif">What’s next?</h2>
+								<div className="flex gap-4">
+									<Link className="thread-link" to="/backlog">
+										Backlog ↗
+									</Link>
+									<button className="thread-link" onClick={() => setPaletteOpen(true)}>
+										Search or Add
+									</button>
+								</div>
+							</div>
+						)}
+						{shelves.cont.length > 0 && (
 							<section className="section">
 								<h2 className="sh">Continue</h2>
-								{shelves.cont.length ? (
-									<Shelf cards={shelves.cont} bind={sel.bind} onPlus={entryKeys.bump} sub={whereAt} />
-								) : (
-									<p className="quiet">Nothing in progress. Start something from Up Next.</p>
-								)}
+								<div className="continue-index">
+									{shelves.cont.map((c) => (
+										<div key={c.key} className="now-item">
+											<button className="now-work" {...sel.bind(c.key)}>
+												<Cover title={c.title} kind={c.kind} src={c.thumb} width={42} vt={"cv-" + c.workId} />
+												<span>
+													<b>{c.title}</b>
+													<small>{c.progressLabel || kindYear(c.kind, c.year)}</small>
+												</span>
+											</button>
+											{c.kind === "book" || c.kind === "show" ? (
+												<Bookmark workId={c.workId} kind={c.kind} />
+											) : kindInfo(c.kind).unit !== "none" ? (
+												<button className="now-plus" aria-label={"Log next for " + c.title} onClick={() => entryKeys.bump(c)}>
+													+
+												</button>
+											) : (
+												<button className="now-plus" aria-label={"Finish " + c.title} title="Mark finished" onClick={() => entryKeys.setStatus(c, "completed")}>
+													✓
+												</button>
+											)}
+										</div>
+									))}
+								</div>
 							</section>
 						)}
+						<div className="now-columns">
+							{/* A quiet week keeps the heading, so the way to the Diary doesn't vanish with it. */}
+							{(shelves.lately.length > 0 || d.hasDiary) && (
+								<section className="section">
+									<h2 className="sh">
+										Lately
+										<button type="button" className="sh-link" onClick={() => void navigate({ to: "/diary" })}>
+											Show All
+										</button>
+									</h2>
+									{shelves.lately.length ? <LatelyShelf days={shelves.lately} bind={sel.bind} /> : <p className="quiet">Nothing in the last week.</p>}
+								</section>
+							)}
 
-						{/* A quiet week keeps the heading, so the way to the Diary doesn't vanish with it. */}
-						{(shelves.lately.length > 0 || d.hasDiary) && (
-							<section className="section">
-								<h2 className="sh">
-									Lately
-									<button type="button" className="sh-link" onClick={() => void navigate({ to: "/diary" })}>
-										Show All
-									</button>
-								</h2>
-								{shelves.lately.length ? (
-									<LatelyShelf days={shelves.lately} bind={sel.bind} />
-								) : (
-									<p className="quiet">Nothing in the last week.</p>
-								)}
-							</section>
-						)}
-
-						{shelves.upNext.length > 0 && (
-							<section className="section">
-								<h2 className="sh">
-									Up Next
-									<button type="button" className="sh-link" onClick={() => showAll("backlog")}>
-										Show All
-									</button>
-								</h2>
-								<Shelf cards={shelves.upNext} bind={sel.bind} sub={(c) => kindYear(c.kind, c.year)} />
-							</section>
-						)}
+							{shelves.upNext.length > 0 && (
+								<section className="section">
+									<h2 className="sh">
+										Up Next
+										<button type="button" className="sh-link" onClick={() => void navigate({ to: "/backlog" })}>
+											Show All
+										</button>
+									</h2>
+									<div className="next-index">
+										{shelves.upNext.map((c) => (
+											<button key={c.key} className={c.alternative ? "next-fork" : undefined} {...sel.bind(c.key)}>
+												<small>{c.alternative ? "or" : pathOf(c)}</small>
+												<b>{c.title}</b>
+												{c.reason && <em>{c.reason}</em>}
+											</button>
+										))}
+									</div>
+								</section>
+							)}
+						</div>
 					</>
 				)}
 			</div>
@@ -191,56 +231,20 @@ export function HomePage() {
 	);
 }
 
-/**
- * Continue's second line: where you are. A kind that counts nothing (a movie, a book, a game) has no
- * place to be, so it says what it is instead.
- */
-const whereAt = (c: Item) => c.progressLabel ?? (kindInfo(c.kind).unit === "none" ? kindYear(c.kind, c.year) : "Not started");
-
-/** A row of cards. */
-function Shelf({
-	cards,
-	bind,
-	sub,
-	onPlus,
-}: {
-	cards: Item[];
-	bind: GridSelection["bind"];
-	sub: (c: Item) => ReactNode;
-	onPlus?: (c: EntryCard) => void;
-}) {
-	return (
-		<div className="shelf">
-			{cards.map((c) => (
-				<CoverCard key={c.key} card={c} bind={bind(c.key)} sub={sub(c)} onPlus={onPlus} />
-			))}
-		</div>
-	);
-}
-
-/**
- * Lately: one shelf, its cards grouped by day under the diary's day labels. Each card says what
- * happened that day ("Watched 3 episodes", "Finished · ★★★★½"); when that leaves something out,
- * hovering shows the whole day. No round +: that belongs to Continue. data-vt-repeat tells
- * lib/motion that these covers give way to the same work on another shelf.
- */
 function LatelyShelf({ days, bind }: { days: LatelyGroup[]; bind: GridSelection["bind"] }) {
 	return (
-		<div className="shelf" data-vt-repeat>
+		<div className="now-journal" data-vt-repeat>
 			{days.map((day) => (
-				<div key={day.day} className="shelf-day">
+				<div key={day.day}>
 					<div className="dday">{day.label}</div>
-					<div className="shelf-day-cards">
-						{day.cards.map((c) => (
-							<CoverCard
-								key={c.key}
-								card={c}
-								bind={bind(c.key)}
-								sub={<StarText text={c.short} starClass="stars-s" />}
-								tip={c.text !== c.short ? c.text : undefined}
-							/>
-						))}
-					</div>
+					{day.cards.map((c) => (
+						<button key={c.key} {...bind(c.key)} title={c.text}>
+							<b>{c.title}</b>
+							<span>
+								<StarText text={c.short} starClass="stars-s" />
+							</span>
+						</button>
+					))}
 				</div>
 			))}
 		</div>

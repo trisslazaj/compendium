@@ -16,11 +16,10 @@ interface Props {
 	bind?: Bind;
 	/**
 	 * "grid" shows pills and a two-line title; "tier" a single line and no pills. "wall" (the Library)
-	 * is the cover alone, as tall as its own shape, with the title and `sub` on a small plate under
-	 * it only while it's selected; with `captions`, under every cover as in "grid".
+	 * shows the selected title in the Library heading. Big shows a caption on every cover.
 	 */
 	variant?: "grid" | "tier" | "wall";
-	/** Wall only: the title and `sub` under every cover instead of on the selected one's plate. */
+	/** Wall only: the title and `sub` under every cover. */
 	captions?: boolean;
 	/** The line under the title. Defaults to "Kind · Year". */
 	sub?: ReactNode;
@@ -42,7 +41,7 @@ interface Props {
 export const CoverCard = memo(function CoverCard({ card, width = 150, bind, variant = "grid", captions, sub, onPlus, inLibrary, tip, bare }: Props) {
 	const openWork = useOpenWork();
 	const wall = variant === "wall";
-	const pills = !bare && (variant === "grid" || wall) && width >= 120;
+	const pills = !bare && (variant === "grid" || (wall && (captions || bind?.["aria-selected"]))) && width >= 120;
 	const glow = card.coverColor ?? placeholderColor(card.title, card.kind);
 	const live = card.status === "in_progress" || card.status === "caught_up";
 
@@ -60,7 +59,7 @@ export const CoverCard = memo(function CoverCard({ card, width = 150, bind, vari
 	const standalone = bind ? {} : { onClick: () => void openWork(card.workId) };
 
 	return (
-		<div className={`card ${variant}`} style={{ width, ["--c" as string]: glow }} title={tip} {...bind} {...standalone}>
+		<div aria-label={wall && !captions ? card.title : undefined} className={`card ${variant}`} style={{ width, ["--c" as string]: glow }} title={tip} {...bind} {...standalone}>
 			<div className="card-art" style={{ height: wall ? coverHeight(card.kind, width) : Math.round(width * 1.5) }}>
 				<Cover
 					title={card.title}
@@ -106,22 +105,7 @@ export const CoverCard = memo(function CoverCard({ card, width = 150, bind, vari
 					)}
 				</Cover>
 			</div>
-			{wall && !captions ? (
-				// The selected cover's caption floats over the row below, so the wall never moves.
-				bind?.["aria-selected"] && (
-					<div className="wall-cap" data-vt={`mt-${card.workId}`}>
-						<div className="wall-cap-t">
-							<span>{card.title}</span>
-							{card.loved && (
-								<span ref={love} className="love">
-									♥
-								</span>
-							)}
-						</div>
-						<div className="wall-cap-s">{sub ?? kindYear(card.kind, card.year)}</div>
-					</div>
-				)
-			) : (
+			{(!wall || captions) && (
 				<div data-vt={`mt-${card.workId}`}>
 					<div className="card-t">{card.title}</div>
 					{variant === "grid" || wall ? (

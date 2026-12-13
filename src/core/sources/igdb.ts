@@ -29,7 +29,7 @@ const SEARCH_TYPES = "(0,1,2,4,8,9,10,11)";
 const ADD_ON = new Set([1, 2, 4]);
 
 const HIT_FIELDS =
-	"name, first_release_date, cover.image_id, game_type, platforms.abbreviation, platforms.name, " +
+	"name, first_release_date, cover.image_id, websites.url, game_type, platforms.abbreviation, platforms.name, " +
 	"involved_companies.company.name, involved_companies.developer, involved_companies.publisher";
 const DETAIL_FIELDS = `${HIT_FIELDS}, genres.name, themes.name, summary, url, total_rating_count, alternative_names.name`;
 
@@ -38,6 +38,7 @@ interface IgdbGame {
 	name?: string;
 	first_release_date?: number; // unix seconds
 	cover?: { image_id?: string };
+	websites?: { url?: string }[];
 	game_type?: number;
 	platforms?: { abbreviation?: string; name?: string }[];
 	involved_companies?: { company?: { name?: string }; developer?: boolean; publisher?: boolean }[];
@@ -70,9 +71,19 @@ function creators(g: IgdbGame): Creator[] {
 
 const platformNames = (g: IgdbGame) => (g.platforms ?? []).map((p) => p.abbreviation || p.name).filter((p): p is string => !!p);
 
+/** Only a store link supplied for this exact game. Never guess a title or accept an arbitrary image host. */
+function steamPoster(g: IgdbGame): string | null {
+	for (const site of g.websites ?? []) {
+		const id = /^https?:\/\/store\.steampowered\.com\/app\/(\d+)(?:[/?#]|$)/i.exec(site.url ?? "")?.[1];
+		if (id) return `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${id}/library_600x900.jpg`;
+	}
+	return null;
+}
+
 function toHit(g: IgdbGame): CatalogHit {
 	const date = isoDate(g.first_release_date);
 	const year = date ? Number(date.slice(0, 4)) : null;
+	const poster = g.cover?.image_id ? null : steamPoster(g);
 	const platforms = platformNames(g).slice(0, 3).join(", ");
 	return hit({
 		source: "igdb",
@@ -80,8 +91,8 @@ function toHit(g: IgdbGame): CatalogHit {
 		kind: "game",
 		title: g.name ?? "",
 		year,
-		coverUrl: cover(g.cover?.image_id, "t_cover_big_2x"),
-		thumbUrl: cover(g.cover?.image_id, "t_cover_small_2x"),
+		coverUrl: cover(g.cover?.image_id, "t_cover_big_2x") ?? poster,
+		thumbUrl: cover(g.cover?.image_id, "t_cover_small_2x") ?? poster,
 		creators: creators(g),
 		subtitle: [TYPE_LABEL[g.game_type ?? 0], year, platforms].filter(Boolean).join(" · ") || null,
 	});
@@ -186,6 +197,53 @@ export function createIgdb(ctx: SourceContext, opts: IgdbOptions = {}): SourceAd
 		}
 	}
 
+	// Search and Browse already include the store link. Hold a bounded index for their lazy images.
+	const stores = new Map<string, string | null>();
+	function remember(g: IgdbGame) {
+		stores.set(String(g.id), steamPoster(g));
+		if (stores.size > 2048) stores.delete(stores.keys().next().value!);
+		return g;
+	}
+
+	// Collapse a row of failed thumbnails into one Helix request. Twitch accepts up to 100 IGDB ids.
+	type BoxArt = { igdb_id: string; box_art_url: string };
+	const pending = new Map<string, (url: string | null) => void>();
+	async function flush() {
+		const batch = [...pending].slice(0, 100);
+		for (const [id] of batch) pending.delete(id);
+		if (pending.size) setTimeout(flush, 40);
+		const urls = new Map<string, string>();
+		try {
+			const { id } = await credentials();
+			const params = new URLSearchParams(batch.map(([key]) => ["igdb_id", key]));
+			const response = await ctx.http.json<{ data: BoxArt[] }>({
+				source: "igdb", url: `https://api.twitch.tv/helix/games?${params}`,
+				headers: { "Client-ID": id, Authorization: `Bearer ${await accessToken(false)}` },
+				cache: "details", priority: "background",
+			});
+			for (const game of response.data) {
+				const url = game.box_art_url?.replace("{width}", "600").replace("{height}", "800");
+				if (/^https:\/\/static-cdn\.jtvnw\.net\/ttv-boxart\//.test(url) && !url.includes("404_boxart"))
+					urls.set(String(game.igdb_id), url);
+			}
+		} catch {
+			// Art is optional. Release every waiting card on network or authentication failure.
+		} finally {
+			for (const [key, done] of batch) done(urls.get(key) ?? null);
+		}
+	}
+	const looking = new Map<string, Promise<string | null>>();
+	function twitchPoster(key: string) {
+		const active = looking.get(key);
+		if (active) return active;
+		const result = new Promise<string | null>((resolve) => {
+			pending.set(key, resolve);
+			if (pending.size === 1) setTimeout(flush, 40);
+		}).finally(() => looking.delete(key));
+		looking.set(key, result);
+		return result;
+	}
+
 	function genres() {
 		genreMap ??= query<{ id: number; name: string }[]>("genres", "fields name; sort name asc; limit 100;", "details");
 		genreMap.catch(() => (genreMap = null));
@@ -197,9 +255,22 @@ export function createIgdb(ctx: SourceContext, opts: IgdbOptions = {}): SourceAd
 		name: "IGDB",
 		kinds: ["game"],
 		keys: ["igdb_client_id", "igdb_client_secret"],
-		hosts: ["id.twitch.tv", "api.igdb.com", "images.igdb.com"],
+		hosts: ["id.twitch.tv", "api.twitch.tv", "api.igdb.com", "images.igdb.com", "shared.fastly.steamstatic.com", "static-cdn.jtvnw.net"],
 		limits: { perSecond: 4, burst: 4, concurrency: 8 },
 		browseSorts: ["popular", "top_rated", "new"],
+
+		async *coverAlternatives(sourceId) {
+			if (!/^\d+$/.test(sourceId)) return;
+			if (!stores.has(sourceId)) {
+				// A restored work, or an add from a previous session.
+				const [game] = await query<IgdbGame[]>("games", `fields websites.url; where id = ${sourceId}; limit 1;`, "details", { priority: "background" }).catch(() => []);
+				if (game && String(game.id) === sourceId) remember(game);
+			}
+			const store = stores.get(sourceId);
+			if (store) yield store;
+			const twitch = await twitchPoster(sourceId);
+			if (twitch) yield twitch;
+		},
 
 		async search(q, _kinds, o) {
 			const text = q.replace(/["\\]/g, " ").trim();
@@ -223,14 +294,14 @@ export function createIgdb(ctx: SourceContext, opts: IgdbOptions = {}): SourceAd
 				.map((g, i) => ({ g, i }))
 				.sort((a, b) => rank(a.g) - rank(b.g) || a.i - b.i)
 				.slice(0, limit)
-				.map(({ g }) => toHit(g));
+				.map(({ g }) => toHit(remember(g)));
 		},
 
 		async details(sourceId, _kind, o) {
 			if (!/^\d+$/.test(sourceId)) throw new SourceError("igdb", "notfound", `Not an IGDB id: ${sourceId}`);
 			const [g] = await query<IgdbGame[]>("games", `fields ${DETAIL_FIELDS}; where id = ${sourceId}; limit 1;`, "details", o);
 			if (!g) throw new SourceError("igdb", "notfound", "IGDB doesn't have that game.");
-			return toDetails(g, now());
+			return toDetails(remember(g), now());
 		},
 
 		async browse(q, o) {
@@ -255,7 +326,7 @@ export function createIgdb(ctx: SourceContext, opts: IgdbOptions = {}): SourceAd
 			const offset = (Math.max(1, q.page) - 1) * PAGE;
 			const body = `fields ${HIT_FIELDS}; where ${where.join(" & ")}; sort ${sort}; limit ${PAGE}; offset ${offset};`;
 			const games = await query<IgdbGame[]>("games", body, "browse", o);
-			return { hits: games.map(toHit), hasMore: games.length === PAGE };
+			return { hits: games.map((g) => toHit(remember(g))), hasMore: games.length === PAGE };
 		},
 
 		async genres() {

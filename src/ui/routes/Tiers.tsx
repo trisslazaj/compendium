@@ -1,3 +1,4 @@
+import { useRouterState } from "@tanstack/react-router";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -42,9 +43,11 @@ const byTitle = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
 export function TiersPage() {
 	const qc = useQueryClient();
 	const { toast } = useUiActions();
-	const [lovedOnly, setLovedOnly] = useState(remembered.lovedOnly);
-	const [group, setGroup] = useState(remembered.group);
-	const [open, setOpen] = useState(remembered.open);
+	const target = useRouterState({ select: (s) => new URLSearchParams(s.location.searchStr).get("rating") });
+	const tier = target && /^(?:[2-9]|10)$/.test(target) ? target : null;
+	const [lovedOnly, setLovedOnly] = useState(tier ? false : remembered.lovedOnly);
+	const [group, setGroup] = useState(tier ? "" : remembered.group);
+	const [open, setOpen] = useState(tier ?? remembered.open);
 	const [sort, setSort] = useState<Sort>(remembered.sort);
 	useEffect(() => { Object.assign(remembered, { lovedOnly, group, open, sort }); }, [lovedOnly, group, open, sort]);
 	// The other answer to "Loved only" keeps the scale on screen until it's here, rather than blanking it.
@@ -93,6 +96,11 @@ export function TiersPage() {
 	useEffect(() => () => tierPeek.set(null), []);
 	// The scale is set in two columns, read down the first and then the second. Each column is its
 	// own stack, so an open tier's contents stay inside its column and only that column moves down.
+	useEffect(() => {
+		if (!tier || !sections.length) return;
+		const frame = requestAnimationFrame(() => document.getElementById("tier-heading-" + tier)?.scrollIntoView({block: "start"}));
+		return () => cancelAnimationFrame(frame);
+	}, [tier, sections.length]);
 	const half = Math.ceil(sections.length / 2);
 	const columns = [sections.slice(0, half), sections.slice(half)].filter((col) => col.length > 0);
 	const groups = meta.data?.groups ?? [];

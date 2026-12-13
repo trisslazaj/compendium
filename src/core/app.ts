@@ -27,6 +27,7 @@ import * as relations from "./relations";
 import type { ImportOrigin } from "../shared/rpc";
 import { listRoughlyWhen, setRoughDate } from "./roughlyWhen";
 import { createCommands } from "./command";
+import { changeIntent } from "./intent";
 import { createClipService, linkInClip } from "./clips";
 
 /** OS actions the core asks the shell for, so the core stays independent of Electrobun. */
@@ -102,7 +103,17 @@ export function createCore(deps: CoreDeps): CoreApi {
 	const { db, secrets, shell } = deps;
 	const ctx = { db, clock: deps.clock, origin: "app" as const };
 	const coverCtx = { db, dataDir: deps.app.dataDir, clock: deps.clock, fetch: deps.fetch };
-	const sources = createSourceService({ db, dataDir: deps.app.dataDir, secrets, clock: deps.clock, fetch: deps.fetch, onQueue: deps.onQueue });
+	// One delayed retry per burst of unsuccessful game adds. A refill never reschedules itself.
+	let retry: ReturnType<typeof setTimeout> | undefined;
+	const onCoverMiss = () => {
+		if (retry || !deps.refillCoversAtStart) return;
+		retry = setTimeout(() => {
+			retry = undefined;
+			coverRefill.start();
+		}, 60_000);
+		retry.unref?.();
+	};
+	const sources = createSourceService({ db, dataDir: deps.app.dataDir, secrets, clock: deps.clock, fetch: deps.fetch, onQueue: deps.onQueue, onCoverMiss });
 	const backups = deps.backups ?? createBackupService({ db, dataDir: deps.app.dataDir, appVersion: deps.app.version, clock: deps.clock });
 	// The spec backs up after every import commit, so a bad import can always be undone.
 	const imports = createImportService({ db, sources, clock: deps.clock, afterCommit: async () => void (await backups.backupNow({})) });
@@ -113,7 +124,7 @@ export function createCore(deps: CoreDeps): CoreApi {
 	const coverRefill = createCoverRefill({
 		db,
 		dataDir: deps.app.dataDir,
-		store: (workId, url) => sources.storeCover(workId, url),
+		store: (workId, url) => sources.storeCover(workId, url, true),
 		onChange: () => deps.onInvalidate?.(["library", "tiers", "work", "palette", "roughlyWhen"]),
 	});
 	if (deps.refillCoversAtStart) coverRefill.start();
@@ -359,6 +370,7 @@ export function createCore(deps: CoreDeps): CoreApi {
 		// --- home, sources, import, backup, stats ------------------------------------------
 		// Services are wired method by method, so nothing internal is ever exposed over RPC.
 
+		getContents: (p) => sources.getContents(p),
 		getHome: async () => getHome(db, deps.clock),
 
 		searchPlan: (p) => sources.searchPlan(p),
@@ -486,6 +498,7 @@ export function createCore(deps: CoreDeps): CoreApi {
 		// --- clips (commonplace) (src/core/clips.ts) ---------------------------------------------
 		// A note is a clip in the code. Each call answers { ok } or a sentence; Undo reaches the last delete.
 
+		changeIntent: async (p) => changeIntent({ db, dataDir: deps.app.dataDir, clock: deps.clock }, p),
 		listClips: (p) => clips.listClips(p),
 		clipsForWork: (p) => clips.clipsForWork(p),
 		createClip: (p) => clips.createClip(p),

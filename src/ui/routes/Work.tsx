@@ -12,6 +12,7 @@ import { STATUS_LABEL } from "../lib/format";
 import { kindInfo, kindLabel } from "../lib/kinds";
 import { PageChrome } from "../components/Shell";
 import { AddRow } from "./work/AddRow";
+import { WorkIntent } from "../components/Intent";
 import { EntryPanel } from "./work/EntryRow";
 import { HeroAbout, HeroHead } from "./work/Hero";
 import { HistoryDiary } from "./work/History";
@@ -111,8 +112,15 @@ export function WorkPage() {
 			) : (
 				<AddRow busy={adding} onAdd={add} />
 			)}
-			<HeroAbout work={work} where={!entry} />
+			{entry && <WorkIntent workId={workId} />}
+			{!entry && <HeroAbout work={work} where />}
 			<WorkNotes workId={work.id} position={entry?.progressLabel ?? null} />
+			{entry && (
+				<details className="work-about">
+					<summary>About this work</summary>
+					<HeroAbout work={work} where={false} />
+				</details>
+			)}
 			<RelatedSections workId={work.id} data={relations.data} />
 			<WorkSections work={work} />
 			{/* "Added" alone says nothing yet. */}

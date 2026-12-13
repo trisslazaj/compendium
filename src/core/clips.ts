@@ -605,7 +605,14 @@ export function getClipMap(db: Db): ClipMap {
 	const notes = withRelated(db, itemViews(db, rows));
 	const relations: [string, string][] = [];
 	for (const n of notes) for (const r of n.related) if (n.id < r.id) relations.push([n.id, r.id]);
-	return { notes, relations };
+	const trails = (
+		db.query("SELECT origin, CASE WHEN a=origin THEN b ELSE a END AS dest FROM clip_relations WHERE origin IS NOT NULL ORDER BY rowid").all() as {
+			origin: string;
+			dest: string;
+		}[]
+	).map(({ origin, dest }): [string, string] => [origin, dest]);
+	const reasonIds = (db.query("SELECT clip_id FROM clip_works WHERE is_reason = 1").all() as { clip_id: string }[]).map((r) => r.clip_id);
+	return { notes, relations, trails, reasonIds };
 }
 
 /**

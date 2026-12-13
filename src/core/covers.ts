@@ -5,7 +5,7 @@ import type { Db } from "./db/database";
 import { nowIso, type Clock } from "./db/time";
 import { ulid } from "./db/ulid";
 import { fetchUserImage, FetchError, MAX_IMAGE_BYTES, type FetchFn } from "./net/http";
-import { getWorkRow } from "./works";
+import { getWorkRow, type WorkRow } from "./works";
 
 // Covers live in the data folder: covers/full/{work_id}.{ext} as downloaded, and
 // covers/thumb/{work_id}.jpg made with macOS's sips (JPEG, quality 70, never upscaled).
@@ -153,7 +153,7 @@ async function writeThumbnail(fullPath: string, thumbPath: string, kind: string)
 }
 
 /** Stores a cover for a work: full image, JPEG thumbnail and (for manual works) its colour. */
-export async function setCover(ctx: CoverCtx, workId: string, input: CoverInput): Promise<void> {
+export async function setCover(ctx: CoverCtx, workId: string, input: CoverInput, source?: { url: string; expected: WorkRow }): Promise<void> {
 	const work = getWorkRow(ctx.db, workId);
 	if (!work) throw new CoverError("No such work.");
 	const { bytes, url } = await readInput(input, ctx.fetch);
@@ -180,14 +180,21 @@ export async function setCover(ctx: CoverCtx, workId: string, input: CoverInput)
 			color = dominantColor(readBmp(new Uint8Array(await Bun.file(tmpBmp).arrayBuffer())).pixels);
 		}
 
+		// A slow background request must not overwrite a newer choice, removal or rematch.
+		if (source) {
+			const current = getWorkRow(ctx.db, workId);
+			const prev = source.expected;
+			if (!current || current.source_id !== prev.source_id || current.source !== prev.source || current.cover_file !== prev.cover_file ||
+				current.cover_url !== prev.cover_url || current.updated_at !== prev.updated_at) return;
+		}
 		// Replace any earlier cover for this work (its extension may differ).
-		for (const f of readdirSync(fullDir)) if (f.startsWith(`${workId}.`)) rmSync(join(fullDir, f), { force: true });
 		const fullName = `${workId}.${type.ext}`;
-		await Bun.write(join(fullDir, fullName), Bun.file(tmpFull));
-		await Bun.write(join(thumbDir, `${workId}.jpg`), Bun.file(tmpThumb));
+		renameSync(tmpFull, join(fullDir, fullName));
+		renameSync(tmpThumb, join(thumbDir, `${workId}.jpg`));
+		for (const f of readdirSync(fullDir)) if (f !== fullName && f.startsWith(`${workId}.`)) rmSync(join(fullDir, f), { force: true });
 		ctx.db
 			.query("UPDATE works SET cover_file = ?, cover_url = COALESCE(?, cover_url), cover_color = ?, updated_at = ? WHERE id = ?")
-			.run(fullName, url, color, nowIso(ctx.clock), workId);
+			.run(fullName, source?.url ?? url, color, nowIso(ctx.clock), workId);
 	} finally {
 		for (const f of [tmpFull, tmpThumb, tmpBmp]) rmSync(f, { force: true });
 	}
@@ -201,7 +208,11 @@ export function removeCover(ctx: CoverCtx, workId: string): void {
 		// no covers folder yet
 	}
 	rmSync(join(ctx.dataDir, "covers", "thumb", `${workId}.jpg`), { force: true });
-	ctx.db.query("UPDATE works SET cover_file = NULL, updated_at = ? WHERE id = ?").run(nowIso(ctx.clock), workId);
+	// Remember deliberate removal separately from a download that never finished.
+	ctx.db.query(`UPDATE works SET cover_file = NULL,
+		cover_url = CASE WHEN source = 'igdb' THEN NULL ELSE cover_url END,
+		overrides = CASE WHEN source = 'igdb' THEN json_set(overrides, '$.cover', json('true')) ELSE overrides END,
+		updated_at = ? WHERE id = ?`).run(nowIso(ctx.clock), workId);
 }
 
 // --- after a restore (src/core/backup.ts) ------------------------------------------------
@@ -257,7 +268,7 @@ export interface CoverRefill {
 export function createCoverRefill(deps: {
 	db: Db;
 	dataDir: string;
-	store: (workId: string, coverUrl: string) => Promise<void>;
+	store: (workId: string, coverUrl: string | null) => Promise<void>;
 	/** Called every few seconds while covers land, and once at the end, so the window can refresh. */
 	onChange?: () => void;
 }): CoverRefill {
@@ -265,10 +276,16 @@ export function createCoverRefill(deps: {
 	let again = false;
 
 	function missing() {
-		const rows = deps.db
-			.query("SELECT id, cover_file, cover_url FROM works WHERE cover_file IS NOT NULL AND cover_url LIKE 'https://%' AND source <> 'manual' ORDER BY rowid")
-			.all() as { id: string; cover_file: string; cover_url: string }[];
-		return rows.filter((r) => isCoverFileName(r.cover_file) && !existsSync(join(deps.dataDir, "covers", "full", r.cover_file)));
+		// Legacy nulls on other sources can be intentional. Recover never-downloaded game art
+		// by IGDB id even when the metadata contained no primary URL.
+		const rows = deps.db.query(`SELECT id, cover_file, cover_url FROM works
+			WHERE source <> 'manual' AND (
+				(cover_file IS NOT NULL AND cover_url LIKE 'https://%') OR
+				(cover_file IS NULL AND source = 'igdb' AND source_id IS NOT NULL AND
+				 COALESCE(json_extract(overrides, '$.cover'), 0) = 0)
+			) ORDER BY rowid`).all() as { id: string; cover_file: string | null; cover_url: string | null }[];
+		return rows.filter((r) => isCoverFileName(r.id + ".jpg") &&
+			(r.cover_file === null || (isCoverFileName(r.cover_file) && !existsSync(join(deps.dataDir, "covers", "full", r.cover_file)))));
 	}
 
 	async function drain() {

@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type Ref } from "react";
+import { Bookmark, PartName } from "./Bookmark";
+import { Horizon } from "./Horizon";
+import { useEffect, useRef, type KeyboardEvent, type Ref } from "react";
 import type { EntryCard, HomeBanner } from "../../shared/rpc";
 import { kindYear } from "../lib/format";
 import { roll } from "../lib/motion";
-import { nextStep, progressFraction, progressText } from "../routes/work/progress";
-import { Cover, coverSrc, placeholderColor, previewSrc } from "./Cover";
+import { nextStep, progressShort } from "../routes/work/progress";
+import { Cover, coverSrc, placeholderColor } from "./Cover";
 
-/** The banner's cover: lead size, so it clearly outranks the 150 px shelf below. */
-const COVER = 220;
+const COVER = 132;
 
 interface Props {
 	/** The first Continue card: the most recently touched work in progress. */
@@ -22,22 +23,12 @@ interface Props {
 	onFinish: () => void;
 }
 
-/**
- * The top of Home: what you're in the middle of, edge to edge under the toolbar. The work's own
- * cover, blurred and faint, is the background (there's no wide art); beside the sharp cover, the
- * kind and year, the title, who made it and where you are, a little of the synopsis, then one
- * button that does the next thing (and says exactly what it records) and one that opens the work.
- * Not part of the grid selection: hovering it leaves the selection alone, and its buttons are
- * ordinary buttons.
- */
 export function ContinueBanner({ card, more, coverRef, onOpen, onLog, onFinish }: Props) {
 	const work = { kind: card.kind, unit: more.unit, totalUnits: card.totalUnits, seasonEpisodes: more.seasonEpisodes };
 	const step = nextStep(more.progress, work);
-	// "Ch. 29 of 194", "S2 E4 of 10", or the note; nothing before the first unit is logged.
-	const where = card.progressLabel ? progressText({ progress: more.progress, progressLabel: card.progressLabel }, work) : null;
-	const frac = where ? progressFraction(more.progress, work) : null;
+	const where = more.progress.text || progressShort(more.progress, more.unit);
+	const position = !more.progress.text && (more.progress.unit ?? more.unit) === (card.kind === "book" ? "chapter" : "episode") ? more.progress.value : null;
 	const tint = card.coverColor ?? placeholderColor(card.title, card.kind);
-	const [artFailed, setArtFailed] = useState(false);
 
 	// The progress rolls into place when it changes, like the chip on a card.
 	const whereEl = useRef<HTMLSpanElement>(null);
@@ -54,11 +45,8 @@ export function ContinueBanner({ card, more, coverRef, onOpen, onLog, onFinish }
 	};
 
 	return (
-		<section className="banner" style={{ ["--c" as string]: tint }} onKeyDown={ownKeys}>
-			{/* The thumbnail, not the full-size image: it's blurred to a wash anyway. */}
-			<div className="banner-art" aria-hidden>
-				{card.thumb && !artFailed && <img src={previewSrc(card.thumb)} alt="" decoding="async" draggable={false} onError={() => setArtFailed(true)} />}
-			</div>
+		<section className="banner frontispiece" style={{ ["--c" as string]: tint }} onKeyDown={ownKeys}>
+			<Horizon seed={card.title} />
 			<div ref={coverRef} className="banner-cover" onClick={onOpen}>
 				<Cover
 					title={card.title}
@@ -72,8 +60,8 @@ export function ContinueBanner({ card, more, coverRef, onOpen, onLog, onFinish }
 			</div>
 			<div className="banner-text">
 				<div className="eyebrow">{kindYear(card.kind, card.year)}</div>
-				<h2 className="banner-title" onClick={onOpen}>
-					{card.title}
+				<h2 className="banner-title">
+					<button onClick={onOpen}>{card.title}</button>
 				</h2>
 				{(card.creator || where) && (
 					<div className="banner-meta">
@@ -82,23 +70,19 @@ export function ContinueBanner({ card, more, coverRef, onOpen, onLog, onFinish }
 						{where && (
 							<span ref={whereEl} className="where">
 								{where}
-							</span>
-						)}
-						{frac !== null && (
-							<span className="bar">
-								<i style={{ width: `${Math.round(frac * 100)}%` }} />
+								{position && (card.kind === "show" || card.kind === "book") ? (
+									<PartName workId={card.workId} position={position} season={more.progress.season} />
+								) : null}
 							</span>
 						)}
 					</div>
 				)}
-				{more.synopsis && <p className="banner-syn">{more.synopsis}</p>}
+
 				<div className="banner-actions">
 					<button type="button" className="btn-primary" onClick={step.log ? onLog : onFinish}>
 						{step.label}
 					</button>
-					<button type="button" className="btn" onClick={onOpen}>
-						Open
-					</button>
+					<Bookmark workId={card.workId} kind={card.kind} />
 				</div>
 			</div>
 		</section>

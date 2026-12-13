@@ -81,7 +81,7 @@ export function RelatedLines({
 					}}
 				>
 					<RelatedGlyph />
-					<span>{relatedTitle(r)}</span>
+					<span>{r.workTitle && <small>{r.workTitle} · </small>}{relatedTitle(r)}</span>
 				</button>
 			))}
 			{more > 0 && onMap && (

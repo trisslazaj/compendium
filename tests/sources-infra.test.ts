@@ -638,3 +638,90 @@ describe("sources service", () => {
 		expect(await service.testSource({ sourceId: "kitsu" })).toEqual({ ok: true });
 	});
 });
+
+describe("game artwork", () => {
+	const game = {
+		id: 1985,
+		name: "Example",
+		game_type: 0,
+		cover: { image_id: "co1v85" },
+		websites: [{ url: "https://somewhere.invalid/app/777/" }, { url: "https://store.steampowered.com/app/287700/Example/" }],
+	};
+	const storeUrl = "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/287700/library_600x900.jpg";
+	const ref = { source: "igdb" as const, sourceId: "1985", kind: "game" as const };
+	const art = () => respond(200, { "content-type": "image/png" }, PNG);
+	function setupGame(image: Route, onCoverMiss?: () => void) {
+		const db = freshDb(),
+			dataDir = tempDir();
+		const { fn, calls } = fakeFetch((url, init) => {
+			if (url === "https://api.igdb.com/v4/games") return Response.json([game]);
+			return image(url, init);
+		});
+		const secrets = memoryStore({ igdb_client_id: "example", igdb_client_secret: "example", igdb_access_token: "token|4102444800000" });
+		const service = createSourceService({ db, dataDir, secrets, fetch: fn, onCoverMiss });
+		return { db, dataDir, service, calls };
+	}
+	test("IGDB 403 falls back to the same Steam app for search, preview and add. The image is downloaded once", async () => {
+		const { service, db, dataDir, calls } = setupGame((url) => (url === storeUrl ? art() : respond(403)));
+		const search = await service.searchSource({ source: "igdb", q: "Example", kinds: ["game"], requestId: "one" });
+		const thumb = await service.cacheImage({ url: search.hits[0]!.thumbUrl! });
+		expect(thumb.src).toStartWith("appdata://cache/img/");
+		const preview = await service.previewHit(ref);
+		expect(preview).toMatchObject({ work: { cover: { full: thumb.src, thumb: thumb.src } } });
+		const r = await service.addFromHit({ ...ref, status: "backlog" });
+		if (!r.ok) throw new Error(r.error);
+		expect(getWorkRow(db, r.workId)?.cover_url).toBe(storeUrl);
+		expect(existsSync(join(dataDir, "covers/full", r.workId + ".png"))).toBe(true);
+		expect(existsSync(join(dataDir, "covers/thumb", r.workId + ".jpg"))).toBe(true);
+		expect(calls.filter((c) => c.url === storeUrl)).toHaveLength(1);
+		expect(calls.some((c) => c.url.includes("helix") || c.url.includes("somewhere.invalid"))).toBe(false);
+		expect(new Headers(calls.find((c) => c.url === storeUrl)?.init?.headers).has("Authorization")).toBe(false);
+	});
+	test("a working primary never contacts the alternates", async () => {
+		const { service, calls } = setupGame((url) => (url.includes("images.igdb.com") ? art() : respond(404)));
+		const r = await service.addFromHit({ ...ref, status: "backlog" });
+		expect(r.ok).toBe(true);
+		expect(calls.map((c) => new URL(c.url).hostname)).toEqual(["api.igdb.com", "images.igdb.com"]);
+	});
+	test("Twitch covers require a matching IGDB id and use a single lookup for both sizes", async () => {
+		const { service, calls } = setupGame((url) => {
+			if (url === "https://api.twitch.tv/helix/games?igdb_id=1985")
+				return Response.json({
+					data: [
+						{ igdb_id: "1984", box_art_url: "https://static-cdn.jtvnw.net/ttv-boxart/wrong.jpg" },
+						{ igdb_id: "1985", box_art_url: "https://static-cdn.jtvnw.net/ttv-boxart/correct-{width}x{height}.jpg" },
+					],
+				});
+			return url.endsWith("correct-600x800.jpg") ? art() : respond(403);
+		});
+		const preview = await service.previewHit(ref);
+		if (!("work" in preview)) throw new Error(preview.error);
+		expect(preview.work.cover.full).toStartWith("appdata://cache/img/");
+		expect(calls.filter((c) => c.url.includes("helix"))).toHaveLength(1);
+		expect(calls.some((c) => c.url.includes("wrong.jpg"))).toBe(false);
+	});
+	test("offline add keeps the game. A later pass repairs a null file, respects removals and skips existing covers", async () => {
+		let online = false,
+			misses = 0;
+		const { service, db, dataDir } = setupGame(
+			(url) => (online && url === storeUrl ? art() : respond(404)),
+			() => misses++,
+		);
+		const r = await service.addFromHit({ ...ref, status: "in_progress" });
+		if (!r.ok) throw new Error(r.error);
+		expect(misses).toBe(1);
+		expect(getWorkRow(db, r.workId)?.cover_file).toBeNull();
+		online = true;
+		const { createCoverRefill, removeCover } = await import("../src/core/covers");
+		let done!: () => void;
+		const finished = new Promise<void>((resolve) => (done = resolve));
+		const refill = createCoverRefill({ db, dataDir, store: (id, url) => service.storeCover(id, url, true), onChange: done });
+		expect(refill.start()).toBe(1);
+		await finished;
+		expect(getWorkRow(db, r.workId)?.cover_file).toBe(r.workId + ".png");
+		expect(entries.getEntryForWork(db, r.workId)?.status).toBe("in_progress");
+		expect(refill.start()).toBe(0);
+		removeCover({ db, dataDir }, r.workId);
+		expect(refill.start()).toBe(0);
+	});
+});

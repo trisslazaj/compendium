@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import { noteMention, pasteIsNote, readNote, splitActionWord, titleWords } from "../../shared/command";
+import { noteMention, pasteIsNote, readNote, readPick, splitActionWord, titleWords } from "../../shared/command";
 import type { CommandAction } from "../../shared/rpc";
 import { clipImageInput } from "../lib/clips";
 import { rememberHit } from "../lib/hits";
@@ -141,7 +141,8 @@ export function Palette({ onClose }: { onClose: () => void }) {
 	};
 
 	const runner = useRunner({ onRan: clear, setMsg, openWork, focusInput });
-	const search = useSearch(input, prefixes, mode === "search");
+	const pick = mode === "search" && readPick(input);
+	const search = useSearch(input, prefixes, mode === "search" && !pick);
 	const cmd = useCommand({ action: isNote ? null : action, title, input, amount: amountPick, prefixes, runner });
 	const note = useNote({ on: isNote, word: action?.word ?? "note", body: input, attachments, caret, dismissedAt, runner });
 
@@ -205,7 +206,8 @@ export function Palette({ onClose }: { onClose: () => void }) {
 	};
 
 	/** The title as typed, without a kind prefix or arguments: for the Add Manually form. */
-	const titleOfTyped = () => parsePaletteQuery(input, prefixes).text;
+	const titleOfTyped = () =>
+		(action?.action === "queue" || action?.action === "save") && cmd.fresh?.search ? cmd.fresh.search.query : parsePaletteQuery(input, prefixes).text;
 
 	const takeSuggestion = (s: Suggestion | undefined) => {
 		if (!s) return;
@@ -297,6 +299,10 @@ export function Palette({ onClose }: { onClose: () => void }) {
 			}
 		},
 		enter() {
+			if (pick) {
+				close();
+				return void navigate({ to: "/pick", search: { ask: input.trim() } });
+			}
 			const a = actionRows[sel] ?? actionRows[0];
 			if (mode === "actions" && a) return settleAction(a, a.action === "note" ? "" : prefix);
 			if (mode === "search") return openRow(search.rows[sel]);
@@ -550,11 +556,16 @@ export function Palette({ onClose }: { onClose: () => void }) {
 					: action
 						? ""
 						: "Type an action, or search…";
-	const modeChip = mode === "search" ? (parsed.label ? `Search · ${parsed.label}` : "Search") : null;
+	const modeChip = pick ? "Pick" : mode === "search" ? (parsed.label ? `Search · ${parsed.label}` : "Search") : null;
 
 	// --- the effect line ------------------------------------------------------------------------
 	let line: Line | null = null;
 	if (msg?.tone === "error") line = { tone: "error", text: msg.text };
+	else if (pick)
+		line = {
+			tone: "manual",
+			text: "Open Pick · " + (pick.pool === "all" ? "Entire Backlog" : pick.pool === "saved" ? "Saved" : "Up next") + (pick.length ? " · " + pick.length : ""),
+		};
 	else if (mode === "note") line = note.line;
 	else if (mode === "title" || mode === "amount") line = cmd.line ?? { tone: "ask", text: "" };
 	else if (mode === "empty" && msg && ownLine) line = { tone: "done", text: msg.text, undo: runner.undoLive };
@@ -580,7 +591,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
 				/>,
 			),
 		);
-	} else if (mode === "search") {
+	} else if (mode === "search" && !pick) {
 		search.rows.forEach((row, i) => {
 			heading(row.group);
 			const on = i === sel;
@@ -595,7 +606,12 @@ export function Palette({ onClose }: { onClose: () => void }) {
 				/>,
 			);
 		});
-		if (search.sources.searching) body.push(<Quiet key="searching" pulse>Searching sources…</Quiet>);
+		if (search.sources.searching)
+			body.push(
+				<Quiet key="searching" pulse>
+					Searching sources…
+				</Quiet>,
+			);
 		else if (!search.rows.length && parsed.text) {
 			body.push(
 				<Quiet key="none">
@@ -603,7 +619,8 @@ export function Palette({ onClose }: { onClose: () => void }) {
 				</Quiet>,
 			);
 		}
-		if (search.failed.length > 0 && !search.sources.searching) body.push(<Quiet key="failed">{search.failed.map((g) => `${g.name}: ${g.error}`).join(" · ")}</Quiet>);
+		if (search.failed.length > 0 && !search.sources.searching)
+			body.push(<Quiet key="failed">{search.failed.map((g) => `${g.name}: ${g.error}`).join(" · ")}</Quiet>);
 	} else if (mode === "title") {
 		cmd.rows.forEach((row, i) => {
 			heading(row.group);
@@ -624,7 +641,12 @@ export function Palette({ onClose }: { onClose: () => void }) {
 				/>,
 			);
 		});
-		if (cmd.search && cmd.sources.searching && cmd.rows.length > 0) body.push(<Quiet key="searching" pulse>Searching sources…</Quiet>);
+		if (cmd.search && cmd.sources.searching && cmd.rows.length > 0)
+			body.push(
+				<Quiet key="searching" pulse>
+					Searching sources…
+				</Quiet>,
+			);
 	} else if (mode === "note") {
 		// The titles an @ could mean: Tab or ↩ attaches the picked one.
 		note.rows.forEach((row, i) => {
@@ -707,6 +729,12 @@ export function Palette({ onClose }: { onClose: () => void }) {
 							mode === "note" ? (note.selected ? attachRow(note.selected) : void note.run()) : cmd.selected?.type === "manual" ? setManual(titleOfTyped()) : void cmd.run()
 						}
 					/>
+				)}
+				{mode === "empty" && !msg && (
+					<div className="search-links">
+						<button onClick={() => { close(); void navigate({ to: "/browse" }); }}>Browse ↗</button>
+						<button onClick={() => { close(); void navigate({ to: "/import" }); }}>Import…</button>
+					</div>
 				)}
 				{(body.length > 0 || keyScope) && (
 					<div ref={list} className="max-h-[min(420px,56vh)] overflow-y-auto border-t border-line p-1.5 empty:hidden">

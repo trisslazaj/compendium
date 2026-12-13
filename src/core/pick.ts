@@ -1,7 +1,8 @@
+import { defaultPath } from "../shared/paths";
 import { z } from "zod";
 import type { PickLength, PickQuery, PickView, WorkDetails } from "../shared/rpc";
 import type { Db } from "./db/database";
-import { cardContext, toCard, type CardRow } from "./library";
+import { REASON_COLUMNS, cardContext, toCard, type CardRow } from "./library";
 
 // Pick (docs/SPEC.md, "Pick"): "I want to watch a movie tonight". You say what and from where
 // (the backlog, things you paused, an old favourite), maybe a genre, a length and a decade, and it
@@ -13,6 +14,8 @@ import { cardContext, toCard, type CardRow } from "./library";
 // done with you. The pick is drawn from the best few, so asking again gives variety, not a ranking.
 
 const PickQueryZ = z.object({
+	prefer: z.string().max(100).optional(),
+	pool: z.enum(["queue", "saved", "all"]).optional(),
 	from: z.enum(["backlog", "paused", "again"]),
 	group: z.string().max(100).nullable().optional(),
 	genre: z.string().max(200).nullable().optional(),
@@ -25,7 +28,7 @@ const PickQueryZ = z.object({
 type Row = CardRow & { genres: string; tags: string; synopsis: string | null; details: string; work_unit: string | null };
 
 const SELECT = `
-	SELECT e.*, w.kind, w.title, w.year, w.creators, w.cover_file, w.cover_color, w.updated_at AS work_updated_at,
+	SELECT e.*, ${REASON_COLUMNS}, w.kind, w.title, w.year, w.creators, w.cover_file, w.cover_color, w.updated_at AS work_updated_at,
 	       w.total_units AS total_units, w.genres, w.tags, w.synopsis, w.details, w.unit AS work_unit
 	FROM entries e JOIN works w ON w.id = e.work_id`;
 
@@ -204,9 +207,12 @@ export function pick(db: Db, raw: PickQuery, deps: { rng?: () => number; now?: (
 	const taste = tasteOf(items);
 
 	const groupKinds = q.group ? new Set(ctx.groups.find((g) => g.id === q.group)?.kinds ?? []) : null;
+	const queued = q.from === "backlog" && items.some((i) => i.row.status === "backlog" && i.row.queue_rank != null);
+	const source = q.from === "backlog" ? (q.pool ?? (queued ? "queue" : "all")) : "all";
 	const pool = items.filter(
 		(i) =>
 			STATUSES[q.from].includes(i.row.status) &&
+			(source === "all" || (source === "queue") === (i.row.queue_rank != null)) &&
 			(!groupKinds || groupKinds.has(i.row.kind)) &&
 			// An old favourite is one you rated ★★★★ or more, or gave a ♥.
 			(q.from !== "again" || (i.row.rating ?? 0) >= 8 || i.row.loved === 1),
@@ -215,7 +221,10 @@ export function pick(db: Db, raw: PickQuery, deps: { rng?: () => number; now?: (
 	// The genre menu: what this pool has, most common first.
 	const counts = new Map<string, number>();
 	for (const i of pool) for (const g of i.genres) counts.set(g, (counts.get(g) ?? 0) + 1);
-	const genres = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([g]) => g).slice(0, 40);
+	const genres = [...counts]
+		.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+		.map(([g]) => g)
+		.slice(0, 40);
 
 	const fits = pool.filter(
 		(i) =>
@@ -224,7 +233,7 @@ export function pick(db: Db, raw: PickQuery, deps: { rng?: () => number; now?: (
 			(q.yearFrom == null || (i.row.year !== null && i.row.year >= q.yearFrom)) &&
 			(q.yearTo == null || (i.row.year !== null && i.row.year <= q.yearTo)),
 	);
-	const view = { pool: pool.length, fits: fits.length, genres };
+	const view = { ...(queued ? { queued } : {}), pool: pool.length, fits: fits.length, genres };
 	if (!fits.length) return { ...view, pick: null, others: [], wrapped: false };
 
 	// Once you've seen them all it starts over, though never with the one you just had.
@@ -240,19 +249,35 @@ export function pick(db: Db, raw: PickQuery, deps: { rng?: () => number; now?: (
 	const scored = left
 		.map((i) => ({ i, s: q.from === "again" ? fitAgain(i, now) : fit(i, taste) }))
 		.sort((a, b) => b.s - a.s || a.i.row.title.localeCompare(b.i.row.title) || a.i.row.id.localeCompare(b.i.row.id));
-	// Drawn from the best few, better ones more often; everything tied with the last of them is in too.
-	const cutoff = scored[Math.min(WINDOW, scored.length) - 1]!.s;
-	const window = scored.filter((x) => x.s >= cutoff);
+	// Each queue has its own front. A second book can be drawn once the first
+	// has been seen, even when the user is still choosing a game.
+	const path = (i: Item) => i.row.queue_path ?? defaultPath(i.row.kind);
+	const order = source === "queue" ? [...scored].sort((a, b) => a.i.row.queue_rank! - b.i.row.queue_rank! || a.i.row.id.localeCompare(b.i.row.id)) : scored;
+	const fronts = new Map<string, (typeof order)[number]>();
+	for (const x of order) if (!fronts.has(path(x.i))) fronts.set(path(x.i), x);
+	const draw = source === "queue" ? scored.filter((x) => fronts.get(path(x.i))?.i.row.queue_rank === x.i.row.queue_rank) : scored;
+	const cutoff = draw[Math.min(WINDOW, draw.length) - 1]!.s;
+	const window = draw.filter((x) => x.s >= cutoff);
 	const weights = window.map((x) => x.s - cutoff + 1);
 	let at = rng() * weights.reduce((a, b) => a + b, 0);
-	const chosen = (window.find((_, n) => (at -= weights[n]!) < 0) ?? window[window.length - 1]!).i;
+	const chosen = scored.find((x) => x.i.row.id === q.prefer)?.i ?? (window.find((_, n) => (at -= weights[n]!) < 0) ?? window[window.length - 1]!).i;
 
+	const mix = new Map<string, { name: string; count: number; next: string }>();
+	// Counts describe the whole filtered set. Only unseen alternatives are promoted.
+	for (const item of fits) {
+		const name = path(item);
+		const row = mix.get(name) ?? { name, count: 0, next: "" };
+		row.count++;
+		mix.set(name, row);
+	}
+	for (const { i } of order) if (i !== chosen) mix.get(path(i))!.next ||= i.row.id;
 	const card = toCard(chosen.row, ctx);
 	return {
 		...view,
+		mix: [...mix.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
 		wrapped,
 		// The rest of the best, in order: "Another" draws from the front of these.
-		others: scored
+		others: order
 			.filter((x) => x.i !== chosen)
 			.slice(0, OTHERS)
 			.map((x) => toCard(x.i.row, ctx)),
