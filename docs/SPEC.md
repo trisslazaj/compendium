@@ -1,6 +1,6 @@
 # Compendium — Spec
 
-Revision 18 · Dec 12, 2026 · trisslazaj · v1 plus kinds as data, presets, fuzzy dates, Export Everything, the Commonplace's notes and their map, Pick, Where to Find and Tiers as an index of your nine definitions, a design pass over every screen, and About with every source's credit
+Revision 19 · Dec 13, 2026 · trisslazaj · v1 plus kinds as data, presets, fuzzy dates, Export Everything, the Commonplace's notes and their map, Pick, Where to Find and Tiers as an index of your nine definitions, a design pass over every screen, About with every source's credit, Now, and a Backlog of parallel paths
 
 Revision 2 folds in a research pass over the Nov 5 draft. Tauri plugin source was read, keyless APIs were called live, image encoding was tested in a real WebKit view on the target Mac, and the whole spec was reviewed for gaps. **Items marked [Open] are undecided.** See [Open decisions](#open-decisions). [Changes from the Nov 5 draft](#changes-from-the-nov-5-draft) lists what moved and why. Revision 3 records the decisions made after that review: the app identifier, one group for light and web novels, one entry per work, a lossless COMPENDIUM export, and the native-layer language constraint. Revision 4 replaces Tauri with Electrobun, so the whole app is TypeScript, after a hands-on test; see [Platform layer](#platform-layer). Revision 5 keeps the toolchain inside the repo folder, makes the repo private until v1, and adds moving to a new Mac (see [Moving to a new Mac](#moving-to-a-new-mac)). Revision 6 settles the visual direction (decision 7): clean and Mac-native, with a clickable reference in `docs/design/`, and the doorway app icon in `assets/icon/`. Revision 7 brings the spec in line with the code after four more commits. The app is now meant to work for anyone who clones it (see [Goals](#goals) and [Non-goals](#non-goals)): kinds are data and you can add your own, a new library picks a preset, and tier labels, medium groups, abbreviations and palette prefixes are edited in Settings. It also adds the work page's related sections, a Diary page, drag to rank inside a tier, dates that can be just a year or a month with a "Roughly when?" pass, Export Everything with restore from a ZIP or JSON, a packaging script, and [Dev and stable builds](#dev-and-stable-builds). Promises the code doesn't keep yet are marked **[Not built yet]** instead of being removed. The Home view and Stats as a year in covers, proposed in `docs/design/`, are built, so this revision describes them as adopted. Revision 8 adds the Commonplace: notes (a quote, a thought, a pasted picture, a link) attached to any number of works, with their data (migration 006), core calls, backups and two new sidebar views, Commonplace and Map, whose screens are **[Not built yet]**; the views move to ⌘1–⌘9 and Settings to ⌘,. Revision 9 adds [Pick](#pick) (one work to start, chosen from your own ratings, on ⌘0) and Where to Find (search links by kind, on the work page and on Pick, edited in Settings). Revision 10 redraws [Tiers](#tiers) as one wall that fits the window, where a cover's size is its rating; a tier opens to full size in place. Revision 11 folds the Map into the [Commonplace](#commonplace): notes can be related to each other (migration 007), the Commonplace gets a second view, the map, which draws your notes and only the lines you made between them, and the computed graph of works (with its sidebar view, `/map`, `graph.ts` and `getGraph`) is gone. The views are ⌘1 to ⌘9 down the sidebar again: Browse is ⌘5 and Pick ⌘6. Revision 12 makes relating something you do by hand everywhere in the Commonplace: on the wall a note lists the notes it's related to and any two can be tied with a thread from a card's corner, and the map becomes one cluster of cards as big as what they say, with threads you can cut where they hang. Revision 13 turns the Commonplace's wall of cards into a list, one reading column with dates in the margin, so it no longer looks like the map (the toolbar says List | Map), and lets the map's cards be collapsed to a line each. Revision 14 redraws [Tiers](#tiers) again, as an index: your nine definitions in order under a header you can change ("How I rate things", with an engraving shaped by how your ratings fall), each opening to its works by medium, in your order, by title or by when you last rated them. It replaces revision 10's wall of covers sized by rating. Revision 15 records a design pass over every screen: the toolbar names the page, there is one page frame and three headings, covers are sized by their role, text that explained the app is cut, and a change moves things instead of swapping the screen. [Stats](#stats) is no longer a written portrait: it's one page of short lists in columns, the years as bars, a few odd facts and two shelves. [Tiers](#tiers) sets its scale in two columns beside a wave that follows the tier you're on, with three columns about how you rate under it. [Pick](#pick) shows the next best candidates under the pick, the Library's All tab leads with In Progress, the [work page](#work-detail) puts your record under the title, and export, backups and restore move from Import to Settings.
 
@@ -9,6 +9,8 @@ Revision 17 gives the Library a continuous wall with a shared heading and moves 
 Migration 008 keeps the queue on entries and the reason for saving on an attached Commonplace note. The reason stays searchable after starting. Write back creates a dated reply. This led me to… links a note to another work's reason, preserving existing words. Older links stay undirected. The reader opens over the current view and Escape returns to it.
 
 Revision 18 splits Up next into parallel paths by medium. Migration 009 adds an optional custom path to each queued entry. Names last while at least one title uses them. Returning a work to Saved or starting it releases its place. Home takes one work from each path per round, up to five. Pick draws from each path's first matching unseen work and keeps other matches visible. Its chart draws from a specific path on click. Browse fits whole rows to the window. Each Commonplace note has its own Edit, Reply and link actions.
+
+Revision 19 brings the body of the spec in line with revisions 17 and 18, which until now had only the notes above. Home is [Now](#now), the sidebar is five views under Search or Add, and the [Library](#library), the [Backlog](#backlog), [the thread reader](#the-thread-reader), the bookmark for [chapters and episodes](#chapters-and-episodes), [Pick](#pick)'s pools and the `save`, `queue` and `pick … from …` commands are described where they belong. It changes no behaviour. It found one thing the redesign dropped, marked **[Not shown]**: the preset choice on first launch (see [Now](#now)).
 
 ## Overview
 
@@ -58,7 +60,7 @@ The UI talks only to `src/core`, through those typed calls. Electron is out beca
 | UI | React 19 + TypeScript + Vite | Runs in the window. Vite builds it into the app's views. |
 | Styling | Tailwind v4 | Design tokens live in one CSS file (`src/ui/theme.css`, `@theme` block). Tailwind v4 has no config file. |
 | Server state | TanStack Query v5 | Wraps every RPC call: caching, loading states, retries |
-| Routing | TanStack Router | Typed routes for Home, Library, Tiers, Commonplace, Browse, Pick, Stats, Review, Import, Settings, Diary, Roughly when?, Work and the catalogue page |
+| Routing | TanStack Router | Typed routes for Now, Library, Backlog, Tiers, Commonplace, Browse, Pick, Stats, Review, Import, Settings, Diary, Roughly when?, Work and the catalogue page |
 | Lists | Hand-rolled (no package) | The Library's wall lays its covers out itself (`src/ui/lib/wall.ts`) and draws only the rows within a screen of the view, so thousands of entries stay light; the list draws every row |
 | Database | SQLite via `bun:sqlite` | macOS's built-in SQLite (3.51 on macOS 26), with FTS5, JSON and math functions. Synchronous, one connection, real transactions. |
 | Migrations | Numbered .sql files run by a TypeScript runner on startup | Files in `src/core/db/migrations/`. A `schema_version` table tracks what has run, and each file runs in one transaction. |
@@ -107,20 +109,21 @@ The only traffic that leaves your Mac is source lookups over HTTP, each through 
 
 ## Design brief
 
-This section is for anyone proposing UI or visual design. Everything outside it is behaviour, and the design must support that behaviour. How it looks is set by the reference in [docs/design/README.md](design/README.md), which also lists the changes the mock proposes to this spec (a Home view, Quick Look, Stats as a year in covers, and a few smaller ones). They are not adopted until this spec says so. Revision 7 adopts the Home view and Stats as a year in covers, because both are built; see [Home](#home) and [Stats](#stats). Quick Look is built too, and described under [Quick Look](#quick-look).
+This section is for anyone proposing UI or visual design. Everything outside it is behaviour, and the design must support that behaviour. How it looks is set by the reference in [docs/design/README.md](design/README.md), which also lists the changes the mock proposes to this spec (a Home view, Quick Look, Stats as a year in covers, and a few smaller ones). They are not adopted until this spec says so. Revision 7 adopts the Home view and Stats as a year in covers, because both are built; see [Now](#now) (Home's name since revision 17) and [Stats](#stats). Quick Look is built too, and described under [Quick Look](#quick-look). `DESIGN.md` and `PRODUCT.md` at the repo root, added with revision 17, give the current direction in a paragraph each; the mock predates them and still shows the older sidebar and Home.
 
-**Character.** A personal library that reads as a wall of covers. It is quick from the keyboard without a key for every action: the ⌘K command bar records anything in one line ("read tbate 250"), a handful of keys move around (at most ten; see [Keyboard](#keyboard)), and everything else is a click away. It's for one person, so there is no onboarding funnel, no social chrome and no engagement patterns. Browse is a search tool, not a feed: it has no infinite scroll.
+**Character.** A personal library that reads as an index or as a wall of covers. It is quick from the keyboard without a key for every action: the ⌘K command bar records anything in one line ("read tbate 250"), a handful of keys move around (at most ten; see [Keyboard](#keyboard)), and everything else is a click away. It's for one person, so there is no onboarding funnel, no social chrome and no engagement patterns. Browse is a search tool, not a feed: it has no infinite scroll.
 
 **Screens.**
 
-- **Shell:** a left sidebar with ten views (Home, Library, Tiers, Commonplace, Browse, Pick, Stats, Review, Import, Settings). Between Import and Settings, a Hotkeys item (or `?`) opens a small card over the current view with the app's keys and a command bar cheat sheet; it isn't a view. The Cmd+K palette and a quiet status line for rate limiting and offline state work from every view.
-- **Home:** a banner for what you're into right now, the Continue shelf, the Lately diary with a link to the full Diary, and the Up Next shelf. An empty library gets a welcome instead (see [Home](#home)).
-- **Library:** status tabs with counts, an All Media popup, a sort popup, and a wall of covers: rows of uncaptioned covers edge to edge (posters 2:3, albums and square custom kinds 1:1), in three sizes, with the title only on the selected cover; the biggest size brings titles back. A list view shares the same sort.
-- **Tiers:** one section per half-star tier with its label. Inside each, one row per medium group, in your own order (drag to rank). A final Unrated section.
-- **Commonplace:** an always-ready field to keep a note (words, a pasted picture, @ to attach works, "Relate to…" to point it at other notes), over a list of notes, newest first, your entries' notes and "what it changed" among them. A second view, the map, lays the same notes out by what you've related to what; see [Commonplace](#commonplace).
+- **Shell:** a left sidebar with Search or Add (the ⌘K command bar) over five views: Now, Library, Backlog, Commonplace and Stats. At the bottom: Unmatched titles (Review, there only while an import has left some), Settings, and a Hotkeys button (or `?`) that opens a small card over the current view with the app's keys and a command bar cheat sheet; it isn't a view. Tiers, Browse, Pick and Import have no sidebar item: they're reached from Stats, the command bar, the Backlog and Settings, and keep their ⌘-numbers (see [Screens and interactions](#screens-and-interactions)). The Cmd+K palette and a quiet status line for rate limiting and offline state work from every view.
+- **Now:** a frontispiece for the title you touched last (an engraved horizon drawn from its name, its cover, where you are, and the next thing to log), a Continue index of the rest in progress, then two columns: Lately, a dated journal with a link to the full Diary, and Up Next, the front of each Backlog path. An empty library gets a welcome instead (see [Now](#now)).
+- **Library:** one toolbar (a status popup with counts, a View popup for size and sort, a search field) over a quiet row with the All Media popup, the count and a dice. It opens as an index: a table sorted by title under letter headings. The other three views are a wall of covers: rows of uncaptioned covers edge to edge (posters 2:3, albums and square custom kinds 1:1), with the selected cover's title in one shared heading above the wall; the biggest size brings titles back under every cover.
+- **Backlog:** Up next as a column per path (Reading, Watching, Playing, Listening, or a name of your own), each a short ordered line of titles with the first one largest, over Saved, an index of everything else kept for later. A title can carry the reason you saved it.
+- **Tiers:** your nine definitions in order under a header you can change, each opening to its works by medium, in your own order (drag to rank), then Unrated; see [Tiers](#tiers).
+- **Commonplace:** an always-ready field to keep a note (words, a pasted picture, @ to attach works, "Relate to…" to point it at other notes), over a list of notes, newest first, your entries' notes and "what it changed" among them. A second view, the map, lays the same notes out by what you've related to what; see [Commonplace](#commonplace). A reader follows a note and what it led to, from anywhere; see [The thread reader](#the-thread-reader).
 - **Diary and Roughly when?:** two pages with no sidebar item. The Diary is the whole history, day by day. Roughly when? gives undated finished entries a year or a month.
-- **Cmd+K palette (the command bar):** empty, it is only the field. Typing shows the actions that fit the first word, or, once none does, search results ("In your library", then each source); a search never changes anything. A command shows as chips (action, title, amount) with a line under the field saying exactly what ↩ will do.
-- **Work detail:** a large cover and metadata. The entry panel holds status, progress stepper, rating with label, ♥, provisional, the "why" field, note, owned and dates. A "Start reread" action for completed entries. Below come the related strip and a history timeline. The page exists both for works in your library and for search hits that aren't.
+- **Cmd+K palette (the command bar):** empty, it is the field and two links, Browse and Import. Typing shows the actions that fit the first word, or, once none does, search results ("In your library", then each source); a search never changes anything. A command shows as chips (action, title, amount) with a line under the field saying exactly what ↩ will do.
+- **Work detail:** a large cover and metadata. The entry panel holds status, progress stepper, rating with label, ♥, provisional, the "why" field, note, owned and dates. A "Start reread" action for completed entries. For something in the Backlog, the reason you saved it and the queue buttons sit under the panel. Below come the related strip and a history timeline. The page exists both for works in your library and for search hits that aren't.
 - **Browse:** medium group, sort, filters, 30 results, and a "More" button.
 - **Stats:** one page of short lists in columns, the years as bars, a few odd facts and two shelves of covers; see [Stats](#stats).
 - **Import:** pick a source, then a review queue showing one item at a time: the raw line, its editable parsed fields, five candidate covers, and a progress bar. Ends with a commit summary.
@@ -129,7 +132,7 @@ This section is for anyone proposing UI or visual design. Everything outside it 
 
 **States to design.**
 
-- First launch, with an empty library and zero API keys (some sources live, some locked): the welcome with Search or Add, Import, Restore from a File… and the preset choice.
+- First launch, with an empty library and zero API keys (some sources live, some locked): the welcome with Search or Add, Import, Restore from a File… and the preset choice (**[Not shown]** since revision 17; see [Now](#now)).
 - Loading.
 - An "offline" badge on search and browse.
 - The rate-limit status line ("MusicBrainz is rate-limiting, 4 lookups queued"). It is never a modal.
@@ -451,6 +454,23 @@ CREATE INDEX clip_relations_b ON clip_relations(b);
 - **Not a change to either note.** Relating or unrelating moves neither note's `updated_at`.
 - **Rows keep their order** (rowid): the order you related things in, which is the order a note lists them.
 
+Migration `008_intent.sql` adds the Backlog's queue and reasons, and `009_paths.sql` its paths (see [Backlog](#backlog) and [The thread reader](#the-thread-reader)).
+
+```sql
+ALTER TABLE entries ADD COLUMN queue_rank INTEGER;    -- NULL = Saved; else its place in Up next, lowest first
+ALTER TABLE entries ADD COLUMN queue_path TEXT;       -- 009. NULL = the path of its medium; else a name of your own
+-- A trigger (dequeue_after_start) clears both when the status stops being 'backlog'.
+ALTER TABLE clip_works ADD COLUMN is_reason INTEGER NOT NULL DEFAULT 0 CHECK (is_reason IN (0,1));
+CREATE UNIQUE INDEX one_reason_per_work ON clip_works(work_id) WHERE is_reason = 1;
+ALTER TABLE clip_relations ADD COLUMN origin TEXT;    -- NULL = no direction; else a or b: the note the other came from
+```
+
+- **A rank, not a position.** `queue_rank` is one ordering across every path, and a path is read out of it (`queuePaths` in `src/shared/paths.ts`). Queueing at the end takes the highest rank plus one, moving to the front the lowest minus one, and dropping between two works their midpoint. Two works with the same rank on one path are alternatives.
+- **A path is a name, not a row.** There is no table of paths. The default names come from the kind (`defaultPath`: Reading, Watching, Playing, Listening, or a custom kind's name); a custom one is the text in `queue_path`, and it's gone when no entry carries it.
+- **A reason is a note with a role.** Nothing about the reason is stored on the entry: the note is a `clips` row like any other, and `is_reason` on its attachment says what it is. So it has a date, a place in the list and on the map, and relations. Editing the reason edits that note, and a second "This led me to…" to the same work adds a link without overwriting it.
+- **Direction is opt-in.** `origin` is set only by a reply or "This led me to…" (`changeIntent`), to whichever end the thread came from. A pair related any other way keeps NULL and reads both ways as before, and a link that would reverse a direction is refused.
+- **Backups carry all of it:** these are columns on tables a backup already reads whole, so a JSON backup and Export Everything keep the queue, the paths, the reasons and their directions.
+
 **Status meanings.** These map one-to-one to your COMPENDIUM sections.
 
 | Status | Means | Example from your list |
@@ -560,7 +580,7 @@ A preset is a named starting point for three settings: tier labels, medium group
 | Plain | Masterpiece … Horrible | Movies and Shows first | none |
 | The original | the author's, "changed something in me" … "disgrace to media" | Manga & Anime first | the author's (TBATE, JJBA …) |
 
-- **New library.** Migration 002 seeds "The original", so that's what a library starts with. While the `preset` setting is null and there isn't a single entry, Home's welcome offers the choice; pointing at a preset previews its labels, and clicking applies it. A library with entries is never asked, so an existing library keeps its settings.
+- **New library.** Migration 002 seeds "The original", so that's what a library starts with. While the `preset` setting is null and there isn't a single entry, the welcome is meant to offer the choice (pointing at a preset previews its labels, and clicking applies it). **[Not shown]** since revision 17: see First launch under [Now](#now). A library with entries is never asked, so an existing library keeps its settings.
 - **Start again.** Settings → Start Again from a Preset applies any preset later, after a confirm that shows what will change.
 - **What applying changes.** It overwrites those three settings and records the `preset`. Nothing else changes: your library, custom kinds, palette prefixes, keys and theme stay. Your custom kinds keep their places: each joins the preset's group with the same id (or, failing that, the same name), or keeps its old group at the end if the preset has no match.
 
@@ -892,14 +912,28 @@ Anything in your library is stored on disk and works offline. Only search and br
 
 ## Screens and interactions
 
-The app has ten views in a left sidebar (Home, Library, Tiers, Commonplace, Browse, Pick, Stats, Review and Import on ⌘1 to ⌘9, in that order, and Settings on ⌘,), two pages without a sidebar item (Diary, reached from Home, and Roughly when?, reached from Stats and Import), a work detail page, a catalogue page for search and browse hits, and a Cmd+K palette that works from anywhere. The sidebar's Hotkeys item, between Import and Settings, opens the Hotkeys overlay (see [Keyboard](#keyboard)) instead of a view. The command bar records anything from the keyboard; a few keys move around; everything else is a click.
+The sidebar has Search or Add, which opens the Cmd+K palette, over five views: Now (⌘1), Library (⌘2), Backlog, Commonplace (⌘4) and Stats (⌘7). At its bottom are Unmatched titles (Review, ⌘8; there only while an import has left lines to decide, with their count), Settings (⌘,) and the Hotkeys button, which opens the Hotkeys overlay (see [Keyboard](#keyboard)) instead of a view.
 
-### Home
+Four views have no sidebar item but keep their keys and their place in the View menu:
 
-- **Banner:** the most recently updated work in progress fills the top of Home, edge to edge: its cover, kind and year, title, creator, where you are (with a bar when the total is known) and a little of the synopsis, plus two buttons. The primary one does the next thing and says what it records: "Log Ch. 30", "Log S4 E2" (the same +1 as the round + on a card, season rollover and the "last one" follow-up included), or "Mark Finished" (In Progress → Completed, with the usual rating follow-up) when the work doesn't count units, its progress is a note, or it's at the known end. "Open", the cover or the title open the work page. The banner isn't part of the arrow-key selection. With nothing in progress there's no banner.
-- **Shelves and lines:** a Continue shelf (the rest of what's in progress, most recently updated first; hidden when the banner is all there is, and "Nothing in progress." when there's nothing at all), Lately (the last 7 days of the diary as covers, grouped by day; finishes are there too, so there's no Recently Finished shelf), then Up Next (backlog, oldest first).
-- **Lately → Diary:** "Show All" next to Lately opens the Diary. A quiet week keeps the heading and the link, with "Nothing in the last week."; with no diary at all, Lately is hidden.
-- **First launch:** an empty library shows a welcome instead: Search or Add (opens the palette), Import, and Restore from a File… (a JSON backup or an Export Everything ZIP, for a new Mac; no confirm, because there's nothing to replace and the core keeps a copy anyway). Under them, while the library is new (no `preset` chosen and no entries), the preset choice: "Plain" or "The original", previewed on hover and applied on click (see [Presets](#presets)).
+- **Tiers** (⌘3): "Tiers ↗" in Stats' toolbar, and each bar of Stats' Ratings.
+- **Browse** (⌘5): a link in the empty command bar, and the button on an empty Backlog.
+- **Pick** (⌘6): the Backlog's dice, or `pick from saved` in the command bar.
+- **Import** (⌘9): a link in the empty command bar, the welcome, and "Import a library ↗" in Settings.
+
+While Tiers or Roughly when? is open the sidebar keeps Stats highlighted, Settings for Import, and Now for the Diary; Browse and Pick highlight nothing. There are also two pages reached from inside others (the Diary, from Now, and Roughly when?, from Stats and Import), a work detail page, and a catalogue page for search and browse hits. The command bar records anything from the keyboard; a few keys move around; everything else is a click.
+
+### Now
+
+`/` (⌘1). It was Home until revision 17, and the code still says so: `src/ui/routes/Home.tsx`, `getHome`, `src/core/home.ts`. The toolbar says Now and today's date.
+
+- **Frontispiece:** the most recently updated work in progress has the top of the page. Behind it is an engraved horizon (`src/ui/components/Horizon.tsx`): a skyline of fine lines under a sun in the accent, drawn from the letters of the title, so each work has its own and it's the same every time. Over that: the cover, kind and year, title, creator and where you are. For a book or a show, the name of the chapter or episode you finished last follows the number when it's known. One primary button does the next thing and says what it records: "Log Ch. 30", "Log S4 E2" (the same +1 as the round + on a card, season rollover and the "last one" follow-up included), or "Mark Finished" (In Progress → Completed, with the usual rating follow-up) when the work doesn't count units, its progress is a note, or it's at the known end. Beside it, on a book or a show, is the bookmark (see [Chapters and episodes](#chapters-and-episodes)). The cover or the title opens the work page. The frontispiece isn't part of the arrow-key selection. With nothing in progress it gives way to "What's next?" over the same horizon, with links to the Backlog and to Search or Add.
+- **Continue:** the rest of what's in progress, most recently updated first, as an index: a small cover, the title and where you are, and one button at the right. That button is the bookmark on a book or a show, + (the next chapter, episode or volume) on anything else that counts, and ✓ (Mark finished) on what doesn't. Hidden when the frontispiece is all there is.
+- **Lately and Up Next** sit side by side under it, Lately the wider, and stack in a narrow window.
+  - **Lately:** the last 7 days of the diary as a dated journal: a heading per day, then a line per work with its title and, briefly, what you did. Finishes are there too. "Show All" opens the [Diary](#diary). A quiet week keeps the heading and the link, with "Nothing in the last week."; with no diary at all, Lately is hidden.
+  - **Up Next:** up to five works from the front of your [Backlog](#backlog)'s paths: the first of each path, then the second of each, until there are five (`upNext` in `src/shared/paths.ts`). Each line is the path's name, the title and, when there is one, the reason you saved it. Alternatives at the same place on a path follow each other under "or". "Show All" opens the Backlog. With nothing queued there is no Up Next: a saved work isn't next until you queue it.
+- **A click opens** a work from any of these lists. The arrows and Space ([Quick Look](#quick-look)) work on them as on a wall.
+- **First launch:** an empty library shows a welcome instead, over the horizon: Search or Add (opens the palette), Import, and Restore from a File… (a JSON backup or an Export Everything ZIP, for a new Mac; no confirm, because there's nothing to replace and the core keeps a copy anyway). The preset choice that sat under them ("Plain" or "The original", previewed on hover and applied on click; see [Presets](#presets)) is **[Not shown]** since revision 17: `WelcomePresets` is still in `src/ui/components/Welcome.tsx`, but the welcome no longer draws it, so a new library starts on "The original" until you change it in Settings → Start Again from a Preset (issue #45).
 
 ### Diary
 
@@ -915,27 +949,29 @@ The app has ten views in a left sidebar (Home, Library, Tiers, Commonplace, Brow
 - **Keys:** type a date ("2019", "19", "Mar 2019", "3/2019") and press ↩. Each row starts at the year picked last, so ↩ alone repeats it. ← → change the year, ↑ ↓ move between rows.
 - **Rules:** never before the work's release year and never in the future. Each pick saves at once through the normal entry update, so it lands in the history as a `dates` event.
 
-### Library (home)
+### Library
 
-Home is now the first view (see [Home](#home)); the heading keeps its old name so links still work. Code: `src/ui/routes/Library.tsx`, the wall's layout in `src/ui/lib/wall.ts`, the order in `listLibrary` (`src/core/library.ts`).
+`/library` (⌘2). Code: `src/ui/routes/Library.tsx`, the wall's layout in `src/ui/lib/wall.ts`, the order in `listLibrary` (`src/core/library.ts`). (The heading was "Library (home)" while the Library was the first view.)
 
-- **Status tabs** across the top: All first, then In Progress (with Caught Up and Hiatus), On Hold (with Revisit and Dropped), Backlog and Completed. Each shows its count, and the counts follow the media popup and the Filter field. A tab with nothing in it is hidden (one emptied by a filter falls back to All until it has something again).
-- **All Media popup** (from `medium_groups`): All Media, each group, and each kind of a group with more than one.
-- **The wall.** One wall per tab, in the chosen order. A tab that holds several statuses (All; In Progress with Caught Up and Hiatus; On Hold with Revisit and Dropped) is split into a section per status under a small heading with its count, and the order runs inside each section; a tab with one status has no heading. On All at the Wall size, In Progress comes first and a size larger (Medium, with its pills): the lead over the rest. Switching tab, sort, size or medium cross-fades the wall in place; covers slide only when the view you're on changes (an entry edited, bumped or removed). Covers sit in justified rows: every cover in a row is the same height and keeps its shape, and each full row is stretched or shrunk a little to run exactly from edge to edge, so posters make a plain grid and an album only nudges its own row's height. The last row keeps the row height above it and starts at the left. Three sizes, from the view switch in the toolbar (Wall, Medium, Big, then List) and remembered with the other Library choices:
-  - **Wall** (rows about 144 px tall, 10 px apart) and **Medium** (about 204 px, 16 px apart): covers alone. Medium also shows the cover pills (progress chip, Reread or ×2, Why?); at Wall size the covers are too small for them.
-  - **Big** (about 255 px): the titles come back under every cover, two lines at most, with one fact under them and ♥.
-  - **The selected cover says what it is.** At Wall and Medium size the selected cover (the selection follows the mouse and the arrows) shows a small frosted plate floating just under it, over the row below, so nothing moves: the title, ♥ when loved, and one fact: the stars when sorted by rating, where you are in something you're following ("Ch. 249"), else kind and year. Near the wall's edges the plate lines up with the cover. Nothing shows on other covers.
+- **The toolbar** has a status popup, a View popup and a search field. There is no row of tabs any more.
+  - **Status:** All works, then In Progress (with Caught Up and Hiatus), On Hold (with Revisit and Dropped), Backlog and Completed, each with its count. The counts follow the media popup and the search field.
+  - **View:** Wall, Medium, Big (with titles) and Index, then the four sorts.
+  - **Search** ("Title or reason"): filters the current status through `works_fts` (titles, alternative titles and creators; one or two letters match titles and alternative titles only), the same match as the command bar's "In your library". It also finds a work by the words of the reason you saved it for.
+- **Under the toolbar,** one quiet row: the All Media popup (from `medium_groups`: All Media, each group, and each kind of a group with more than one), how many works are showing, and a dice that opens one of them at random.
+- **It opens as the Index,** sorted by title: a table with thumbnail, title, kind, year, status, progress, rating, ♥ and updated, under a heading for each first letter (a leading "The", "A" or "An" is skipped, an accented letter goes with its plain one, and a title that starts with a digit or a sign goes under #). The row under the toolbar lists the letters in use; click one to jump to it. The Title, Year, Rating and Updated column headings choose the sort and flip it, as the View popup does. The letter headings are there only while the sort is Title.
+- **The wall.** The other three views are covers in justified rows: every cover in a row is the same height and keeps its shape, and each full row is stretched or shrunk a little to run exactly from edge to edge, so posters make a plain grid and an album only nudges its own row's height. The last row keeps the row height above it and starts at the left. All works is one uninterrupted wall in the chosen order. A status that holds several (In Progress with Caught Up and Hiatus; On Hold with Revisit and Dropped) is split into a section per status under a small heading with its count, and the order runs inside each section. Switching status, sort, size or medium cross-fades the wall in place; covers slide only when the view you're on changes (an entry edited, bumped or removed).
+  - **Wall** (rows about 144 px tall, 10 px apart) and **Medium** (about 186 px, 22 px apart): covers alone.
+  - **Big** (about 255 px): the titles come back under every cover, two lines at most, with one fact under them and ♥, and the cover pills (progress chip, Reread or ×2, Why?).
+  - **One heading says what's selected.** Above the wall, a serif heading and a wave (`src/ui/components/Wave.tsx`, a line per kind of thing showing). With nothing selected the heading is the order ("Recently updated", "By rating ↓") and the count. The selection follows the mouse and the arrows, and while a cover is selected the heading is its title, ♥ when loved, and one fact: the reason you saved it for something in the Backlog, the stars when sorted by rating, where you are in something you're following ("Ch. 249"), else kind and year. The selected cover also shows its pills when it's at least 120 px wide. Nothing floats over the wall, and nothing shows on other covers. (Until revision 17 the title was on a frosted plate under the selected cover.)
   - Changing the size keeps the selected cover (or, when it's off screen, the first cover on screen) in place, and the covers grow or shrink into their new places.
   - **Only the rows near the view are drawn** (a screen above and below, plus the selected cover, so it can morph into its page and back). At 2,000 works the wall keeps under 1,000 elements and scrolls at 60 fps.
-- **Sort:** four, each with a natural direction; choosing the sort that's already on flips it, and the popup shows the direction with an arrow ("Sort: Rating ↓"). Works with nothing to sort by stay last in both directions.
-  - **Updated** (default): when you last changed the entry (an event: status, progress, rating, ♥, notes, dates). A metadata refresh changes the work, not the entry, and reordering in Tiers changes neither, so neither moves anything here. Ties (an import's batch) fall back to when it was added, then the title.
-  - **Title:** a leading "The", "A" or "An" (and leading punctuation) is skipped, and numbers compare as numbers ("Resident Evil 2" before "Resident Evil 10").
+- **Sort:** four, each with a natural direction; choosing the sort that's already on flips it, and the popup shows the direction with an arrow ("Sort by Rating ↓"). Works with nothing to sort by stay last in both directions.
+  - **Title** (default): a leading "The", "A" or "An" (and leading punctuation) is skipped, and numbers compare as numbers ("Resident Evil 2" before "Resident Evil 10").
+  - **Updated:** when you last changed the entry (an event: status, progress, rating, ♥, notes, dates). A metadata refresh changes the work, not the entry, and reordering in Tiers changes neither, so neither moves anything here. Ties (an import's batch) fall back to when it was added, then the title.
   - **Rating:** best first; ties follow your own order from the Tiers page (`tier_rank`), then ♥, then the title. Unrated last.
   - **Year:** the release year, newest first. Unknown years last.
   - Date Added was dropped: on a real library it was the import order (236 of 237 entries arrived in two imports), so it said nothing that Updated doesn't.
-- **List view:** a table with thumbnail, title, kind, year, status, progress, rating, ♥ and updated. It uses the same sort as the wall: the Title, Year, Rating and Updated headings choose it (and flip it), the others are plain headings.
-- **Filter field** in the toolbar: filters the current tab through `works_fts` (titles, alternative titles and creators; one or two letters match titles and alternative titles only), the same match as the command bar's "In your library".
-- **Clicking** selects a card and **double-click or Enter** opens its work page, as in Photos and Finder. Space is [Quick Look](#quick-look).
+- **A click opens** a work's page, from the Index and the wall alike. Space on the selected one is [Quick Look](#quick-look). (Until revision 17 a click selected and a double-click opened.)
 - **No status bar:** a card's full summary is in Quick Look and on the work page. Short confirmations and the rate-limit line float in a small pill at the bottom of the content, only while there's something to say.
 - **Progress:**
   - +1 progress on hover for In progress and Caught up covers, or `+` on the selected one.
@@ -944,19 +980,56 @@ Home is now the first view (see [Home](#home)); the heading keeps its old name s
   - Shows roll over seasons using `season_episodes`. Past the last known season, the season increments and the episode resets to 1.
   - When progress reaches `total_units`, the notice offers "Mark Completed".
 
+### Backlog
+
+`/backlog`, in the sidebar under Library; it has no ⌘-number. Everything with the status Backlog, in two parts: **Up next**, what you mean to get to, in order, and **Saved**, everything else you've kept for later. Data: migrations 008 and 009 (see [Data model](#data-model)). Code: `src/ui/routes/Backlog.tsx`, `src/ui/components/Intent.tsx`, `src/core/intent.ts`, `src/shared/paths.ts`.
+
+- **Saved** is where a work lands when it's added to the Backlog, and where everything already there landed when the queue arrived: nothing is put in order for you. It's an index: a small cover, the title, and the reason you saved it (the kind and year when there isn't one). The cover opens the work's page.
+- **Up next is several paths side by side,** not one list, because a book and a game don't compete for the same evening. A queued work joins the path of its medium (Reading, Watching, Playing or Listening; a custom kind's own name) unless you give it another. Each path is a column: its name, how many it holds, then its works in order, the first with a larger cover.
+- **Queueing:** + on a Saved row puts it at the end of its medium's path. Clicking a title (or •••) opens its options in place:
+  - **Queue in / Move to:** any path there is, or New path… for a name of your own (48 characters at most; typing an existing name in another case joins that path). A custom path can mix media. A name lasts as long as one work is on it.
+  - **↑ ↓** move a queued work along its path. Dragging does the same: drop a row above or below another, or on a path to put it at its end.
+  - **Alternative to…** puts the work at the same place as another queued one: a fork, shown as "or" under it. Either will do there, and Now and Pick treat them as one stop.
+  - **Add reason / Edit reason,** and **Follow thread ↗** once it has one, which opens the reason in [the thread reader](#the-thread-reader).
+  - **Move to Saved** takes it off its path.
+  - Every move says what it did in the notice ("Moved to Reading") with Undo.
+- **Starting a work releases its place.** Any status but Backlog clears its path and its position (a trigger, so it holds whichever screen or command does it).
+- **The reason** is what made you save it, in your words. It is an ordinary [Commonplace](#commonplace) note attached to the work and marked as its reason, one per work. So it's in the Commonplace's list and map with everything else, it keeps its date and its replies after you start or finish the work, and the Library's and the Backlog's search find it. It shows wherever the work waits: on its Backlog row, in Now's Up Next, on Pick, in Quick Look and on its page (where it isn't repeated among the page's notes).
+- **Toolbar:** the All Media popup and a search field ("Title, reason or path") narrow both parts at once.
+- **Dice:** one beside Up next and one beside Saved. With nothing in the search field it opens [Pick](#pick) on that pool; with a search it opens one of the matches at random (from Up next, one of the works at the front of a path).
+- **Keys:** no new ones. ← → move to the next and previous title, opening its options; Esc closes them.
+- **Elsewhere:** the same actions (Add to queue, Move to Saved, Add reason, Follow thread, and on the work's page Move to front) are under the entry on a Backlog work's page and in its Quick Look. `save` and `queue` do it from the command bar (see [Command palette](#command-palette-cmdk-search-and-commands)).
+- **Empty:** "Save something for later", with a button to Browse.
+
 ### Quick Look
 
-Space on a selected cover (in the Library, Home, Tiers, Stats and Browse) opens a frosted panel over the page: the cover, kind and year, title, creator, a few facts (progress, updated, genres, finished), the synopsis. ← → move the selection and the panel follows, ↩ or a double-click opens the work page, Space, Esc or a click outside closes. It opens only when asked, so it doesn't break the no-modals rule. Code: `src/ui/components/QuickLook.tsx`, driven by `src/ui/lib/selection.ts`.
+Space on a selected cover (in the Library, Now, Tiers, Stats and Browse) opens a frosted panel over the page: the cover, kind and year, title, creator, a few facts (progress, updated, genres, finished), the synopsis. ← → move the selection and the panel follows, ↩ or a double-click opens the work page, Space, Esc or a click outside closes. It opens only when asked, so it doesn't break the no-modals rule. Code: `src/ui/components/QuickLook.tsx`, driven by `src/ui/lib/selection.ts`.
 
-- **One row of edits**, for a work in your library: status (a popup of the eight statuses), the stars and ♥, the work page's own controls, saved through the same entry update (`useEntryActions`), so history is written the same way. Nothing else is editable here. The card behind updates while the panel stays open; in the Library the wall holds still until it closes (an edited card keeps its place even if it no longer belongs on the tab), then moves. Where a card does leave the page (Home's shelves), the panel stays on its work.
+- **One row of edits**, for a work in your library: status (a popup of the eight statuses), the stars and ♥, the work page's own controls, saved through the same entry update (`useEntryActions`), so history is written the same way. Nothing else is editable here. The card behind updates while the panel stays open; in the Library the wall holds still until it closes (an edited card keeps its place even if it no longer belongs on the tab), then moves. Where a card does leave the page (Now's lists), the panel stays on its work.
   - **Finishing** something whose rating was provisional asks in the notice, "Finished Dune. Keep the rating?", with Change, which puts the focus on the panel's stars; no dialog opens.
   - **Five stars** with no "What did it change?" yet shows that question under the row with a link to the work page, where it's written.
   - **Clearing** a rating is the work page's way too: Clear next to the stars on hover, or 0 on focused stars.
   - A work that isn't in your library has no row.
+- **Something in the Backlog** shows its plan in place of the facts and the synopsis: the reason you saved it, Add to queue (or Move to Saved), Add or Edit reason, and Follow thread ↗ (see [Backlog](#backlog)).
 - **Keys:** no new ones. Tab moves through status, stars and ♥ and stays in the panel while it's open; a focused button keeps Space and ↩ for itself. Focus goes back where it was when the panel closes.
 - **Motion,** like a Mac's Quick Look, from every cover grid: opening (240 ms), the cover zooms out of its card into the panel, drawn over everything, while the panel and a light veil fade in; closing (200 ms) plays it backwards and the cover lands on its card. The card's selection ring stays out of the zoom and eases back in once the cover has landed. A card that isn't on screen has nothing to zoom from or back to, so the panel just fades. ↩ from Quick Look morphs the panel's cover straight into the work page's. A reflow that would start while Quick Look is opening or closing waits for it. None of it under Reduce Motion. The panel's top stays put a little above the middle, so a longer synopsis, or an edit that adds a line, grows it downwards.
 
+### Chapters and episodes
+
+A bookmark for books and shows, so the place you save can be a named part and not only a number. Code: `src/ui/components/Bookmark.tsx`, `src/shared/contents.ts`, `getContents` in `src/core/sources/service.ts`.
+
+- **Where:** a small bookmark button, "Chapters" on a book and "Episodes" on a show, on Now's frontispiece and Continue rows, and on the work page's entry row while the status is In Progress. On the work page the button shows the name of the part you're on once it's known.
+- **The sheet** opens over the page under the work's title: a number field ("Last chapter read", or "Last episode watched" with a Season field) and Log, then the named parts of that season. Click one to set your place to it. Your place is the last part you finished, with a ✓ beside it; the sheet never points out the next one. If the entry counted something else (volumes, a note), a line says what logging will replace.
+- **Where the names come from:**
+  - **A show:** the episode list of the source it came from, for that season: TVmaze, or TMDB while its key is on. A TMDB show with a linked IMDb id can fall back to TVmaze through that id (never by title), so its episodes have names without the key.
+  - **A book:** the chapter names you saved, else Open Library's table of contents when the book came from there.
+  - **Only numbered lines count** (`numberedChapters`: "12. The Reaping", "Chapter 12: The Reaping"), so front matter and part headings can't shift a bookmark, and a number given two different names throws the whole list out.
+  - No names is fine: the number field still works, under "No titles available here."
+- **Your own contents, for a book:** "Read EPUB contents…" opens an EPUB on your Mac and reads only its package and navigation files, never the book's pages; nothing is uploaded or kept. "Paste numbered contents" takes one numbered title per line. Either way you see the list as text first and choose Save titles, and "Edit chapter names" changes it later. Only the numbers and names are stored, in the work's `details.chapters` (5,000 at most). An EPUB over 96 MB, or one with no numbered chapters, asks you to paste instead.
+
 ### Tiers
+
+`/tiers` (⌘3). It has no sidebar item since revision 17: "Tiers ↗" in Stats' toolbar opens it, and so does each bar of Stats' Ratings, which opens it on that tier (`/tiers?rating=9` for ★★★★½: that tier is open and scrolled to, with the page's filters cleared). While it's open the sidebar keeps Stats highlighted.
 
 - **How I rate things** shows all nine definitions in descending order, including empty tiers, then Unrated, in two columns read down the left and then the right (one column in a narrow window). Each line carries its stars and work count. The pencil on the header previews edits to its title and ending (set as one plain line), whether the wave shows and whether the count shows. Save keeps them with the library.
 - **The wave** beside the title (`src/ui/components/Wave.tsx`, described under [Stats](#stats)) follows the tier under the pointer or the keyboard, else the open tier, else every rated work: a line per kind of thing in it, livelier the more there is, and still for an empty tier.
@@ -971,12 +1044,12 @@ Space on a selected cover (in the Library, Home, Tiers, Stats and Browse) opens 
 
 ### Commonplace
 
-`/commonplace` (⌘4). The data is migrations 006 and 007 (see [Data model](#data-model)); the logic is `src/core/clips.ts`; the screen is `src/ui/routes/Commonplace.tsx` with its parts in `src/ui/components/clips/` (the map's in `clips/map/`). It has two views of the same notes, switched by **List | Map** in the toolbar: the list, for writing and reading back, and the map (`/commonplace?view=map`), for seeing how notes relate. The search and the work filter carry over from one to the other. (The list was a wall of cards until revision 13, and the code still says "wall" in places: `CLIP_KEYS.wall`, the composer's `wall` variant, "wall item" in `src/core/clips.ts`.)
+`/commonplace` (⌘4). The data is migrations 006 and 007, and 008 for reasons and threads (see [Data model](#data-model)); the logic is `src/core/clips.ts`; the screen is `src/ui/routes/Commonplace.tsx` with its parts in `src/ui/components/clips/` (the map's in `clips/map/`). It has two views of the same notes, switched by **List | Map** in the toolbar: the list, for writing and reading back, and the map (`/commonplace?view=map`), for seeing how notes relate. The search and the work filter carry over from one to the other. (The list was a wall of cards until revision 13, and the code still says "wall" in places: `CLIP_KEYS.wall`, the composer's `wall` variant, "wall item" in `src/core/clips.ts`.)
 
 - **What it's for:** a place to drop anything worth keeping, a quote, a thought, a pasted picture such as a manga panel, a link. It's one kind of thing, a note, with no types to choose, no title and no tags. Adding and reading back are the whole point, so both are one step.
 - **The composer:** at the top, one borderless field that's always ready (it has the focus when the page opens): "Something worth keeping…". Type, paste text, paste a picture (⌘V) or drop a picture file anywhere on the page; ⌘↩ or Save keeps it, the field clears, and the note rises in at the top of the list. Under the field, a quiet line says "@ attaches a work · paste or drop a picture", with "Relate to…" and Save beside it.
 - **Attaching works:** optional. Typing `@` opens a small list over your library (a bare `@` shows what you touched last; after it, a title search, the library's own); ↑ ↓ and ↩ (or Tab) pick, Esc dismisses. The pick becomes a chip under the words (tiny cover, title, and where your entry is now: the stamp it will get), and the `@query` text goes. Any number of works; × on a chip detaches it.
-- **Related notes:** optional, like works. A relation has no direction: both notes show it. Any number of notes, and an entry's note and "what it changed" can be related like any other. A note with no relations is simply on its own. There are three ways to relate two notes, and they all make the same thing:
+- **Related notes:** optional, like works. A relation has no direction: both notes show it. (A reply and "This led me to…" in [the thread reader](#the-thread-reader) are the one exception: the same relation, with the note it came from recorded.) Any number of notes, and an entry's note and "what it changed" can be related like any other. A note with no relations is simply on its own. There are three ways to relate two notes, and they all make the same thing:
   - **While writing:** "Relate to…" (in the composer's bar, and in a note being changed) opens a small list of your other notes with its own field, since a note has no title to type after a sign: with nothing typed it offers the newest, and typing searches them (the list's own search); ↑ ↓ and ↩ pick, Esc closes. Each row is the note's first words and, under them, what tells it apart ("Your take · Dune"). The pick becomes a chip beside the works' chips (the relation mark and the note's first words); × on a chip takes the relation away.
   - **By hand, in the list:** pointing at a note shows a relate button at its right. Click it and a thread comes out of the note and follows the pointer, with a word beside it ("Click the note it goes with"); the note under the pointer lights and the thread ties itself to its edge ("Relate to this note", or "Already related"); a click ties the two. Dragging from the button to the other note and letting go does the same in one move. Esc, or a click on anything that isn't a note, puts the thread away. From the keyboard: the button, then Tab to the other note and ↩. Both notes ring once when they're tied. (`useLinking.tsx`; the thread is drawn over the window, and the notes are found by the id their cell carries, so nothing re-renders while it moves.)
   - **By hand, on the map:** drag one note onto another, or click a note while "Relate to…" is open in the selected note's card (see The map).
@@ -986,14 +1059,14 @@ Space on a selected cover (in the Library, Home, Tiers, Stats and Browse) opens 
   - **Dates are in the margin.** Notes from around the same time share a section, and its date, as the app words dates ("Today", "3 days ago", "Last week", "Nov 12"), is written once beside its first note and stays in view while that section scrolls by. In a window too narrow for a margin (900 px or less), the date goes over its notes.
   - **A note** has no box: its picture at its own shape (up to 340 px wide, sized before it loads from the stored width and height; one taller than 1.6 times its width is cropped from the top), its words in the serif (a long one clamped to 14 lines with More), and one quiet line under them: each work's tiny cover, title and stamp (three, then "+2 more"). Links in the words open in your browser; there are no previews. Pointing at a note tints its row.
   - **The notes it's related to** are under that, each on a line: the relation mark and that note's first words, in the serif (three, then "and 2 more", which opens the note on the map). Pointing at a line rings the note it means, if it's on screen; a click goes to that note: the list scrolls it to the middle and it rings once, or, when it isn't in the list (further down than has loaded, or hidden by the search), it opens on the map.
-  - **What a note offers** shows at its right while you point at it or it has the keyboard: show on the map (only when it's related to something), relate, and Delete (×, your own notes only). Their room is always kept, so nothing shifts.
+  - **What a note offers** shows at its right while you point at it or it has the keyboard: Edit (your own notes only), show on the map (only when it's related to something), relate, and Delete (×, your own notes only). Their room is always kept, so nothing shifts. The line under the words ends in "Thread ↗" ("Follow thread ↗" once the note is related to something), which opens it in [the thread reader](#the-thread-reader).
 - **Your entries' texts:** every entry's note and "what it changed" are in the list too, read live, so it isn't empty on the first day. They look like the rest; the line under the words says "Your take" or "What it changed" after the work, and "what it changed" is in italic, as on the work page. They're read-only here: clicking one opens its work.
 - **Changing a note:** click it (or ↩ on it) and it becomes the composer in place: words, works, related notes, the picture (paste or drop a new one, × removes it). ⌘↩ or Save keeps it; Esc or Cancel puts it back. Delete is the × beside the note while you point at it, and Delete while editing. A note is changed at the size and in the place it's read, in a panel with an accent ring. There's no confirm: the notice says "Note deleted." with Undo (the last delete only).
 - **Finding:** "Search notes" in the toolbar searches the words (`listClips`' query: notes through full-text search, entry texts with LIKE). `/commonplace?work=<id>` (the work page's "Open in Commonplace") keeps the list to one work: the scope bar says "Notes on" with the work's chip and an × for everything again, and the composer starts with that work attached. Empty states say what to do: "Nothing kept yet", "Nothing found", "No notes on Dune yet".
 - **A picture, large:** click it. It opens over everything at its own size, up to the window; Esc, Space or a click closes it.
 - **No keys of its own:** ⌘↩, Esc, ↑ ↓ and ↩ in the picker are how the fields work. Tab moves through the notes (newest first) and ↩ opens one. While a thread is out, ↩ on another note ties it and Esc puts it away.
 - **Opening a link** goes through the core (`openClipLink`), which opens a URL only if it's really in that note's words (`src/shared/links.ts` reads links the same way on both sides), never any URL the window sends.
-- **Elsewhere:** a work's own notes on its page, in reading order (see [Work detail](#work-detail)); a note there that's related to others says "2 related", which opens it on the map, and changing it there shows its chips. Home shows no notes.
+- **Elsewhere:** a work's own notes on its page, in reading order (see [Work detail](#work-detail)); a note there that's related to others says "2 related", which opens it on the map, and changing it there shows its chips. Now shows no notes, except the reason beside a work in Up Next.
 
 **The map** (`/commonplace?view=map`; `src/ui/components/clips/map/`, one call `getClipMap`). The same notes, laid out by what you've related to what. **Every thread is one you tied**: nothing is computed from genres, people or titles, so the map is exactly as tight as you've made it. (It replaces the earlier Map view, a graph of works tied by what the app could work out: same people, same story, shared themes. That read as loose, and it sat apart from the notes it was meant to be about.)
 
@@ -1004,7 +1077,7 @@ Space on a selected cover (in the Library, Home, Tiers, Stats and Browse) opens 
 - **Collapsed cards.** A two-way switch bottom right, beside the zoom, shows each note in full or collapsed to one line: the work's tiny cover (or the note's picture, as a thumbnail) and the note's first words, cut at 224 px. Everything else is the same map (threads, relating by hand, cutting, the open note's card, search), laid out again from the smaller cards with every gap at 60%, so several times as many notes fit in a window; pointing at a collapsed note shows its words in a tooltip, and selecting it opens the whole note in its card as before. The cards slide to their new places and the map shows itself from where it opens. The choice is remembered on this Mac (`localStorage`, like the theme).
 - **It opens on the whole map** when that leaves the cards at 45% or more of full size; a bigger one opens on its threads (all of them framed), or, before there are any, on its middle, the newest notes. Before the first relation there's one quiet line beside New Note: "Drag one note onto another to relate them." The camera and the selection are remembered while the app is open.
 - **Relating by hand:** drag one note onto another. A dotted thread follows the pointer from the edge of the note you picked up; over another note it becomes solid and ties itself to that note's edge, and the note lights. Letting go relates them: the map is laid out again (cards slide to their places, 420 ms, the app's easing; none under Reduce Motion), the new thread fades in once they're there, both cards ring once, and the map frames the thread. Held near an edge, the map slides under the pointer, so a note can be carried to one that's off screen. Dropping on nothing does nothing; two already related say so. The other way: with "Relate to…" open in the selected note's card, click any note on the map ("Or click a note on the map." under the list; the notes show the copy cursor and ring as you point).
-- **Click** a note to select it: its lines turn the accent, and a card opens top right in the menus' frosted material with the whole note (its picture, which opens large; its words, links working; its works), then **Related**: each related note as a row (first words, and what tells it apart), a click hopping to it, × taking the relation away; and "Relate to…", the same list the composer opens. Under that, Edit for a note of yours (the composer, in the card: words, works, related notes, picture, Delete), or "Open Dune" for an entry's text, which is changed on its work's page. A second click on the note, or ↩, does the same. The card closes with its ×, Esc, or a click on empty map, and the map pans so the selected note is never under it.
+- **Click** a note to select it: its lines turn the accent, and a card opens top right in the menus' frosted material with the whole note (its picture, which opens large; its words, links working; its works), then **Related**: each related note as a row (first words, and what tells it apart), a click hopping to it, × taking the relation away; and "Relate to…", the same list the composer opens. Follow thread ↗ opens the note in [the thread reader](#the-thread-reader). Under that, Edit for a note of yours (the composer, in the card: words, works, related notes, picture, Delete), or "Open Dune" for an entry's text, which is changed on its work's page. A second click on the note, or ↩, does the same. The card closes with its ×, Esc, or a click on empty map, and the map pans so the selected note is never under it.
 - **New Note** (top left) opens the composer in the card; saved, the note is on the map (in the thread of what it was related to, or on its own) and selected. A map kept to one work starts it attached to that work.
 - **Moving around:** two-finger scroll pans, a pinch zooms (WebKit's gesture events and Chromium's ctrl+wheel both work), ⌘-scroll zooms with a mouse; dragging empty map pans. − / fit / + bottom right. Hovering a note turns its lines the accent.
 - **Search and the work filter move nothing.** On the map, "Search notes" and `?work=<id>` keep the matching notes lit and dim the rest (matching by words, case and accents ignored), and the map flies to frame what's lit; clear the field and everything is lit again.
@@ -1013,11 +1086,24 @@ Space on a selected cover (in the Library, Home, Tiers, Stats and Browse) opens 
 - **Empty:** "Nothing kept yet", as in the list.
 - **Refreshing:** cached under the `clips` query key, so every note and entry change refreshes it.
 
+### The thread reader
+
+One note and what it led to, read top to bottom in a sheet over whatever view you're on; closing it leaves that view exactly as it was. Code: `src/ui/components/Thread.tsx` (`openThread`), `changeIntent` in `src/core/intent.ts`.
+
+- **Opening it:** "Thread ↗" under any note in the Commonplace's list ("Follow thread ↗" once the note is related to something), "Follow thread ↗" in a note's card on the map, and beside a reason on a Backlog row, a work's page, Quick Look and Pick.
+- **Direction.** A relation made in the Commonplace has no direction (see [Commonplace](#commonplace)). The reader makes two that do, and only these make a thread run one way: a reply, and "This led me to…". Relations without a direction stay as they are and show at the foot as "Related · …".
+- **What it shows:** from the note you opened, back along what led to it (the first source at each step, stopping at a loop) and forward while there's only one way on, so a run of replies reads like a conversation. Each step is a cover (a knot, for a reply), the work's title, a stamp ("Saved" for a reason, else where you were, then the date), the picture and the words. Where a note has more than one way on, each is a line to choose ("Led to Dune →", "Reply · …"), and a note reached from more than one place offers "Also from …".
+- **Reply** ("What do you think now?") writes a new dated note after the one you're on, on the same work. The earlier words stay as they were.
+- **This led me to…** finds a title: your library first, then "Search sources for …" for something you don't have, which is added to the Backlog when you link it ("Save & link"). The link runs from the note to that work's reason. If the work has no reason yet, what you write here ("Why this one?", optional) becomes it, or "From Dune" when you write nothing; if it already has one, its words are kept and only the link is added.
+- **Edit** on any step changes that note in place. An entry's "Your take" or "What it changed" is saved to the entry.
+- **A link can't run both ways:** if one note already leads to another, linking back is refused ("These notes already lead the other way.").
+- **Keys:** no new ones. ⌘↩ saves what you're writing; Esc cancels it, or closes the reader when nothing is being written. Done closes it too.
+
 ### Command palette (Cmd+K): search, and commands
 
 The bar has two jobs, kept apart: **plain text searches**, and **everything that changes the library starts with an action word**. Code: `src/ui/components/Palette.tsx` and `src/ui/components/palette/`.
 
-- **Empty:** only the field, with the placeholder "Type an action, or search…". No rows, no examples, no footer. ↓ opens the full list of actions, so they can be browsed without knowing any.
+- **Empty:** the field, with the placeholder "Type an action, or search…", and two links under it, Browse ↗ and Import…, since neither has a sidebar item. No rows and no examples. ↓ opens the full list of actions, so they can be browsed without knowing any. The sidebar's Search or Add opens this same bar.
 - **The first word:** as soon as something is typed, the list shows the actions it could start (one row per action: the word, a few words on what it does, a greyed example, such as "read · log where you're up to · read tbate 250"). The best match is picked and its rest shows in grey after the caret; Tab or ↩ takes it, and a whole action word followed by a space settles by itself. Text no action starts with is a search.
 - **Search:** a quiet "Search" chip on the right of the field (with the kind, when a prefix narrows it). Your library answers instantly (local), the sources after 250 ms, in groups: "In your library", then one per source. ↩ opens the picked row: your work, or a hit's catalogue page, whose Add to Backlog / Start Now / Mark Completed buttons add it. Nothing in a search adds or changes anything; when nothing is found, a quiet line says to start with `add`.
 - **Prefixes:** `m:` movie, `s:` show, `a:` anime, `mg:` manga, `mh:` manhwa, `mu:` manhua, `ln:` light novel, `wn:` web novel, `b:` book, `co:` comic, `g:` game, `al:` album (your Palette Prefixes setting). They narrow a search, or a command's title (`add b: blood meridian`). The longest matching prefix wins. With no prefix, a search fans out to every enabled primary source in parallel, 4 results per source, each through its limiter.
@@ -1033,10 +1119,14 @@ The bar has two jobs, kept apart: **plain text searches**, and **everything that
 | `finish dune 4.5 mar 2019` | completed, ★★★★½, finished March 2019. Rating and date are optional, in either order; a date is a year, a month, a day, `today` or `yesterday`; none means today |
 | `rate dune 4`, `love dune`, `unlove dune` | the rating (1 to 5 stars in halves: ½ star can't be stored, the tiers start at ★), the ♥ |
 | `start mr robot [date]`, `add …`, `hold …`, `drop …`, `caught …`, `open …` | in progress (a finished work starts a reread), backlog, on hold, dropped, caught up, the work page |
+| `save drive because of the soundtrack`, `save drive` | kept in the Backlog's Saved, with the reason as its note; a title you don't have yet is added from the sources first |
+| `queue dark age`, `queue dark age because …` | the same, and at the end of its medium's path in Up next |
+| `pick from saved`, `pick something short from my queue` | nothing: ↩ opens [Pick](#pick) on that pool (`queue`, `saved` or `backlog`), with the length when one is given (`short`, `medium`, `long`) |
 | `delete dune`, `del dune`, `remove dune` | out of your library, as the work page's Remove from Library: the entry and its history go; the stored work stays, and so do its notes in the Commonplace |
 | `note what a panel @berserk` | a note in the Commonplace: everything after `note` is its words, as typed; `@` attaches a work (see **Notes** below) |
 
-- **Words:** read, watch(ed), play(ed), listen(ed) and log all log progress, and the verb isn't checked against the medium; finish(ed), done, complete; start, begin; add, backlog; hold, pause; delete, del, remove; note. Case doesn't matter, and the chip shows the word as typed. Logging progress on something in the backlog, on hold, dropped or to revisit also moves it to In Progress.
+- **Words:** read, watch(ed), play(ed), listen(ed) and log all log progress, and the verb isn't checked against the medium; finish(ed), done, complete; start, begin; add, backlog; save; queue; hold, pause; delete, del, remove; note. Case doesn't matter, and the chip shows the word as typed. Logging progress on something in the backlog, on hold, dropped or to revisit also moves it to In Progress.
+- **`save` and `queue`** are for the [Backlog](#backlog). Everything after the first `because` that follows the title is the reason, verbatim (a title that itself contains "because" is safe once it's settled). They only apply to something that's in the Backlog or not in your library at all: anything else says where it stands ("Already in your library · Completed"). A work keeps one reason, so a second `because` is refused ("Already has a reason. Edit it in Backlog."), and a command that would change nothing says so ("Already queued.", "Already saved. Add a reason with “because”."). Undo takes back exactly what the command did: the reason, the place in the queue, and the work itself if the command added it.
 - **The title** is matched in your library first: titles, alt titles, your abbreviations, initials (`tbate`), one typo. A better match always wins. Among equally good ones (one title as a web novel and as a manga), the work the command can run on comes first, then, for a position, the one counted in that unit and closest below it (`read tbate 250` means the manga at Ch. 249, not the novel at Vol. 9 of 12), then in-progress and recently touched works. The rows under the field are the titles it could mean, best first, with cover, kind and where each stands; ↑ ↓ pick another. Titles contain numbers, so until the title is a chip the longest run of words that names a real title wins and the rest are arguments (`watched 86 3`, `finish blade runner 2049 4.5`, `rate persona 5 5`); a space after an argument settles the title chip and moves the arguments into the amount segment. Only three actions ever look beyond your library, because only they add things: `add` lists hits from the sources under your library's rows; `start` and `finish` do so only when nothing in your library matches (same debounce and prefixes). ↩ adds the chosen hit with that status, rating or date. Every other action (read and the other logging words, rate, love, hold, drop, caught, open, delete) is about something you already have and lists your library only.
 - **The amount segment** lists values to take with Tab, each with what it means: for logging the next unit ("250 · Ch. 250, the next one"), `+3` and the other forms; for finish `today`, `yesterday` and ratings; for rate the star values (and which one it has now). ↑ ↓ pick one, and the effect line shows it before it's taken.
 - **The effect line** sits right under the field once there's an action, and stays while the amount is typed: the cover, the title (with the kind when it's shared), and each change as before → after with the new value in the accent ("Ch. 249 → Ch. 250", "In Progress → Completed · ★★★★½ · finished Mar 2019", "Add to Backlog"), ending in ↩ when it can run. When it can't, the same line says why in plain words, with no ↩. For `delete` it's a warning in red that says what goes with the entry, and what doesn't ("Remove Dune from your library: its rating, entry notes and history go too; its 2 notes in the Commonplace stay": the entry's own Notes and "what it changed" go with it, the notes in the Commonplace stay attached to the work). It's the one line that takes a second line rather than be cut. Its words come from the plan (`CommandPlan.effect`, the same words as the one-line `preview`), which is a rolled-back dry run of the same entry calls ↩ makes, and ↩ runs only while the line is still the same.
@@ -1058,17 +1148,18 @@ The bar has two jobs, kept apart: **plain text searches**, and **everything that
 ### Work detail
 
 - **Layout:** large cover on the left, tinted by its `cover_color`. On the right: title, alt titles, kind (editable), full release date and release status, then "who made it" (creators grouped by role: author, artist, director, studio, developer, publisher, musician). Then media-specific sections, each shown only when there's data: cast (movies, shows, anime), seasons and episode counts (shows), episodes (anime), chapters and volumes (manga, novels), runtime (movies), network (shows), platforms (games), pages (books), tracklist (albums). Then genre chips with the tags as one quiet line under them (a dozen, then "+N more"), a synopsis collapsed to 4 lines, and a credit and link to the source page. The page's parts live in `src/ui/routes/work/`.
-- **Order (revision 15):** top to bottom the page reads what this is, your record, then about it: kind, title and creator; your entry row and journal; genres and synopsis; your notes; the cover strips; the source's facts folded into one About; the history. Text you typed is saved when you leave the page with its field still focused.
+- **Order (revision 17):** top to bottom the page reads what this is, your record, then about it: kind, title and creator; your entry row and journal; the reason you saved it, with the queue buttons while it's in the Backlog (see [Backlog](#backlog)); your notes; "About this work", closed until you open it, with the genres, the synopsis and the link to the source; the cover strips; the source's facts; the history. A work that isn't in your library has no entry to show, so its genres, synopsis, source link and Where to Find sit open under the title. Text you typed is saved when you leave the page with its field still focused.
 - **Routes:** stored works use `/work/:workId`. Search and browse hits use the catalogue page, `/c/:source/:kind/:sourceId`, which previews the hit without storing it; adding it stores it. A stored work that isn't in your library (a linked work you opened) shows Add to Backlog / Start Now / Mark Completed in place of the entry panel.
 - **Entry panel:**
   - status
   - progress stepper (season + value + unit, or free text)
+  - on a book or a show that's In Progress, the bookmark (see [Chapters and episodes](#chapters-and-episodes))
   - rating with its label next to the stars
   - ♥ and provisional
   - the "why" field at 5 stars
   - the entry's note, labelled "Your take" (one line about the whole thing; `entries.note`), and owned
   - started and finished dates, each a year, a month or a day, typed however comes naturally (see "Partial dates" under [Data model](#data-model))
-- **Notes** (`src/ui/routes/work/Notes.tsx`), right under the entry panel, for any stored work: the [Commonplace](#commonplace) notes attached to it, in reading order (`clipsForWork`: not yet placed first, then by season and place, then date), each with its stamp in the margin ("Ch. 249"), its words and picture, the other works it's attached to and its date. On top, a one-line field that's always open, "Add a note at Ch. 249…" (where your entry is now, which is the stamp it will get): ↩ keeps it attached to this work (⇧↩ for a new line), a pasted or dropped picture comes along, and @ attaches more works. Click a note to change it in place, as in the list; × or Delete deletes it with Undo in the notice. "Open in Commonplace" shows the list kept to this work. "Your take" stays the entry's single line; Notes are as many as you like, along the way.
+- **Notes** (`src/ui/routes/work/Notes.tsx`), right under the entry panel, for any stored work: the [Commonplace](#commonplace) notes attached to it, in reading order (`clipsForWork`: not yet placed first, then by season and place, then date), each with its stamp in the margin ("Ch. 249"), its words and picture, the other works it's attached to and its date. On top, a one-line field that's always open, "Add a note at Ch. 249…" (where your entry is now, which is the stamp it will get): ↩ keeps it attached to this work (⇧↩ for a new line), a pasted or dropped picture comes along, and @ attaches more works. Click a note to change it in place, as in the list; × or Delete deletes it with Undo in the notice. "Open in Commonplace" shows the list kept to this work. "Your take" stays the entry's single line; Notes are as many as you like, along the way. The reason you saved the work isn't in this list: it's shown above it, with the entry.
 - **Rereads:** a "Start reread" button once the entry is completed (the word follows the kind: Reread, Rewatch, Replay…); a badge while a reread is in progress.
 - **Related** (`src/core/relations.ts`, one `getWorkRelations` call), under the media sections and above the history. Each section shows nothing when it has nothing:
   - **Series:** each series the work is in, as a strip of 96 px covers in reading order, the work itself dimmed in its place. Each cover shows your stars once it's finished and rated, else its status, or "Not in Library". A series of one shows nothing.
@@ -1086,8 +1177,8 @@ The bar has two jobs, kept apart: **plain text searches**, and **everything that
 ### Browse
 
 - **Controls:** a medium group, a sort (Trending, Popular, Top rated, New) and filters: genres or tags, year range, format. Sorts the source can't do are disabled.
-- **Paging:** 30 results per page, assembled across source pages, with a "More" button. No infinite scroll.
-- **Cards:** an "in library" badge (matched through `work_ids`, falling back to normalised title + year + kind), and a round + that adds to the backlog. Opening a card (its catalogue page) offers the other statuses.
+- **Paging:** 30 results per page, assembled across source pages, with a "More" button. No infinite scroll. The grid fits whole rows to the window: covers widen a little so every row runs from edge to edge.
+- **Cards:** an "in library" badge (matched through `work_ids`, falling back to normalised title + year + kind), and a round + that adds to the backlog. Opening a card (its catalogue page) offers the other statuses. A dice in the toolbar opens one of the results on the page at random.
 - **Music:** a tag field with suggestions (hip-hop, k-pop, jazz, and so on), backed by Last.fm.
 - **Light & Web Novels:** light novels browse through Kitsu; web novels have no browse source.
 - **Memory:** the last filters used are remembered per medium group.
@@ -1096,15 +1187,17 @@ The bar has two jobs, kept apart: **plain text searches**, and **everything that
 
 "I want to watch a movie tonight." You say what you're after and get one work back, with the reason it was chosen. Code: `src/core/pick.ts` (the choice), `src/ui/routes/Pick.tsx`.
 
-- **Where from** (tabs): My Backlog; Something I Paused (on hold, to revisit); An Old Favourite (finished, rated ★★★★ or more or given a ♥); Something New (not in your library: drawn from what Browse would show for that medium group, best-rated first where the source can sort that way).
+- **Where from** (a popup): Up next, Saved or the Entire Backlog; then Something I Paused (on hold, to revisit); An Old Favourite (finished, rated ★★★★ or more or given a ♥); Something New (not in your library: drawn from what Browse would show for that medium group, best-rated first where the source can sort that way). It opens on Up next when anything is queued, else on the Entire Backlog.
+- **From Up next,** each path has its own front: the pick is drawn from the works at the front of their paths that fit and that you haven't been shown, alternatives included, so a second book can come up once the first has been seen even while you're still choosing a game. With nothing queued that fits, the page says "Nothing queued here" and offers the Entire Backlog.
 - **Narrowing** (popups): the medium group (All Media, except for Something New, which a source browses one group at a time), a genre (the ones that pool actually has, most common first), a length and a decade. They're remembered while the app is open.
 - **Length** is Short, Medium or Long from whatever the work says about itself: a runtime (under 1h40, up to 2h20, longer), an album's running time, pages (under 250, up to 450), or episodes (13, 26), chapters (60, 200) or volumes (5, 15). A work that doesn't say (games, anything unknown) never fits a length, and the empty state says so. Something New has no length.
 - **How it chooses.** No AI and nothing sent anywhere: arithmetic over your own ratings. Each genre, tag and creator gets a score from how you rated the works that have it, above or below your own average (a ♥ counts one half-star more), damped so one or two works count for little. A candidate's score is the mean of its genres, half the mean of its three best tags, and one and a half times its best creator (publishers don't count). An old favourite is scored by its rating, its ♥ and how long since you touched it. The pick is drawn from the best five (and anything tied with the fifth), better ones more often, so asking again gives variety.
 - **The reason** is one or two true sentences: "From Denis Villeneuve, who made Blade Runner 2049 (★★★★★)." (a creator whose other work you rated ★★★★ or more), "You rate Crime and Thriller highly." (genres above your average on three works or more), "You left off at Ch. 42.", "You gave it ★★★★½.", or, with nothing else to say, how long it has waited.
-- **The page:** Home's banner (cover, kind · year · length, title, creator and genres, the reason, two lines of synopsis) and four buttons: the primary one starts it and opens its page (Start Now; Pick It Back Up; Start Rewatch/Reread/Replay, which is the usual reread; Add to Backlog for something new), Another, Open and Where to Find. A line under it says how many fit.
+- **The page:** a banner (cover, kind · year · length, title, creator and genres, the reason, two lines of synopsis; for something from the Backlog the reason is the one you saved it with, when it has one, with Follow thread ↗) and four buttons: the primary one starts it and opens its page (Start Now; Pick It Back Up; Start Rewatch/Reread/Replay, which is the usual reread; Add to Backlog for something new), Another, Open and Where to Find. A line under it says how many fit.
 - **Or One of These:** under the pick, a shelf of the next best candidates: the next highest scores for a library pick, the rest of the source's page for Something New. Another moves the next pick's cover up from the shelf into the banner while the shelf closes the gap.
+- **In the mix:** beside the pick, a wave and one bar per path with how many of the fits it holds. Click a bar to draw the next match you haven't seen from that path; a path with none left is dimmed. Under the bars, for the Backlog: Show all (the Entire Backlog, with the narrowing cleared) and Edit queue ↗ (the Backlog).
 - **Another** never repeats until every fit has been shown, then starts over (never with the one you just had). Any change to an entry draws again.
-- **Keys:** none of its own; ⌘6 opens it.
+- **Keys:** none of its own; ⌘6 opens it. So do the Backlog's dice and `pick … from …` in the command bar, each with the pool already chosen.
 
 ### Where to Find
 
@@ -1131,6 +1224,7 @@ Laid out like macOS System Settings: headed groups of rows, edited in place, eac
   - **Import Abbreviations** (`aliases`): each abbreviation once, matched exactly.
   - **Where to Find** (`find_places`): each place's name, search link and kinds; names are unique, a link must be `http(s)` and contain `{title}` or `%s`. Restore Defaults brings the built-in list back. See [Where to Find](#where-to-find).
   - **Start Again from a Preset:** see [Presets](#presets).
+- **Import a library ↗**, between the editors and Data, opens Import, which has no sidebar item. While Import is open the sidebar keeps Settings highlighted.
 - **Data:**
   - The data folder, with "Reveal in Finder".
   - The backup folder: "Not chosen yet" (backups then go to `backups/` in the data folder) until you choose one with the system dialog; iCloud Drive is a good choice.
@@ -1154,20 +1248,21 @@ Laid out like macOS System Settings: headed groups of rows, edited in place, eac
 | Esc | Back, or close what's open (a focused field first, then an overlay, then back) |
 | ? | Hotkeys |
 | Cmd+Z | Undo the last command, in the command bar while its confirmation is up |
-| Cmd+1 to Cmd+9 | Home, Library, Tiers, Commonplace, Browse, Pick, Stats, Review, Import |
+| Cmd+1 to Cmd+9 | Now, Library, Tiers, Commonplace, Browse, Pick, Stats, Review, Import |
 | Cmd+[ / Cmd+] | Back / forward |
 
 - Keys that are simply how a focused control works aren't counted: typing, Space and Tab to settle a segment, ↑ ↓ ↩ and Backspace in the command bar, ← → `0` ↩ Esc on focused stars, Cmd+Enter to leave a note, arrows in menus, Enter in fields and dialogs, the year field on Roughly when?. Cmd+N (File → Add Manually…) and Cmd+, (Compendium → Settings…, the standard Mac key) stay in the menu bar, unlisted.
 - Page keys never fire while a text field has focus, or while a menu, dialog or the palette is open.
+- The numbers are the ones the views had while all nine were in the sidebar. They stayed when revision 17 cut the sidebar to five, so ⌘3, ⌘5, ⌘6 and ⌘9 open views with no sidebar item, and Backlog has no number.
 
-**Hotkeys overlay.** `?` (anywhere but a text field) or the sidebar's Hotkeys item opens a small frosted card: the keys above, then "In the command bar": the shape `action media quantifier` and six commands to copy. Esc, `?` again or a click outside closes it; while it's open no page key fires behind it, and any menu command closes it. Its list is `src/ui/lib/shortcuts.ts`; a test fails if it grows past ten rows.
+**Hotkeys overlay.** `?` (anywhere but a text field) or the sidebar's Hotkeys button opens a small frosted card: the keys above, then "In the command bar": the shape `action media quantifier` and six commands to copy. Esc, `?` again or a click outside closes it; while it's open no page key fires behind it, and any menu command closes it. Its list is `src/ui/lib/shortcuts.ts`; a test fails if it grows past ten rows.
 
 **Where shortcuts live.**
 
 - Cmd+K, Cmd+1–9 and Cmd+, are items in the app's menu bar, the standard Mac pattern. Electrobun menu shortcuts are a single key with ⌘ implied (`accelerator: "k"`):
   - View → Command Palette ⌘K
   - Compendium → Settings… ⌘,
-  - View → Home ⌘1, Library ⌘2, Tiers ⌘3, Commonplace ⌘4, Browse ⌘5, Pick ⌘6, Stats ⌘7, Review ⌘8, Import ⌘9
+  - View → Now ⌘1, Library ⌘2, Tiers ⌘3, Commonplace ⌘4, Browse ⌘5, Pick ⌘6, Stats ⌘7, Review ⌘8, Import ⌘9
   - View → Back ⌘[, Forward ⌘]
   - File → Add Manually… ⌘N
 - Electrobun forwards menu clicks to the UI. In the spike, Cmd+1 didn't reach the page without a menu item.
@@ -1412,7 +1507,7 @@ The database file stays where it is. What leaves the app is a COMPENDIUM-format 
   - It's written under a temporary name and renamed when complete, and covers are streamed one at a time, so memory stays flat. No ZIP64, so an export tops out at 4 GB and 65,535 files. Covers and pictures missing on disk are left out and counted in the message.
 - **Snapshots.** Before any migration runs, `VACUUM INTO` writes a dated copy of `compendium.db` to `snapshots/`. The last 5 are kept.
 - **Never sync the live database.** Don't put `compendium.db` itself in iCloud or Dropbox. Syncing an open SQLite file can corrupt it, which is why backups are JSON.
-- **Restore.** It takes a JSON backup or an Export Everything ZIP, from three places: Settings → Data → Restore (a file you choose), its list of backups (each with "Restore…"), and "Restore from a File…" in Home's welcome on an empty library. Only one export or restore runs at a time.
+- **Restore.** It takes a JSON backup or an Export Everything ZIP, from three places: Settings → Data → Restore (a file you choose), its list of backups (each with "Restore…"), and "Restore from a File…" in Now's welcome on an empty library. Only one export or restore runs at a time.
   1. **Check the whole file first,** before anything changes: the backup's shape, every name in a ZIP (anything that could point outside it refuses the whole file), each cover's size and checksum, custom kinds, work ids and cover file names, notes' ids and picture names (and that each has words or a picture), and entry dates. A backup from a newer app or schema is refused; one from an older schema restores, filling the columns it has.
   2. **Keep the library as it is now, twice:** a `compendium-before-restore-….json` backup in the backup folder (listed under Restore, so a mistake is one click to undo) and a `VACUUM INTO` copy beside the live database as `compendium.db.bak-<timestamp>`, never pruned. The open database itself stays in use; it isn't moved aside.
   3. **Replace every row in one transaction,** so either all of it lands or none of it does. This Mac's backup folder choice is kept, never taken from the file. Imports waiting for review go with the library being replaced (the copy keeps them). A kind the works use but the backup's settings don't define comes back as a plain custom kind.
@@ -1429,9 +1524,9 @@ The app, your data and your keys move separately:
 1. **The app:** clone the repo from GitHub, run `scripts/setup.sh` (it downloads the toolchain into the repo folder), then `./hutch run build`, and copy `build/stable-macos-arm64/Compendium.app` to /Applications. Nothing needs to be installed on the new Mac first.
 2. **Your data:**
    - **Export:** on the old Mac, Settings → Data → **Export Everything…**, pick a folder (a USB drive or iCloud Drive), and it writes `compendium-export-YYYY-MM-DD.zip` there. It holds the full JSON backup (works, entries, history, series, links, settings, custom kinds) plus every cover file.
-   - **Restore:** on the new Mac, open the app. The empty library's welcome on Home has **Restore from a File…**; choose the ZIP. (Import → "Restore from a File…" does the same at any time, after a confirm.) Restoring a ZIP needs no network.
+   - **Restore:** on the new Mac, open the app. The empty library's welcome on Now has **Restore from a File…**; choose the ZIP. (Import → "Restore from a File…" does the same at any time, after a confirm.) Restoring a ZIP needs no network.
    - **Shortcut:** if your backup folder is in iCloud Drive, the latest daily backup is already there; restore from that JSON instead, and covers re-download in the background (that part needs the network).
-   - **No preset question:** once the library has entries, Home doesn't offer presets; your restored settings stay.
+   - **No preset question:** once the library has entries, Now doesn't offer presets; your restored settings stay.
 3. **API keys:** never included in exports. Paste them into Settings again; there are five, and each can be regenerated on its source's website. Optionally they could travel inside the export, locked with a password you choose **[Open: decision 10]** **[Not built yet]**.
 
 If you set up the new Mac with Apple's Migration Assistant, it copies the app's data folder and your login Keychain automatically, so steps 2 and 3 aren't needed.
@@ -1453,7 +1548,7 @@ Each data folder has its own `compendium.db`, covers, exports, snapshots and, un
 - **Backup folders.** A restore never takes the backup folder from the file, so restoring one build's export into the other doesn't point both at the same folder. If you choose a backup folder in both builds, choose two different ones; backups in one folder are pruned together.
 - **Moving a library from one to the other:**
   1. In the build you're moving from, Settings → Data → Export Everything… and pick a folder.
-  2. In the other build, Import → "Restore from a File…" (or "Restore from a File…" on Home's welcome, if that library is empty), and choose the ZIP.
+  2. In the other build, Import → "Restore from a File…" (or "Restore from a File…" on Now's welcome, if that library is empty), and choose the ZIP.
   3. The library there is replaced, after being saved as a before-restore backup and a `compendium.db.bak-…` copy.
   4. Keys don't move. Paste them into the other build's Settings; they go under its own Keychain service.
 
@@ -1462,6 +1557,8 @@ Each data folder has its own `compendium.db`, covers, exports, snapshots and, un
 ## Stats
 
 Stats is one page with nothing to open: short lists in columns, the years as bars, a few odd facts and two shelves of covers. It isn't a dashboard and it isn't prose. It reads well with no dates at all, so a list imported without finish dates still gets its lists; the year parts appear once things have dated finishes. The backlog isn't counted in any of it: it's one row under Status. It's one call, `getStats`, in `src/core/stats.ts` (the call and the years), `src/core/statsSections.ts` (each section's list and its one number) and `src/core/statsOdds.ts` (the odd facts), with the wording rules in `src/core/statsWords.ts`. All of it is unit-tested against seeded databases (`tests/stats.test.ts`, `tests/stats-odds.test.ts`). The page is `src/ui/routes/Stats.tsx`, its pieces in `src/ui/routes/stats/`. Revision 7 adopted Stats as a year in covers and a written portrait followed; revision 15 replaced the portrait's sentences with this page.
+
+"Tiers ↗" in the toolbar opens [Tiers](#tiers), which has no sidebar item of its own.
 
 **The page,** top to bottom:
 
@@ -1476,7 +1573,7 @@ Stats is one page with nothing to open: short lists in columns, the years as bar
   - finished the year it came out, episodes watched, and how many you loved.
 - **Finished in <year>:** the chosen year's covers on one shelf, newest month first, the ones dated only by the year last, each with its stars. When completed entries have no finish date, one quiet line under the shelf says so and links to [Roughly when?](#roughly-when): "128 finished things have no date, so the years are incomplete. Roughly when?" With nothing dated at all there are no bars and no shelf, only "None of the 129 finished things has a date yet, so there's nothing to show by year." The count uses the same rule as that page, so the two always agree.
 - **A grid of blocks** in three columns (two, then one, as the window narrows), each a small heading over one short list:
-  - **Ratings:** nine bars, ★ to ★★★★★, with the count and average beside the heading; the run most ratings fall in is in the accent. Shown with 10 ratings.
+  - **Ratings:** nine bars, ★ to ★★★★★, with the count and average beside the heading; the run most ratings fall in is in the accent. Shown with 10 ratings. Each bar is a link: it opens Tiers on that rating.
   - **Genres, Creators, Decades, Countries:** six rows at most, each a name, a count and a thin bar, the largest in the accent. Decades run newest first and end in "Earlier"; countries end in "Elsewhere".
   - **Status:** plain rows with no bars: Finished, In Progress (with caught up and hiatus), On Hold (with revisit), Dropped, and Waiting in the Backlog.
 - **Highest Rated:** a second shelf, everything at your top rating.
@@ -1640,7 +1737,7 @@ Short, and led by screenshots:
 
 ## Repo layout and core API
 
-The tree as it is in revision 7:
+The tree, drawn for revision 7 and kept roughly current since (`src/` is the real list):
 
 ```
 compendium/
@@ -1657,14 +1754,16 @@ compendium/
 │  ├─ shared/                      # used by both sides: plain data and functions
 │  │  ├─ rpc.ts                    # the RPC schema (CoreApi) and every type that crosses it
 │  │  ├─ kinds.ts                  # the kind registry: built-ins plus custom kinds
-│  │  └─ dates.ts                  # partial dates: check, order, format, parse what was typed
+│  │  ├─ dates.ts                  # partial dates: check, order, format, parse what was typed
+│  │  └─ paths.ts contents.ts      # the Backlog's paths and Up Next; numbered chapter and episode lists
 │  ├─ core/                        # runs in Bun
 │  │  ├─ app.ts                    # createCore: implements CoreApi, registered as RPC handlers
 │  │  ├─ db/                       # open, transaction helper, migration runner (foreign-keys-off rebuilds), time, ULIDs
-│  │  │  └─ migrations/            # 001_init 002_defaults 003_work_details 004_open_kinds 005_tier_rank 006_commonplace 007_clip_relations
+│  │  │  └─ migrations/            # 001_init 002_defaults 003_work_details 004_open_kinds 005_tier_rank 006_commonplace 007_clip_relations 008_intent 009_paths
 │  │  ├─ works.ts entries.ts       # works and overrides; entries, events, automatic dates, tier ranks
 │  │  ├─ library.ts                # library cards, medium groups with "Other", tiers, moveInTier
-│  │  ├─ home.ts                   # Home shelves, Lately and the paged Diary
+│  │  ├─ home.ts                   # Now's lists (Continue, Lately, Up Next) and the paged Diary
+│  │  ├─ intent.ts                 # changeIntent: the queue, reasons, replies and "This led me to…"
 │  │  ├─ stats.ts                  # Stats: getStats and the year part (statsSections.ts: the lists; statsOdds.ts: Odds and Ends)
 │  │  ├─ relations.ts              # series, links, link suggestions, "more from"
 │  │  ├─ roughlyWhen.ts            # undated finished entries and rough dates
@@ -1684,13 +1783,13 @@ compendium/
 │  │  └─ secrets.ts                # Keychain via /usr/bin/security
 │  ├─ ui/                          # runs in the window
 │  │  ├─ index.html                # CSP meta tag
-│  │  ├─ theme.css                 # design tokens (@theme)
+│  │  ├─ theme.css                 # design tokens (@theme); collection.css and folio.css (the redesigned screens) beside it
 │  │  ├─ rpc.ts                    # typed RPC client
 │  │  ├─ router.tsx                # routes; nav.ts, state.tsx, queryClient.ts beside it
-│  │  ├─ routes/                   # Home Library Tiers Commonplace Browse Pick Stats Review Import Settings Diary RoughlyWhen Work Catalogue
+│  │  ├─ routes/                   # Home (Now) Library Backlog Tiers Commonplace Browse Pick Stats Review Import Settings Diary RoughlyWhen Work Catalogue
 │  │  │  ├─ settings/              # one file per Settings section: Appearance Sources TierLabels Kinds Groups Prefixes Aliases StartAgain Data
 │  │  │  └─ work/                  # the work page's parts: Layout Hero EntryRow ProgressStepper Journal Sections Related SeriesDialog History AddRow
-│  │  ├─ components/               # Cover CoverCard Palette QuickLook RatingPicker StatusBar Welcome KeyHint FindOnSources WorkForm Dialog …
+│  │  ├─ components/               # Cover CoverCard Palette QuickLook RatingPicker Welcome KeyHint FindOnSources WorkForm Dialog Horizon Bookmark Intent Thread Dice Wave …
 │  │  ├─ lib/                      # keys, selection, motion, formatting, kinds, restore, mutations, clips (query keys)
 │  │  ├─ preview.ts                # where the browser preview's core listens (PREVIEW_CORE_PORT)
 │  │  └─ main.tsx
@@ -1700,6 +1799,7 @@ compendium/
 ├─ tests/
 ├─ .githooks/pre-commit            # gitleaks
 ├─ ATTRIBUTION.md                  # every data source and what its terms ask for
+├─ DESIGN.md · PRODUCT.md          # the current design direction and product principles, a paragraph each
 ├─ docs/SPEC.md                    # this document
 ├─ docs/design/                    # UI reference: clickable mock and tokens (not app code)
 ├─ assets/icon/                    # app icon: SVG sources, Icon Composer layers, generated AppIcon.iconset
@@ -1733,11 +1833,15 @@ saveTiers({ tiers }) · saveMediumGroups({ groups }) · getAliases() · saveAlia
 
 // Library
 getLibraryMeta(): { groups (with "Other"); tiers; kinds: KindInfo[]; prefixes }
-listLibrary({ status, group?, kind?, q?, sort }) · getWork({ workId }) · getHome()
+listLibrary({ status, group?, kind?, q?, sort }) · getWork({ workId }) · getHome()   // Now
 addManual({ work, status, cover? }) · updateWork({ workId, patch, cover? }) · pickImageFile()
 updateEntry({ entryId, patch })                         // writes events in the same transaction
 bumpProgress({ entryId, delta: 1 | 0.5 }) · startReread({ entryId }) · deleteEntry({ entryId })
 tiers({ lovedOnly }) · moveInTier({ entryId, beforeId })  // your order inside a tier row
+changeIntent({ action: 'queue', workId, rank, path? } | { action: 'reason', workId, body }
+           | { action: 'lead', from, workId, body } | { action: 'reply', from, body, workId? })   // the Backlog's queue and reasons; the thread reader's two directed links (src/core/intent.ts)
+getContents({ workId, season }): { n; title }[]          // named chapters or episodes for the bookmark; [] when there are none
+pick({ from, pool?, group?, genre?, length?, yearFrom?, yearTo?, seen?, prefer? }): PickView   // src/core/pick.ts; pool: 'queue' | 'saved' | 'all'
 
 // Search, browse and sources
 searchPlan({ scope }) · searchLibrary({ q }) · searchSource({ source, q, kinds, requestId })
@@ -1772,7 +1876,7 @@ listClips({ before?, limit?, workId?, query? }): { items; next }   // the list, 
 clipsForWork({ workId })
 createClip({ body, image?, workIds, relatedIds? }) · updateClip({ id, body?, workIds?, image?, removeImage?, relatedIds? })   // image: { data }, base64 or a data: URL
 relateClips({ a, b }) · unrelateClips({ a, b })            // a pair of list item ids, no direction; twice is once
-getClipMap(): { notes; relations }                         // the map: every list item (each with its related notes) and each pair once
+getClipMap(): { notes; relations; trails; reasonIds }      // the map: every list item (each with its related notes) and each pair once; trails are the directed pairs, [from, to]
 deleteClip({ id }): { undo } · undoDeleteClip({ token })    // the last delete only
 openClipLink({ id, url })                                  // only a link that's in that note's words (src/shared/links.ts)
 

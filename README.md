@@ -18,13 +18,15 @@ Compendium keeps movies, shows, anime, manga, books, games and albums in one pla
 
 ### Pick up where you stopped
 
-Now brings forward the last title you touched. **Chapters** and **Episodes** record the last part you finished. Select a title or type its number. If a book has no named chapters, you can review and save the numbered contents from a local EPUB or paste them in. Only the chapter numbers and names are stored.
+Now opens on the last thing you touched, with one button for the next chapter or episode. Books and shows can be bookmarked by name: pick the chapter from a list, or read a book's contents from an EPUB on your Mac.
 
-The sidebar search opens ⌘K. Browse and Import live there. Use the dice in Library, Browse and Backlog to pick within your selection. Click a rating bar in Stats to open that tier.
+![Now](docs/screenshots/now.jpg)
 
-### Plan a few things in parallel
+### Line up what's next
 
-Save a possibility with `save drive because of the soundtrack`. In Backlog, **+** queues it by medium. Click the title to add a reason or choose a custom path. Drag to reorder. Choose **Alternative to…** to branch at the same spot. Now and Pick follow these paths. Try `queue dark age` or `pick something short from saved` in ⌘K.
+The Backlog keeps a path for each medium, so a book and a game don't compete for the same evening. Queue things in order, fork a spot with an alternative, and save anything with the reason you wanted it: `save drive because of the soundtrack`.
+
+![Backlog](docs/screenshots/backlog.jpg)
 
 ### Rate in your own words
 
@@ -49,6 +51,8 @@ A thought, a quote or a picture, attached to the works it's about. Open a thread
 - **Pick:** say what you're after ("something short from my backlog") and get one work back, with the reason it was chosen.
 - **Browse** what's popular or new in each medium, and send it to the backlog in a click.
 - **Import** from Letterboxd, a Backloggd paste or a plain-text list. Anything it isn't sure about waits for you to review.
+- **A short sidebar:** five views. Tiers, Browse, Pick and Import open from ⌘K or from a link where you'd want them.
+- **A dice** in Library, Browse and Backlog, for when you can't choose.
 - **Dates as rough as you remember them:** a year, a month or a day.
 - **Your own kinds** (podcasts, board games…), tier labels and groups, all editable in Settings.
 - **A diary** of every episode, chapter and finish, day by day.
