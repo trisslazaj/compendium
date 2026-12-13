@@ -40,6 +40,8 @@ export function WelcomePresets() {
 	const [error, setError] = useState<string | null>(null);
 
 	if (!presets.data || (!presets.data.offer && !picked)) return null;
+	// A new library is already on one of them, so that one is marked: with nothing marked, the control read as one dead button.
+	const inUse = picked ?? presets.data.chosen ?? SEEDED_PRESET;
 
 	const pick = async (p: Preset) => {
 		const err = await save(() => api.applyPreset({ presetId: p.id }));
@@ -49,16 +51,22 @@ export function WelcomePresets() {
 
 	return (
 		<>
-			<PresetChooser presets={presets.data.presets} picked={picked} onPick={(p) => void pick(p)} />
+			<PresetChooser presets={presets.data.presets} inUse={inUse} saved={picked !== null} onPick={(p) => void pick(p)} />
 			{error && <p className="mt-2 text-[12.5px] text-danger">{error}</p>}
 		</>
 	);
 }
 
-/** The presets as a segmented control. Pointing at one previews it; clicking applies it (the library is empty, so nothing is lost). */
-function PresetChooser({ presets, picked, onPick }: { presets: Preset[]; picked: string | null; onPick: (p: Preset) => void }) {
+/** The preset a new library starts on: migration 002 seeds it (src/core/presets.ts, "original"). */
+const SEEDED_PRESET = "original";
+
+/**
+ * The presets as a segmented control, with the one the library is on marked. Pointing at another
+ * previews it; clicking applies it (the library is empty, so nothing is lost).
+ */
+function PresetChooser({ presets, inUse, saved, onPick }: { presets: Preset[]; inUse: string; saved: boolean; onPick: (p: Preset) => void }) {
 	const [hover, setHover] = useState<Preset | null>(null);
-	const shown = hover ?? presets.find((p) => p.id === picked) ?? null;
+	const shown = hover ?? presets.find((p) => p.id === inUse) ?? null;
 	const label = (rating: number) => shown?.values.tiers.find((t) => t.rating === rating)?.label;
 
 	return (
@@ -69,7 +77,7 @@ function PresetChooser({ presets, picked, onPick }: { presets: Preset[]; picked:
 					<button
 						key={p.id}
 						type="button"
-						aria-pressed={picked === p.id}
+						aria-pressed={inUse === p.id}
 						onMouseEnter={() => setHover(p)}
 						onFocus={() => setHover(p)}
 						onBlur={() => setHover(null)}
@@ -87,7 +95,7 @@ function PresetChooser({ presets, picked, onPick }: { presets: Preset[]; picked:
 				<Stars rating={10} className="not-italic text-accent" /> {label(10)} · <Stars rating={6} className="not-italic text-accent" /> {label(6)} ·{" "}
 				<Stars rating={2} className="not-italic text-accent" /> {label(2)}
 			</p>
-			<p className={`text-[12px] text-text-3 ${picked ? "" : "invisible"}`}>
+			<p className={`text-[12px] text-text-3 ${saved ? "" : "invisible"}`}>
 				Saved. Change any of it in{" "}
 				<Link to="/settings" className="text-accent hover:underline">
 					Settings

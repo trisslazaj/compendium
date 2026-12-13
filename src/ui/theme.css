@@ -238,6 +238,9 @@ textarea,
 		color: var(--color-text-2);
 		transition: background-color 150ms, color 150ms;
 	}
+	.seg > button:hover {
+		color: var(--color-text);
+	}
 	.seg > button[aria-pressed="true"],
 	.seg > button.on {
 		color: var(--color-text);
