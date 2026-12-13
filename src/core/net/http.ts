@@ -1,7 +1,7 @@
 // Network entry points: sourceFetch.ts (source API calls) and images.ts (cover images) both check the
 // allowlist on every redirect hop. fetchUserImage here is the one exception: a cover URL you paste yourself.
 
-export const USER_AGENT = "Compendium/1.0.0 ( https://github.com/trisslazaj/compendium )";
+export const USER_AGENT = "Compendium/1.0.1 ( https://github.com/trisslazaj/compendium )";
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const MAX_REDIRECTS = 5;
 

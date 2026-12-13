@@ -352,7 +352,7 @@ describe("sourceFetch", () => {
 		const { h, calls } = http(() => ok({}));
 		await h.json({ source: "kitsu", url: "https://kitsu.app/a" });
 		await h.json({ source: "kitsu", url: "https://kitsu.app/b", headers: { "user-agent": "Custom/1.0" } });
-		expect((calls[0]!.init!.headers as Record<string, string>)["User-Agent"]).toContain("Compendium/1.0.0");
+		expect((calls[0]!.init!.headers as Record<string, string>)["User-Agent"]).toContain("Compendium/1.0.1");
 		expect((calls[1]!.init!.headers as Record<string, string>)["user-agent"]).toBe("Custom/1.0");
 		expect((calls[1]!.init!.headers as Record<string, string>)["User-Agent"]).toBeUndefined();
 	});

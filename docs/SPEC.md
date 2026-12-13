@@ -796,7 +796,7 @@ limit 10;
 - **Images:** served from `assets.hardcover.app`.
 
 **Open Library (fallback, no key)**
-- **User-Agent:** `Compendium/1.0.0 (https://github.com/trisslazaj/compendium; <contact email from Settings>)`. With a contact address the limit is 3 requests a second; without one it's 1.
+- **User-Agent:** `Compendium/1.0.1 (https://github.com/trisslazaj/compendium; <contact email from Settings>)`. With a contact address the limit is 3 requests a second; without one it's 1.
 - **Search:** `GET https://openlibrary.org/search.json?q=&fields=key,title,author_name,first_publish_year,cover_i,isbn&limit=10`.
 - **Covers:** `https://covers.openlibrary.org/b/id/{cover_i}-L.jpg?default=false`, so a missing cover is a 404, not a blank image. The URL redirects through `archive.org` to `iaNNNN.us.archive.org`.
 - **Browse:** `search.json` with a subject filter, `sort=trending|readinglog|rating|new` and a `first_publish_year` range. The subjects API can't sort and its comics results are noise, so it isn't used.
@@ -826,7 +826,7 @@ limit 10;
   - Results omit `secondary-types` when there are none.
   - The display artist is `artist-credit[].name` plus `joinphrase` ("Ye" vs "Kanye West").
 - **Details:** `GET /ws/2/release-group/{mbid}?inc=artist-credits+genres+tags&fmt=json`. Albums have no progress: `unit = 'none'`.
-- **Etiquette:** every request sends `User-Agent: Compendium/1.0.0 ( https://github.com/trisslazaj/compendium )`, and the app ceiling is 1 request a second. That limit is MusicBrainz's rule, not a suggestion.
+- **Etiquette:** every request sends `User-Agent: Compendium/1.0.1 ( https://github.com/trisslazaj/compendium )`, and the app ceiling is 1 request a second. That limit is MusicBrainz's rule, not a suggestion.
 - **Covers:**
   - `https://coverartarchive.org/release-group/{mbid}/front-500` for grids and full size, `front-250` for palette rows.
   - The URL redirects through `archive.org` to `*.archive.org`.
