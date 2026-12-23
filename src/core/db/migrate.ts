@@ -9,6 +9,9 @@ import m006 from "./migrations/006_commonplace.sql" with { type: "text" };
 import m007 from "./migrations/007_clip_relations.sql" with { type: "text" };
 import m008 from "./migrations/008_intent.sql" with { type: "text" };
 import m009 from "./migrations/009_paths.sql" with { type: "text" };
+import m010 from "./migrations/010_board.sql" with { type: "text" };
+import m011 from "./migrations/011_queue_to_board.sql" with { type: "text" };
+import { carryQueue } from "../board";
 import { type Db, transaction } from "./database";
 import { nowIso, stampLocal, type Clock, systemClock } from "./time";
 
@@ -21,6 +24,8 @@ export interface Migration {
 	 * keys off: with them on, the DROP TABLE would cascade-delete every child row.
 	 */
 	foreignKeysOff?: boolean;
+	/** Moves rows SQL alone can't, right after the SQL and in the same transaction. */
+	then?: (db: Db) => void;
 }
 
 /** Every migration, in order. Add new files here; never edit one that has shipped. */
@@ -34,6 +39,8 @@ export const MIGRATIONS: Migration[] = [
 	{ version: 7, name: "007_clip_relations", sql: m007 },
 	{ version: 8, name: "008_intent", sql: m008 },
 	{ version: 9, name: "009_paths", sql: m009 },
+	{ version: 10, name: "010_board", sql: m010, then: (db) => carryQueue(db) },
+	{ version: 11, name: "011_queue_to_board", sql: m011 },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;
@@ -86,6 +93,7 @@ export function migrate(db: Db, opts: MigrateOptions = {}): MigrateResult {
 	for (const m of pending) {
 		const apply = () => {
 			db.exec(m.sql);
+			m.then?.(db);
 			db.query("INSERT INTO schema_version (version, name, applied_at) VALUES (?, ?, ?)").run(
 				m.version,
 				m.name,

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import type { EntryCard, IntentChange, LibraryQuery } from "../../shared/rpc";
-import { pathOf } from "../../shared/paths";
 import { api } from "../rpc";
 import { useUiActions } from "../state";
 import { useRefreshLibrary } from "../lib/mutations";
@@ -30,36 +30,22 @@ export function useIntent() {
 			setBusy(false);
 		}
 	}
-	async function queue(card: EntryCard, rank: "first" | "last" | number | null, path?: string | null) {
-		const workId = card.workId;
-		if (await change({ action: "queue", workId, rank, path })) {
-			notify(
-				rank === "first"
-					? "Moved to front"
-					: rank === null
-						? "Moved to Saved"
-						: "Moved to " + pathOf({ ...card, queuePath: path === undefined ? card.queuePath : path }),
-				{
-					action: { label: "Undo", run: () => void change({ action: "queue", workId, rank: card.queueRank ?? null, path: card.queuePath ?? null }) },
-				},
-			);
-			return true;
-		}
-		return false;
+	/** Puts a work on the Backlog's board, or takes it off. Undo puts the board back as it was. */
+	async function plan(card: EntryCard, on: boolean) {
+		const result = await change({ action: "plan", workId: card.workId, on });
+		if (!result) return;
+		const { undo } = result;
+		notify(on ? "Added to your plan" : "Taken off your plan", undo && { action: { label: "Undo", run: () => void api.changeBoard(undo).then(refresh) } });
 	}
-	return { change, queue, busy };
+	return { change, plan, busy };
 }
 
-/** Same actions on the shelf, a work and Quick Look. A reason is a regular Commonplace note. */
-export function Intent({ card, first = false, onMove, compact = false }: { card: EntryCard; first?: boolean; onMove?: () => void; compact?: boolean }) {
+/** On a work's page and in Quick Look: its place on your plan, and why you saved it (a regular Commonplace note). */
+function Intent({ card, compact = false }: { card: EntryCard; compact?: boolean }) {
 	const [draft, setDraft] = useState<string | null>(null);
-	const { queue, busy, change } = useIntent();
-	const queued = card.queueRank != null;
+	const { plan, busy, change } = useIntent();
 	const save = async () => {
 		if (draft?.trim() && !busy && (await change({ action: "reason", workId: card.workId, body: draft }))) setDraft(null);
-	};
-	const move = async (rank: "first" | "last" | null) => {
-		if (await queue(card, rank)) onMove?.();
 	};
 	if (draft !== null)
 		return (
@@ -101,14 +87,14 @@ export function Intent({ card, first = false, onMove, compact = false }: { card:
 			<div className="intent-actions">
 				{card.status === "backlog" && (
 					<>
-						{queued && !first && !compact && (
-							<button className="btn" disabled={busy} onClick={() => void move("first")}>
-								Move to front
-							</button>
-						)}
-						<button className={queued ? "intent-link" : "btn-primary"} disabled={busy} onClick={() => void move(queued ? null : "last")}>
-							{queued ? "Move to Saved" : "Add to queue"}
+						<button className={card.plan ? "intent-link" : "btn-primary"} disabled={busy} onClick={() => void plan(card, !card.plan)}>
+							{card.plan ? "Take off your plan" : "Add to plan"}
 						</button>
+						{card.plan && !compact && (
+							<Link className="intent-link" to="/backlog" search={{ show: card.workId }}>
+								Show on the board
+							</Link>
+						)}
 						<button className="intent-link" onClick={() => setDraft(card.reason ?? "")}>
 							{card.reason ? "Edit reason" : "Add reason"}
 						</button>
@@ -128,7 +114,5 @@ export function WorkIntent({ workId, compact = false }: { workId: string; compac
 	const library = useCollection();
 	const card = library.data?.cards.find((c) => c.workId === workId);
 	if (!card || (!card.reasonId && card.status !== "backlog")) return null;
-	const first =
-		card.queueRank != null && !library.data?.cards.some((c) => c.queueRank != null && pathOf(c) === pathOf(card) && c.queueRank < card.queueRank!);
-	return <Intent key={workId} card={card} compact={compact} first={first} />;
+	return <Intent key={workId} card={card} compact={compact} />;
 }

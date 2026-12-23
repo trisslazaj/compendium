@@ -1,8 +1,10 @@
 import { titleSortKey } from "../shared/title";
 export { titleSortKey } from "../shared/title";
 import { z } from "zod";
+import type { PlanPlace } from "../shared/board";
 import type { KindRegistry } from "../shared/kinds";
 import type { EntryCard, Kind, LibraryQuery, MediumGroup, Status as StatusT, TierCard, TierChange, TierGroup, TierSection } from "../shared/rpc";
+import { planPlaces } from "./board";
 import { getKinds } from "./customKinds";
 import { transaction, type Db } from "./db/database";
 import { EntryError, formatProgress, planTierMove, setTierRank, type EntryRow } from "./entries";
@@ -65,6 +67,8 @@ export interface CardContext {
 	kinds: KindRegistry;
 	groups: MediumGroup[];
 	groupOf: Map<string, string>;
+	/** Where the works on the board stand. */
+	places: Map<string, PlanPlace>;
 }
 
 export function cardContext(db: Db): CardContext {
@@ -72,15 +76,14 @@ export function cardContext(db: Db): CardContext {
 	const groups = mediumGroups(db, kinds);
 	const groupOf = new Map<string, string>();
 	for (const g of groups) for (const k of g.kinds) groupOf.set(k, g.id);
-	return { kinds, groups, groupOf };
+	return { kinds, groups, groupOf, places: planPlaces(db) };
 }
 
 export function toCard(r: CardRow, ctx: CardContext): EntryCard {
 	const cover = coverUrls({ id: r.work_id, cover_file: r.cover_file, updated_at: r.work_updated_at });
 	return {
 		entryId: r.id,
-		queueRank: r.queue_rank ?? null,
-		queuePath: r.queue_path ?? null,
+		plan: ctx.places.get(r.id) ?? null,
 		reasonId: r.reason_id ?? null,
 		reason: r.reason ?? null,
 		workId: r.work_id,

@@ -2,6 +2,8 @@
 // src/core/app.ts implements CoreApi; src/bun/index.ts registers it with Electrobun's RPC;
 // src/ui/rpc.ts calls it. Plain data only: everything here must survive JSON.
 
+import type { BoardChange, BoardView, PlanPlace } from "./board";
+
 // --- vocabulary ------------------------------------------------------------------
 
 /** The 12 kinds Compendium ships with. The source adapters only ever produce these. */
@@ -129,8 +131,8 @@ export interface Progress {
 
 /** Everything a cover card, the list view and Quick Look need. */
 export interface EntryCard {
-	queueRank?: number | null;
-	queuePath?: string | null;
+	/** Where it stands on the Backlog's board; null when it isn't on it. */
+	plan?: PlanPlace | null;
 	reasonId?: string | null;
 	reason?: string | null;
 	entryId: string;
@@ -400,7 +402,7 @@ export interface HomeView {
 	lately: LatelyDay[]; // the last 7 days (today included), newest first; at most 24 cards
 	/** The Diary has any days at all, so a quiet week still shows Lately's heading and its link. */
 	hasDiary: boolean;
-	upNext: EntryCard[]; // first explicit queue choices
+	upNext: EntryCard[]; // from the board: what you could start, then what follows something you're in the middle of
 }
 
 // --- the full diary (src/core/home.ts, getDiary) ---
@@ -946,13 +948,17 @@ export interface ClipMap {
 export type ClipResult = { ok: true; clip: ClipView } | { ok: false; error: string };
 
 export type IntentChange =
-	| { action: "queue"; workId: string; rank: "first" | "last" | number | null; path?: string | null }
+	| { action: "plan"; workId: string; on: boolean }
 	| { action: "reason"; workId: string; body: string }
 	| { action: "lead"; from: string; workId: string; body: string }
 	| { action: "reply"; from: string; body: string; workId?: string };
 
 export interface CoreApi {
-	changeIntent(p: IntentChange): Promise<{ ok: true; noteId?: string } | { ok: false; error: string }>;
+	/** `undo` puts the board back as it was (changeBoard takes it). */
+	changeIntent(p: IntentChange): Promise<{ ok: true; noteId?: string; undo?: BoardChange } | { ok: false; error: string }>;
+	// the Backlog's board (src/core/board.ts)
+	getBoard(p: Record<string, never>): Promise<BoardView>;
+	changeBoard(p: BoardChange): Promise<Result>;
 	// app and settings (M0)
 	getAppInfo(p: Record<string, never>): Promise<AppInfo>;
 	getSources(p: Record<string, never>): Promise<SourceStatus[]>;

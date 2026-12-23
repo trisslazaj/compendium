@@ -2,18 +2,18 @@
 // Shelves reuse the library's cards; the diary reads the events table (only changes made in the
 // app: an import's hundreds of "added" rows aren't something you did that day). Home's "Lately" is
 // the diary's last 7 days as a shelf of cards; the Diary page pages through all of it (getDiary).
-import { upNext } from "../shared/paths";
 import { z } from "zod";
 import { UNIT_PLURAL, type KindRegistry } from "../shared/kinds";
-import type { DiaryDay, DiaryLine, DiaryPage, HomeBanner, HomeView, Kind, KindInfo, LatelyDay, Progress, Status, Unit } from "../shared/rpc";
+import type { DiaryDay, DiaryLine, DiaryPage, EntryCard, HomeBanner, HomeView, Kind, KindInfo, LatelyDay, Progress, Status, Unit } from "../shared/rpc";
 import { getKinds } from "./customKinds";
 import type { Db } from "./db/database";
 import { systemClock, todayLocal, type Clock } from "./db/time";
 import { formatProgress } from "./entries";
-import { CARD_SELECT, cardContext, mediumGroups, toCard, type CardRow } from "./library";
+import { CARD_SELECT, cardContext, mediumGroups, toCard, type CardContext, type CardRow } from "./library";
 import { coverUrls } from "./works";
 
 const SHELF = 24;
+const UP_NEXT = 5;
 /** Lately covers this many local calendar days, today included. */
 const LATELY_DAYS = 7;
 /** A Diary page is whole days, at least this many lines (fewer only at the very start of your history). */
@@ -34,8 +34,20 @@ export function getHome(db: Db, clock: Clock = systemClock): HomeView {
 		// Whether the Diary shows anything: a week with lines proves it; otherwise look for its newest
 		// day with the same walk the Diary page does.
 		hasDiary: week.length > 0 || !diaryDays(db, null, null, clock).next().done,
-		upNext: upNext((db.query(`${CARD_SELECT} WHERE e.status = 'backlog' AND e.queue_rank IS NOT NULL`).all() as CardRow[]).map((r) => toCard(r, ctx)), 5),
+		upNext: upNext(db, ctx),
 	};
+}
+
+/** From the board: works you could start now, then the ones right after something you're in the middle of. */
+function upNext(db: Db, ctx: CardContext): EntryCard[] {
+	const card = db.query(`${CARD_SELECT} WHERE e.id = ? AND e.status = 'backlog'`);
+	const places = [...ctx.places].filter(([, p]) => p.ready || p.soon).sort(([, a], [, b]) => Number(b.ready) - Number(a.ready));
+	const next: EntryCard[] = [];
+	for (const [id] of places) {
+		const row = card.get(id) as CardRow | null;
+		if (row && next.push(toCard(row, ctx)) === UP_NEXT) break;
+	}
+	return next;
 }
 
 /** The banner's details for one entry: one row, read only for the first Continue card. */

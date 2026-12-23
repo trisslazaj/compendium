@@ -1,6 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import { openDatabase, transaction } from "../src/core/db/database";
 import { migrate } from "../src/core/db/migrate";
+import { addToBoard } from "../src/core/board";
 import * as entries from "../src/core/entries";
 import { dayLabel, getDiary, getHome } from "../src/core/home";
 import { changeIntent } from "../src/core/intent";
@@ -50,55 +51,14 @@ function setup() {
 	return { db, clock, ctx, add, update, bump };
 }
 
-describe("saved works and queue", () => {
-	test("either fork can be picked and moving one away keeps its sibling at the front", () => {
-		const { db, clock, add } = setup();
-		const ctx = { db, clock, dataDir: "" };
-		const first = add("A", "book", "backlog");
-		const second = add("B", "book", "backlog");
-		const later = add("C", "book", "backlog");
-		for (const {workId} of [first,second,later]) changeIntent(ctx, {action: "queue", workId, rank: workId === later.workId ? 2 : 1});
-		const choose = (rng: number) => pick(db, {from:"backlog",pool:"queue"}, {rng: () => rng}).pick?.card.title;
-		expect(choose(0)).toBe("A");
-		expect(choose(0.999)).toBe("B");
-		changeIntent(ctx, {action: "queue", workId: first.workId, rank: "last"});
-		expect(choose(0)).toBe("B");
-		expect(getHome(db,clock).upNext.map((c) => c.title)).toEqual(["B","C","A"]);
-	});
-
-	test("parallel paths advance independently and preserve custom ordering", () => {
-		const { db, clock, add, update } = setup();
-		const ctx = { db, clock, dataDir: "" };
-		const book = add("Dune", "book", "backlog"),
-			comic = add("Monster", "manga", "backlog"),
-			game = add("Hades", "game", "backlog");
-		for (const work of [book, comic, game]) expect(changeIntent(ctx, { action: "queue", workId: work.workId, rank: "last" }).ok).toBe(true);
-		const next = () => getHome(db, clock).upNext.map((c) => c.title);
-		expect(next()).toEqual(["Dune", "Hades", "Monster"]);
-		const view = pick(db, { from: "backlog" });
-		expect(view.mix?.map((p) => [p.name, p.count])).toEqual([
-			["Reading", 2],
-			["Playing", 1],
-		]);
-		expect(view.pick?.card.title).not.toBe("Monster");
-		expect(pick(db, { from: "backlog", prefer: game.entryId }).pick?.card.title).toBe("Hades");
-		changeIntent(ctx, { action: "queue", workId: comic.workId, rank: "first" });
-		expect(next()).toEqual(["Monster", "Hades", "Dune"]);
-		changeIntent(ctx, { action: "queue", workId: book.workId, rank: 0.5, path: "Weekends" });
-		expect(next()).toEqual(["Monster", "Dune", "Hades"]);
-		expect(getHome(db, clock).upNext[1]?.queuePath).toBe("Weekends");
-		update(book.entryId, { status: "in_progress" });
-		expect(entries.getEntryRow(db, book.entryId)?.queue_path).toBeNull();
-		expect(next()).toEqual(["Monster", "Hades"]);
-	});
-
-	test("Home and Pick share the queue. Starting a work keeps its reason and releases its place", () => {
+describe("saved works and your plan", () => {
+	test("Now and Pick share the plan. Starting a work keeps its reason and its place on the board", () => {
 		const { db, clock, add, update } = setup();
 		const ctx = { db, clock, dataDir: "" };
 		const { workId, entryId } = add("Drive", "movie", "backlog");
 		add("Roma", "movie", "backlog");
 		expect(pick(db, { from: "backlog" }).fits).toBe(2);
-		expect(changeIntent(ctx, { action: "queue", workId, rank: "first" }).ok).toBe(true);
+		expect(changeIntent(ctx, { action: "plan", workId, on: true }).ok).toBe(true);
 		expect(changeIntent(ctx, { action: "reason", workId, body: "For the soundtrack" }).ok).toBe(true);
 		expect(getHome(db, clock).upNext[0]?.reason).toBe("For the soundtrack");
 		expect(pick(db, { from: "backlog" }).fits).toBe(1);
@@ -106,10 +66,9 @@ describe("saved works and queue", () => {
 		expect(pick(db, { from: "backlog", pool: "saved" }).pick?.card.title).toBe("Roma");
 		update(entryId, { status: "in_progress" });
 		expect(getHome(db, clock).upNext).toEqual([]);
-		expect(changeIntent(ctx, { action: "queue", workId, rank: "last" }).ok).toBe(false);
 		const matches = listLibrary(db, { status: "all", q: "soundtrack", sort: "updated" }).cards;
 		expect(matches.map((c) => c.workId)).toEqual([workId]);
-		expect(matches[0]?.queueRank).toBeNull();
+		expect(matches[0]?.plan?.ready).toBe(true);
 	});
 
 	test("a reply and a trail preserve neutral links, the original reason and the direction", () => {
@@ -144,7 +103,7 @@ describe("home", () => {
 		expect(getHome(db, clock)).toEqual({ empty: true, continue: [], banner: null, lately: [], hasDiary: false, upNext: [] });
 	});
 
-	test("shelves: continue by last update, up next only by explicit queue order", () => {
+	test("shelves: continue by last update, up next only what you put on the board", () => {
 		const { db, clock, add, update } = setup();
 		const berserk = add("Berserk", "manga", "in_progress");
 		const frieren = add("Frieren", "anime", "in_progress");
@@ -154,8 +113,8 @@ describe("home", () => {
 		const first = add("Iron Gold", "book", "backlog");
 		const second = add("Elden Ring", "game", "backlog");
 		expect(getHome(db, clock).upNext).toEqual([]);
-		db.query("UPDATE entries SET queue_rank = 2 WHERE id = ?").run(first.entryId);
-		db.query("UPDATE entries SET queue_rank = 1 WHERE id = ?").run(second.entryId);
+		addToBoard(db, second.entryId);
+		addToBoard(db, first.entryId);
 		update(berserk.entryId, { note: "RIP Miura" }); // touched last, so first on the shelf
 
 		const home = getHome(db, clock);

@@ -93,15 +93,18 @@ describe("migrations", () => {
 		expect(r).toEqual({
 			from: 0,
 			to: LATEST_SCHEMA_VERSION,
-			applied: ["001_init", "002_defaults", "003_work_details", "004_open_kinds", "005_tier_rank", "006_commonplace", "007_clip_relations", "008_intent", "009_paths"],
+			applied: ["001_init", "002_defaults", "003_work_details", "004_open_kinds", "005_tier_rank", "006_commonplace", "007_clip_relations", "008_intent", "009_paths", "010_board", "011_queue_to_board"],
 		});
-		expect(LATEST_SCHEMA_VERSION).toBe(9);
+		expect(LATEST_SCHEMA_VERSION).toBe(11);
 		expect((db.query("PRAGMA table_info(entries)").all() as { name: string; type: string }[]).find((c) => c.name === "tier_rank")).toMatchObject({ type: "REAL" });
 		const tables = (db.query("SELECT name FROM sqlite_master WHERE type IN ('table') ORDER BY name").all() as { name: string }[])
 			.map((t) => t.name)
 			.filter((n) => !n.startsWith("works_fts_") && !n.startsWith("clips_fts_") && !n.startsWith("sqlite_"));
 		expect(tables).toEqual([
 			"api_cache",
+			"board_bits",
+			"board_lines",
+			"board_nodes",
 			"clip_relations",
 			"clip_works",
 			"clips",
@@ -124,7 +127,7 @@ describe("migrations", () => {
 		const triggers = (db.query("SELECT name FROM sqlite_master WHERE type = 'trigger' ORDER BY name").all() as { name: string }[]).map(
 			(t) => t.name,
 		);
-		expect(triggers).toEqual(["clip_relations_clip_ad", "clip_relations_entry_ad", "clips_fts_ad", "clips_fts_ai", "clips_fts_au", "dequeue_after_start", "works_fts_ad", "works_fts_ai", "works_fts_au"]);
+		expect(triggers).toEqual(["clip_relations_clip_ad", "clip_relations_entry_ad", "clips_fts_ad", "clips_fts_ai", "clips_fts_au", "works_fts_ad", "works_fts_ai", "works_fts_au"]);
 	});
 
 	test("running again is a no-op", () => {
@@ -169,7 +172,7 @@ describe("migrations", () => {
 			migrate(db);
 			insertWork(db);
 			// Pretend 007 is new: undo it and forget it, so the next migrate() has something to apply.
-			db.exec("DROP TRIGGER dequeue_after_start; ALTER TABLE entries DROP COLUMN queue_path; ALTER TABLE entries DROP COLUMN queue_rank; DROP INDEX one_reason_per_work; ALTER TABLE clip_works DROP COLUMN is_reason;");
+			db.exec("DROP TABLE board_lines; DROP TABLE board_nodes; DROP TABLE board_bits; DROP INDEX one_reason_per_work; ALTER TABLE clip_works DROP COLUMN is_reason;");
 			db.exec("DROP TRIGGER clip_relations_clip_ad; DROP TRIGGER clip_relations_entry_ad; DROP TABLE clip_relations;");
 			db.exec("DELETE FROM schema_version WHERE version >= 7");
 			let snap: string | null = null;

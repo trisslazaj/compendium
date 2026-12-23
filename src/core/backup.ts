@@ -6,6 +6,7 @@ import { isAbsolute, join } from "node:path";
 import { strFromU8, strToU8 } from "fflate";
 import { isDate } from "../shared/dates";
 import type { BackupInfo, CoreApi } from "../shared/rpc";
+import { carryQueue, type QueuedEntry } from "./board";
 import { CLIPS_DIR, isClipFileName, MAX_CLIP_IMAGE_BYTES } from "./clips";
 import { isCoverFileName, makeMissingThumbnails, sniffImage } from "./covers";
 import { adoptLibraryKinds } from "./customKinds";
@@ -37,7 +38,8 @@ export interface BackupService extends Pick<CoreApi, "exportCompendium" | "backu
  * The backup file's own format. Still 1: a newer schema only adds tables and columns, which an older
  * app never reads (and it refuses a backup from a newer schema anyway), and older files restore here
  * with the tables they have. Clips (schema 6) added two tables and a clips/ folder, and their
- * relations (schema 7) one more table, nothing more.
+ * relations (schema 7) one more table. The board (schema 10) added three, and took over from two
+ * columns on entries; a file from before it has its Up next put on the board as it restores.
  */
 export const FORMAT_VERSION = 1;
 const KEEP_DAYS = 30;
@@ -45,7 +47,7 @@ const MAX_BACKUP_BYTES = 500 * 1024 * 1024;
 
 /**
  * Every table a backup holds, parents before children (insert order; delete runs in reverse). A
- * backup from before a table existed (clips before schema 6, their relations before schema 7) simply
+ * backup from before a table existed (clips before schema 6, their relations before schema 7, the board before 10) simply
  * has none of its rows.
  */
 export const BACKUP_TABLES = [
@@ -60,6 +62,9 @@ export const BACKUP_TABLES = [
 	"clips",
 	"clip_works",
 	"clip_relations",
+	"board_bits",
+	"board_nodes",
+	"board_lines",
 	"settings",
 ] as const;
 type Table = (typeof BACKUP_TABLES)[number];
@@ -103,6 +108,9 @@ export function snapshot(db: Db, appVersion: string, clock?: Clock): BackupFile 
 		clip_works: all("SELECT * FROM clip_works ORDER BY rowid"),
 // In rowid order: the order notes were related in.
 clip_relations: all("SELECT * FROM clip_relations ORDER BY rowid"),
+		board_bits: all("SELECT * FROM board_bits ORDER BY rowid"),
+		board_nodes: all("SELECT * FROM board_nodes ORDER BY rowid"),
+		board_lines: all("SELECT * FROM board_lines ORDER BY rowid"),
 		settings: all("SELECT * FROM settings ORDER BY key").filter((s) => !PRIVATE_SETTING.test(String(s.key))),
 	};
 }
@@ -254,6 +262,14 @@ export function validateBackup(data: unknown, schemaVersion: number): BackupFile
 	return d as BackupFile;
 }
 
+/** Up next in a backup from schema 8 or 9, where it was two columns on each entry. */
+function oldQueue(backup: BackupFile): QueuedEntry[] {
+	const kinds = new Map(backup.works.map((w) => [w.id, String(w.kind)]));
+	return backup.entries
+		.filter((e) => e.status === "backlog" && typeof e.queue_rank === "number")
+		.map((e) => ({ id: String(e.id), kind: kinds.get(e.work_id!) ?? "", rank: Number(e.queue_rank), path: e.queue_path == null ? null : String(e.queue_path) }));
+}
+
 /**
  * Replaces the library with a backup's rows, in one transaction: either all of it lands or none.
  * The database stays open and cover files stay on disk. Your backup folder choice is kept.
@@ -288,6 +304,7 @@ export function restoreRows(db: Db, backup: BackupFile): void {
 				stmt.run(...(cols.map((c) => row[c] ?? null) as (string | number | null)[]));
 			}
 		}
+		if (!backup.board_nodes.length) carryQueue(db, oldQueue(backup));
 		for (const s of keep) {
 			db.query("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(s.key, s.value);
 		}

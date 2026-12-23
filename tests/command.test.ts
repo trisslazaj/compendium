@@ -606,7 +606,8 @@ describe("running and undoing", () => {
 		const hit: CommandPick = { hit: { source: "openlibrary", sourceId: "OL1", kind: "book", title: "Blood Meridian" } };
 		const result = await run("save Blood Meridian because the language", hit);
 		if (!result.ok) throw Error(result.error);
-		expect(db.query("SELECT status, queue_rank FROM entries").get()).toEqual({ status: "backlog", queue_rank: null });
+		expect(db.query("SELECT status FROM entries").get()).toEqual({ status: "backlog" });
+		expect(db.query("SELECT * FROM board_nodes").get()).toBeNull();
 		expect(db.query("SELECT body FROM clips").get()).toEqual({ body: "the language" });
 		expect(commands.undo({ token: result.undo! }).ok).toBe(true);
 		expect(db.query("SELECT * FROM entries").get()).toBeNull();
@@ -614,15 +615,16 @@ describe("running and undoing", () => {
 	});
 
 	test("queue accepts a private reason and undoes both changes together", async () => {
-		const { db, plan, run, row, ids, commands } = library();
+		const { db, plan, run, ids, commands } = library();
 		expect(plan("save blood meridian because a private memory").search?.query).toBe("blood meridian");
 		const result = await run("queue mr. robot because the soundtrack");
 		if (!result.ok) throw Error(result.error);
-		expect(row(ids.robot).queue_rank).toBeNumber();
+		expect(db.query("SELECT entry_id FROM board_nodes").get()).toEqual({ entry_id: ids.robot });
+		expect(plan("queue mr. robot").problem).toBe("Already on your plan.");
 		expect(db.query("SELECT body FROM clips").get()).toEqual({ body: "the soundtrack" });
 		expect(plan("save mr. robot because a second reason").problem).toContain("Already has");
 		expect(commands.undo({ token: result.undo! }).ok).toBe(true);
-		expect(row(ids.robot).queue_rank).toBeNull();
+		expect(db.query("SELECT * FROM board_nodes").get()).toBeNull();
 		expect(db.query("SELECT body FROM clips").get()).toBeNull();
 	});
 

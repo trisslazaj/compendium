@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { pathOf } from "../../shared/paths";
+import { placeName } from "../../shared/board";
 import { readPick } from "../../shared/command";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { isBuiltinKind } from "../../shared/kinds";
@@ -30,7 +30,7 @@ type From = PickFrom | "new";
 
 type Source = Exclude<From, "backlog"> | NonNullable<PickQuery["pool"]>;
 const SOURCE_LABEL: Record<Source, string> = {
-	queue: "Up next",
+	queue: "Your plan",
 	saved: "Saved",
 	all: "Entire Backlog",
 	paused: "Something I Paused",
@@ -215,7 +215,7 @@ export function PickPage() {
 		body =
 			filters.from === "backlog" && !view.pool && (view.queued || filters.pool) && filters.pool !== "all" ? (
 				<Empty
-					title={filters.pool === "saved" ? "Nothing in Saved here" : "Nothing queued here"}
+					title={filters.pool === "saved" ? "Nothing in Saved here" : "Nothing on your plan here"}
 					text="Try another source."
 					retry={() => setFilters({ pool: "all", group: null, genre: null, length: null, decade: null })}
 					retryLabel="Entire Backlog"
@@ -367,7 +367,7 @@ function LibraryPick({
 					{view.mix?.map(({ name, count, next }) => (
 						<button
 							key={name}
-							className={"mix-bar" + (pathOf(card) === name ? " current" : "")}
+							className={"mix-bar" + (placeName(card) === name ? " current" : "")}
 							disabled={!next}
 							title={next ? "Pick from " + name : "No more unseen matches in " + name}
 							onClick={() => onAnother(card.entryId, next)}
@@ -390,7 +390,7 @@ function LibraryPick({
 								</button>
 							)}
 							<Link className="thread-link" to="/backlog">
-								Edit queue ↗
+								Open the board ↗
 							</Link>
 						</div>
 					)}

@@ -1,7 +1,9 @@
 import { z } from "zod";
 import { dateProblem } from "../shared/dates";
 import { nextProgress } from "../shared/progress";
+import type { BoardChange } from "../shared/board";
 import type { EntryPatch, EntryView, HistoryEvent, Progress } from "../shared/rpc";
+import { takeOffBoard } from "./board";
 import { getKinds } from "./customKinds";
 import { transaction, type Db } from "./db/database";
 import { nowIso, systemClock, todayLocal, type Clock } from "./db/time";
@@ -46,8 +48,6 @@ export interface EntryRow {
 	updated_at: string;
 	/** Your order inside its tier row; NULL = unranked (after the ranked ones, by title). See planTierMove. */
 	tier_rank: number | null;
-	queue_rank?: number | null;
-	queue_path?: string | null;
 }
 
 export class EntryError extends Error {
@@ -457,8 +457,11 @@ export function startReread(ctx: Ctx, entryId: string): EntryView {
 }
 
 /** Deletes the entry and its history. The work stays until garbage collection. */
-export function deleteEntry(db: Db, entryId: string): void {
+/** Deletes an entry. Its place on the board closes up; the change returned puts that place back once the entry is back. */
+export function deleteEntry(db: Db, entryId: string): BoardChange {
+	const place = takeOffBoard(db, entryId);
 	db.query("DELETE FROM entries WHERE id = ?").run(entryId);
+	return place;
 }
 
 // --- order inside a tier -------------------------------------------------------------

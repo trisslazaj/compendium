@@ -8,7 +8,7 @@ import { ContinueBanner } from "../components/ContinueBanner";
 import { Cover } from "../components/Cover";
 import { Horizon } from "../components/Horizon";
 import { Bookmark } from "../components/Bookmark";
-import { pathOf } from "../../shared/paths";
+import { placeName } from "../../shared/board";
 import { PageChrome } from "../components/Shell";
 import { useEntryKeys } from "../lib/cardKeys";
 import { setMorphTarget, useReflow } from "../lib/motion";
@@ -51,15 +51,7 @@ export function HomePage() {
 			...day,
 			cards: day.cards.map((c) => ({ ...c, key: `lately-${day.day}-${c.workId}` })),
 		}));
-		// Keep alternatives adjacent while retaining the order of the first choice on each path.
-		const slots = new Map<string, Item[]>();
-		for (const item of keyed(d?.upNext)) {
-			const slot = JSON.stringify([pathOf(item), item.queueRank]);
-			if (!slots.has(slot)) slots.set(slot, []);
-			slots.get(slot)!.push(item);
-		}
-		const upNext = [...slots.values()].flatMap((slot) => slot.map((c, i) => ({ ...c, alternative: i > 0 })));
-		return { banner, cont: banner ? cont.slice(1) : cont, lately, upNext };
+		return { banner, cont: banner ? cont.slice(1) : cont, lately, upNext: keyed(d?.upNext) };
 	}, [d]);
 	// A card that changes shelf (finished, started) slides to its new place; a new work in the
 	// banner trades places with it (theme.css cross-fades the rest of the banner).
@@ -218,8 +210,8 @@ export function HomePage() {
 									</h2>
 									<div className="next-index">
 										{shelves.upNext.map((c) => (
-											<button key={c.key} className={c.alternative ? "next-fork" : undefined} {...sel.bind(c.key)}>
-												<small>{c.alternative ? "or" : pathOf(c)}</small>
+											<button key={c.key} {...sel.bind(c.key)}>
+												<small>{c.plan?.after ? `After ${c.plan.after}` : placeName(c)}</small>
 												<b>{c.title}</b>
 												{c.reason && <em>{c.reason}</em>}
 											</button>

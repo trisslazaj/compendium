@@ -51,6 +51,8 @@ import type {
 	Unit,
 } from "../shared/rpc";
 import { ClipError, createClip, deleteClip, getClip, getClipRow, type ClipsCtx } from "./clips";
+import type { BoardChange } from "../shared/board";
+import { changeBoard, onBoard, takeOffBoard } from "./board";
 import { changeIntent } from "./intent";
 import { getKinds } from "./customKinds";
 import { transaction, type Db } from "./db/database";
@@ -163,7 +165,7 @@ const ASK: Record<CommandAction, string> = {
 	rate: "Type a title, then a rating from 1 to 5 stars.",
 	love: "Type a title to give it a ♥.",
 	unlove: "Type a title to take its ♥ away.",
-	queue: "Choose something for Up Next.",
+	queue: "Choose something for your plan.",
 	save: "Type a title, then an optional reason.",
 	add: "Type a title to add to your Backlog.",
 	hold: "Type a title to put On Hold.",
@@ -237,9 +239,8 @@ type UndoRecord =
 			token: string;
 			entryId: string;
 			added: boolean;
-			before: number | null;
-			after: number | null;
-			path: string | null;
+			/** The command put it on the board. */
+			planned: boolean;
 			updatedAt: string;
 			noteId?: string;
 			noteAt?: string;
@@ -261,6 +262,8 @@ type UndoRecord =
 					events: StoredRow[];
 					/** Import items that pointed at it (the delete set them to NULL). */
 					importItems: string[];
+					/** Its place on the board. */
+					place: BoardChange;
 			  }
 	  ))
 	| {
@@ -607,7 +610,7 @@ export function createCommands(deps: CommandDeps): Commands {
 	function preview(effect: Effect): { line: string; effect: CommandEffect } | { problem: string } {
 		try {
 			if (effect.type === "collect") {
-				const change = effect.queue ? "Add to queue" : "Save for later";
+				const change = effect.queue ? "Add to plan" : "Save for later";
 				const text = effect.reason ? change + " · " + effect.reason : change;
 				return { line: named(effect.name) + " · " + text, effect: { ...effect.name, changes: [{ text }], danger: false } };
 			}
@@ -902,9 +905,9 @@ export function createCommands(deps: CommandDeps): Commands {
 			else if (collecting) {
 				if (row.status !== "backlog") problem = "Already in your library · " + STATUS_NAME[row.status];
 				else if (reason && row.reason_id) problem = "Already has a reason. Edit it in Backlog.";
-				else if (!reason && (cmd.action === "save" || row.queue_rank != null))
-					problem = cmd.action === "queue" ? "Already queued." : "Already saved. Add a reason with “because”.";
-				else effect = { type: "collect", name, target: { workId: row.work_id }, queue: cmd.action === "queue" && row.queue_rank == null, reason };
+				else if (!reason && (cmd.action === "save" || onBoard(db, row.id)))
+					problem = cmd.action === "queue" ? "Already on your plan." : "Already saved. Add a reason with “because”.";
+				else effect = { type: "collect", name, target: { workId: row.work_id }, queue: cmd.action === "queue" && !onBoard(db, row.id), reason };
 			} else if (cmd.action === "open") effect = { type: "open", workId: row.work_id, name };
 			else if (cmd.action === "delete") effect = { type: "remove", entryId: row.id, name };
 			else effect = { type: "entry", entryId: row.id, name, kind: row.kind, steps };
@@ -971,6 +974,7 @@ export function createCommands(deps: CommandDeps): Commands {
 			for (const ev of u.events) putBack("events", ev);
 			const link = db.query("UPDATE import_items SET entry_id = ? WHERE id = ? AND entry_id IS NULL");
 			for (const id of u.importItems) link.run(u.entryId, id);
+			changeBoard(db, u.place);
 		});
 		last = null;
 		return { ok: true };
@@ -1002,7 +1006,7 @@ export function createCommands(deps: CommandDeps): Commands {
 				try {
 					const recorded = transaction(db, () => {
 						if (effect.queue) {
-							const r = changeIntent(clipsCtx, { action: "queue", workId, rank: "last" });
+							const r = changeIntent(clipsCtx, { action: "plan", workId, on: true });
 							if (!r.ok) throw new Error(r.error);
 						}
 						let noteId: string | undefined;
@@ -1011,9 +1015,9 @@ export function createCommands(deps: CommandDeps): Commands {
 							if (!r.ok) throw new Error(r.error);
 							noteId = r.noteId;
 						}
-						return { noteId, noteAt: noteId ? getClipRow(db, noteId)?.updated_at : undefined, after: libRowForWork(workId)!.queue_rank ?? null };
+						return { noteId, noteAt: noteId ? getClipRow(db, noteId)?.updated_at : undefined };
 					});
-					last = { type: "collect", token: ulid(), entryId: row.id, added, path: row.queue_path ?? null, before: row.queue_rank ?? null, updatedAt: row.updated_at, ...recorded };
+					last = { type: "collect", token: ulid(), entryId: row.id, added, planned: effect.queue, updatedAt: row.updated_at, ...recorded };
 					return { ok: true, message: plan.preview, undo: last.token, open: null };
 				} catch (e) {
 					return { ok: false, error: (added ? "Saved to Backlog. " : "") + refusal(e) };
@@ -1041,8 +1045,7 @@ export function createCommands(deps: CommandDeps): Commands {
 					const entry = db.query("SELECT rowid AS _rowid, * FROM entries WHERE id = ?").get(effect.entryId) as StoredRow;
 					const events = db.query("SELECT rowid AS _rowid, * FROM events WHERE entry_id = ? ORDER BY rowid").all(effect.entryId) as StoredRow[];
 					const importItems = (db.query("SELECT id FROM import_items WHERE entry_id = ?").all(effect.entryId) as { id: string }[]).map((r) => r.id);
-					entries.deleteEntry(db, effect.entryId);
-					return { entry, events, importItems };
+					return { entry, events, importItems, place: entries.deleteEntry(db, effect.entryId) };
 				});
 				last = { type: "removed", token: ulid(), entryId: effect.entryId, title: named(effect.name), ...gone };
 				return { ok: true, message: `Removed ${named(effect.name)} from your library`, undo: last.token, open: null };
@@ -1103,12 +1106,12 @@ export function createCommands(deps: CommandDeps): Commands {
 				const row = entries.getEntryRow(db, u.entryId);
 				const changedNote =
 					u.noteId && (getClipRow(db, u.noteId)?.updated_at !== u.noteAt || db.query("SELECT 1 FROM clip_relations WHERE a=? OR b=?").get(u.noteId, u.noteId));
-				if (!row || changedNote || row.updated_at !== u.updatedAt || row.queue_rank !== u.after || (row.queue_path ?? null) !== u.path)
+				if (!row || changedNote || row.updated_at !== u.updatedAt)
 					return { ok: false, error: "This save changed. Keeping your edits." };
 				transaction(db, () => {
 					if (u.noteId) deleteClip(clipsCtx, u.noteId);
 					if (u.added) entries.deleteEntry(db, u.entryId);
-					else db.query("UPDATE entries SET queue_rank=? WHERE id=?").run(u.before, u.entryId);
+					else if (u.planned) takeOffBoard(db, u.entryId);
 				});
 				last = null;
 				return { ok: true };
@@ -1144,9 +1147,7 @@ export function createCommands(deps: CommandDeps): Commands {
 					   progress_unit = $progress_unit, progress_text = $progress_text, rating = $rating,
 					   rating_provisional = $rating_provisional, loved = $loved, why = $why, note = $note, owned = $owned,
 					   started_on = $started_on, finished_on = $finished_on, times_completed = $times_completed,
-					   status_changed_at = $status_changed_at, updated_at = $updated_at, tier_rank = $tier_rank,
-					   queue_path = CASE WHEN status <> 'backlog' AND $status = 'backlog' THEN $queue_path ELSE queue_path END,
-					   queue_rank = CASE WHEN status <> 'backlog' AND $status = 'backlog' THEN $queue_rank ELSE queue_rank END
+					   status_changed_at = $status_changed_at, updated_at = $updated_at, tier_rank = $tier_rank
 					 WHERE id = $id`,
 				).run({
 					id: b.id,
@@ -1167,8 +1168,6 @@ export function createCommands(deps: CommandDeps): Commands {
 					status_changed_at: b.status_changed_at,
 					updated_at: b.updated_at,
 					tier_rank: b.tier_rank,
-					queue_rank: b.queue_rank ?? null,
-					queue_path: b.queue_path ?? null,
 				});
 			});
 			last = null;

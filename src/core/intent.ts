@@ -1,17 +1,13 @@
 import { z } from "zod";
 import type { IntentChange } from "../shared/rpc";
+import { addToBoard, takeOffBoard } from "./board";
 import { createClip, relateClips, updateClip, type ClipsCtx } from "./clips";
 import { transaction } from "./db/database";
 
 const id = z.string().min(1).max(64);
 const body = z.string().trim().min(1, "Write a few words first.").max(50000);
 const input = z.discriminatedUnion("action", [
-	z.object({
-		action: z.literal("queue"),
-		workId: id,
-		rank: z.union([z.enum(["first", "last"]), z.number().finite()]).nullable(),
-		path: z.string().trim().min(1).max(48).nullable().optional(),
-	}),
+	z.object({ action: z.literal("plan"), workId: id, on: z.boolean() }),
 	z.object({ action: z.literal("reason"), workId: id, body }),
 	z.object({ action: z.literal("lead"), workId: id, from: id, body }),
 	z.object({ action: z.literal("reply"), workId: id.optional(), from: id, body }),
@@ -23,28 +19,10 @@ export function changeIntent(ctx: ClipsCtx, raw: IntentChange) {
 	try {
 		const p = input.parse(raw);
 		return transaction(db, () => {
-			if (p.action === "queue") {
-				const rank =
-					typeof p.rank === "string"
-						? (
-								db
-									.query(
-										p.rank === "first"
-											? "SELECT coalesce(min(queue_rank),0)-1 AS rank FROM entries"
-											: "SELECT coalesce(max(queue_rank),0)+1 AS rank FROM entries",
-									)
-									.get() as { rank: number }
-							).rank
-						: p.rank;
-				const result = db
-					.query(
-						`UPDATE entries SET queue_rank = ?,
-					queue_path = CASE WHEN ? THEN queue_path ELSE ? END
-					WHERE work_id = ? AND status = 'backlog'`,
-					)
-					.run(rank, Number(rank !== null && p.path === undefined), rank === null ? null : (p.path ?? null), p.workId);
-				if (!result.changes) throw new Error("Only works in Backlog can be queued.");
-				return { ok: true as const };
+			if (p.action === "plan") {
+				const entry = db.query("SELECT id FROM entries WHERE work_id = ?").get(p.workId) as { id: string } | null;
+				if (!entry) throw new Error("Save the work first.");
+				return { ok: true as const, undo: p.on ? addToBoard(db, entry.id) : takeOffBoard(db, entry.id) };
 			}
 			let noteId: string;
 			if (p.action === "reply") {

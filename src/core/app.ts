@@ -27,6 +27,7 @@ import * as relations from "./relations";
 import type { ImportOrigin } from "../shared/rpc";
 import { listRoughlyWhen, setRoughDate } from "./roughlyWhen";
 import { createCommands } from "./command";
+import { changeBoard, readBoard } from "./board";
 import { changeIntent } from "./intent";
 import { createClipService, linkInClip } from "./clips";
 
@@ -498,6 +499,15 @@ export function createCore(deps: CoreDeps): CoreApi {
 		// --- clips (commonplace) (src/core/clips.ts) ---------------------------------------------
 		// A note is a clip in the code. Each call answers { ok } or a sentence; Undo reaches the last delete.
 
+		getBoard: async () => readBoard(db),
+		changeBoard: async (p) => {
+			try {
+				changeBoard(db, p);
+				return { ok: true };
+			} catch (e) {
+				return { ok: false, error: e instanceof Error ? e.message : String(e) };
+			}
+		},
 		changeIntent: async (p) => changeIntent({ db, dataDir: deps.app.dataDir, clock: deps.clock }, p),
 		listClips: (p) => clips.listClips(p),
 		clipsForWork: (p) => clips.clipsForWork(p),

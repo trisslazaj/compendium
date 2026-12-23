@@ -1,4 +1,4 @@
-import { defaultPath } from "../shared/paths";
+import { defaultPath } from "../shared/board";
 import { z } from "zod";
 import type { PickLength, PickQuery, PickView, WorkDetails } from "../shared/rpc";
 import type { Db } from "./db/database";
@@ -207,12 +207,12 @@ export function pick(db: Db, raw: PickQuery, deps: { rng?: () => number; now?: (
 	const taste = tasteOf(items);
 
 	const groupKinds = q.group ? new Set(ctx.groups.find((g) => g.id === q.group)?.kinds ?? []) : null;
-	const queued = q.from === "backlog" && items.some((i) => i.row.status === "backlog" && i.row.queue_rank != null);
+	const queued = q.from === "backlog" && items.some((i) => i.row.status === "backlog" && ctx.places.has(i.row.id));
 	const source = q.from === "backlog" ? (q.pool ?? (queued ? "queue" : "all")) : "all";
 	const pool = items.filter(
 		(i) =>
 			STATUSES[q.from].includes(i.row.status) &&
-			(source === "all" || (source === "queue") === (i.row.queue_rank != null)) &&
+			(source === "all" || (source === "queue") === ctx.places.has(i.row.id)) &&
 			(!groupKinds || groupKinds.has(i.row.kind)) &&
 			// An old favourite is one you rated ★★★★ or more, or gave a ♥.
 			(q.from !== "again" || (i.row.rating ?? 0) >= 8 || i.row.loved === 1),
@@ -249,13 +249,12 @@ export function pick(db: Db, raw: PickQuery, deps: { rng?: () => number; now?: (
 	const scored = left
 		.map((i) => ({ i, s: q.from === "again" ? fitAgain(i, now) : fit(i, taste) }))
 		.sort((a, b) => b.s - a.s || a.i.row.title.localeCompare(b.i.row.title) || a.i.row.id.localeCompare(b.i.row.id));
-	// Each queue has its own front. A second book can be drawn once the first
-	// has been seen, even when the user is still choosing a game.
-	const path = (i: Item) => i.row.queue_path ?? defaultPath(i.row.kind);
-	const order = source === "queue" ? [...scored].sort((a, b) => a.i.row.queue_rank! - b.i.row.queue_rank! || a.i.row.id.localeCompare(b.i.row.id)) : scored;
-	const fronts = new Map<string, (typeof order)[number]>();
-	for (const x of order) if (!fronts.has(path(x.i))) fronts.set(path(x.i), x);
-	const draw = source === "queue" ? scored.filter((x) => fronts.get(path(x.i))?.i.row.queue_rank === x.i.row.queue_rank) : scored;
+	// From your plan, the dice only lands on what you could start. Once those have been seen (or when
+	// everything is waiting on something), it goes further along.
+	const path = (i: Item) => ctx.places.get(i.row.id)?.area ?? defaultPath(i.row.kind);
+	const ready = (x: { i: Item }) => ctx.places.get(x.i.row.id)?.ready === true;
+	const order = source === "queue" ? [...scored].sort((a, b) => Number(ready(b)) - Number(ready(a))) : scored;
+	const draw = source === "queue" && scored.some(ready) ? scored.filter(ready) : scored;
 	const cutoff = draw[Math.min(WINDOW, draw.length) - 1]!.s;
 	const window = draw.filter((x) => x.s >= cutoff);
 	const weights = window.map((x) => x.s - cutoff + 1);

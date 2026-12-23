@@ -58,7 +58,7 @@ describe("JSON backups", () => {
 		const r = await s.svc.backupNow({});
 		expect(r).toEqual({ ok: true, path: join(s.backupDir, "compendium-backup-2026-11-06-0900.json") });
 		const file = JSON.parse(readFileSync((r as { path: string }).path, "utf8"));
-		expect(file).toMatchObject({ format_version: 1, schema_version: 9, app_version: "0.1.0-test", exported_at: "2026-11-06T" + file.exported_at.slice(11) });
+		expect(file).toMatchObject({ format_version: 1, schema_version: 11, app_version: "0.1.0-test", exported_at: "2026-11-06T" + file.exported_at.slice(11) });
 		// Your order inside a tier travels with the entry.
 		expect(file.entries.map((e: { rating: number; tier_rank: number | null }) => [e.rating, e.tier_rank])).toEqual([
 			[10, null],
@@ -78,7 +78,7 @@ describe("JSON backups", () => {
 		seed(s.db);
 		const workId = insertManualWork(s.db, { title: "Drive", kind: "movie" });
 		transaction(s.db, () => entries.insertEntry({ db: s.db }, workId, { status: "backlog" }));
-		expect(changeIntent(s, { action: "queue", workId, rank: "first", path: "Weekends" }).ok).toBe(true);
+		expect(changeIntent(s, { action: "plan", workId, on: true }).ok).toBe(true);
 		const reason = changeIntent(s, { action: "reason", workId, body: "Soundtrack" });
 		if (!reason.ok || !reason.noteId) throw Error("Missing reason");
 		expect(changeIntent(s, { action: "reply", from: reason.noteId, body: "Worth it" }).ok).toBe(true);
@@ -118,6 +118,23 @@ describe("JSON backups", () => {
 			{ rating: 10, tier_rank: null },
 			{ rating: 8, tier_rank: null },
 		]);
+	});
+
+	test("a backup from before the board restores its Up next onto it", async () => {
+		const s = setup();
+		seed(s.db);
+		const add = (title: string) => transaction(s.db, () => entries.insertEntry({ db: s.db }, insertManualWork(s.db, { title, kind: "movie" }), { status: "backlog" }));
+		const [drive, roma] = [add("Drive"), add("Roma")];
+		const { path } = (await s.svc.backupNow({})) as { path: string };
+		const old = JSON.parse(readFileSync(path, "utf8"));
+		old.schema_version = 9;
+		for (const t of ["board_nodes", "board_lines", "board_bits"]) delete old[t];
+		for (const e of old.entries) Object.assign(e, { queue_rank: e.id === drive ? 1 : e.id === roma ? 2 : null, queue_path: null });
+		const oldPath = join(s.backupDir, "old.json");
+		writeFileSync(oldPath, JSON.stringify(old));
+		expect(await s.svc.restoreBackup({ path: oldPath })).toEqual({ ok: true });
+		expect(s.db.query("SELECT entry_id FROM board_nodes ORDER BY y").all()).toEqual([{ entry_id: drive }, { entry_id: roma }]);
+		expect(s.db.query("SELECT COUNT(*) AS n FROM board_lines").get()).toEqual({ n: 1 });
 	});
 
 	test("a bad file is refused and nothing changes", async () => {
