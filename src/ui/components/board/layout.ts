@@ -193,10 +193,11 @@ export class Layout {
 		}
 	}
 
-	/** Something new also joins the area of what it hangs off. */
+	/** Something new also joins the area of what it hangs off, if they all share one. */
 	seat(n: BoardNode, withFamily: boolean) {
-		const family = withFamily ? [...this.plan.parents(n.id), ...this.plan.kids(n.id)].map((id) => this.node(id).area) : [];
-		n.area = this.areaAt(n.x, n.y)?.id ?? family.find((a) => a && this.plan.bits.has(a)) ?? null;
+		const areas = new Set(withFamily ? [...this.plan.parents(n.id), ...this.plan.kids(n.id)].map((id) => this.node(id).area) : []);
+		const shared = areas.size === 1 ? [...areas][0]! : null;
+		n.area = this.areaAt(n.x, n.y)?.id ?? (shared && this.plan.bits.has(shared) ? shared : null);
 	}
 
 	/** An area grows to keep what's in it. It only shrinks to fit (`exact`) when you tidy. */

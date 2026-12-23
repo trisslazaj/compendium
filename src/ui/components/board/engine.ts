@@ -49,8 +49,11 @@ export interface Hooks {
 	pop(p: Pop | null): void;
 	save(change: BoardChange): void;
 	say(text: string, undo?: () => void): void;
+	/** That notice's Undo is out of date. */
+	unsay(): void;
 	open(workId: string): void;
-	setStatus(card: EntryCard, status: "in_progress" | "completed"): void;
+	/** Resolves with what undoes it, or null if that can't be done from here. */
+	setStatus(card: EntryCard, status: "in_progress" | "completed"): Promise<(() => void) | null>;
 	thread(noteId: string): void;
 }
 
@@ -206,7 +209,8 @@ export class BoardEngine {
 	private readonly ctx: CanvasRenderingContext2D;
 	private readonly still = reducedMotion();
 
-	private readonly past: BoardView[] = [];
+	/** The board before each change, and how to undo a change of status, which isn't the board's to keep. */
+	private readonly past: (BoardView | (() => void))[] = [];
 	private readonly future: BoardView[] = [];
 
 	private W = 0;
@@ -281,8 +285,8 @@ export class BoardEngine {
 	/** Puts a board on screen, looking at `show` (a work's id), at where you last were, or at all of it. */
 	start(view: BoardView, cards: EntryCard[], show: string | null) {
 		this.cards = new Map(cards.map((c) => [c.entryId, c]));
-		this.saved = copyOf(view);
 		this.load(view);
+		this.saved = this.snapshot();
 		this.readInk();
 		this.resize();
 		this.listen();
@@ -319,27 +323,28 @@ export class BoardEngine {
 	/** The library changed: a title finished anywhere moves the plan along. */
 	setCards(cards: EntryCard[]) {
 		const before = new Map([...this.plan.nodes.values()].map((n) => [n.id, this.state(n)]));
+		const tall = () => [...this.bodies.values()].map((b) => b.wordsHeight).join();
+		const was = tall();
 		this.cards = new Map(cards.map((c) => [c.entryId, c]));
 		const gone = [...this.plan.nodes.values()].filter((n) => n.entryId && !this.cards.has(n.entryId));
 		this.plan.remove(gone.map((n) => n.id));
 		const fixed = new Set<string>();
 		for (const n of this.plan.nodes.values()) {
-			const was = before.get(n.id);
-			if (was === this.state(n)) continue;
+			if (before.get(n.id) === this.state(n)) continue;
 			fixed.add(n.id);
 			if (this.state(n) === "done") this.finish(n, before);
 		}
-		if (fixed.size || gone.length) this.room(fixed);
-		else this.sync();
+		this.sync();
+		if (fixed.size || gone.length || tall() !== was) this.room(fixed);
 	}
 
 	/** The stored board changed from elsewhere (⌘K, a work's page). It becomes one step you can undo. */
 	receive(view: BoardView) {
-		const stored = copyOf(view);
+		const stored = this.known(view).view();
 		if (changesNothing(diffBoard(this.saved, stored))) return;
 		this.commit();
-		this.saved = stored;
 		this.load(stored);
+		this.saved = this.snapshot();
 		this.room();
 	}
 	/** Mid-drag or mid-word, news has to wait. */
@@ -366,14 +371,17 @@ export class BoardEngine {
 	};
 	private shown = (n: BoardNode) => !this.hideDone || this.stage(n) !== "done" || (this.bodies.get(n.id)?.lingerUntil ?? 0) > this.clock;
 
+	/** Without titles the library doesn't have (yet): they stay stored, and turn up when it does. */
+	private known = (view: BoardView) => new Plan({ ...copyOf(view), nodes: copyOf(view).nodes.filter((n) => !n.entryId || this.cards.has(n.entryId)) });
 	private load(view: BoardView) {
-		this.plan = new Plan({ ...view, nodes: view.nodes.filter((n) => !n.entryId || this.cards.has(n.entryId)) });
+		this.plan = this.known(view);
 		this.layout.plan = this.plan;
 		this.sel = new Set([...this.sel].filter((id) => this.plan.nodes.has(id)));
 		this.bitSel = new Set([...this.bitSel].filter((id) => this.plan.bits.has(id)));
 	}
 	private snapshot = () => copyOf(this.plan.view());
 	private commit() {
+		this.unsay();
 		this.past.push(this.snapshot());
 		if (this.past.length > MAX_UNDO) this.past.shift();
 		this.future.length = 0;
@@ -381,14 +389,28 @@ export class BoardEngine {
 	/** Forgets the step commit() just kept, putting the board back. */
 	private uncommit() {
 		const was = this.past.pop();
-		if (was) this.load(was);
+		if (was && typeof was !== "function") this.load(was);
 	}
-	undo = () => this.travel(this.past, this.future);
-	redo = () => this.travel(this.future, this.past);
-	private travel(from: BoardView[], to: BoardView[]) {
-		const view = from.pop();
-		if (!view) return;
-		to.push(this.snapshot());
+	undo = () => {
+		const was = this.past.pop();
+		if (!was) return;
+		this.unsay();
+		this.closePop();
+		if (typeof was === "function") {
+			was();
+			return this.report();
+		}
+		this.future.push(this.snapshot());
+		this.restore(was);
+	};
+	redo = () => {
+		const next = this.future.pop();
+		if (!next) return;
+		this.unsay();
+		this.past.push(this.snapshot());
+		this.restore(next);
+	};
+	private restore(view: BoardView) {
 		this.load(view);
 		this.closePop();
 		this.sync();
@@ -397,6 +419,26 @@ export class BoardEngine {
 			return x > 40 && x < this.W - 40 && y > 30 && y < this.H - 30;
 		});
 		if (this.plan.nodes.size && !inSight) this.fit();
+	}
+
+	private async setStatus(card: EntryCard, status: "in_progress" | "completed") {
+		const undo = await this.hooks.setStatus(card, status);
+		if (!undo) return;
+		this.past.push(undo);
+		this.future.length = 0;
+		this.report();
+		this.say(status === "completed" ? `Finished ${card.title}` : `Started ${card.title}`);
+	}
+
+	private offersUndo = false;
+	private say(text: string) {
+		this.offersUndo = true;
+		this.hooks.say(text, this.undo);
+	}
+	/** The notice's Undo is for the last thing you did, so it goes when you do another. */
+	private unsay() {
+		if (this.offersUndo) this.hooks.unsay();
+		this.offersUndo = false;
 	}
 
 	/** Saves what's different. Many syncs in one go make one save, and nothing is saved mid-drag. */
@@ -555,7 +597,7 @@ export class BoardEngine {
 		this.plan.cut(key);
 		this.lineSel = null;
 		this.sync();
-		this.hooks.say("Line cut", this.undo);
+		this.say("Line cut");
 	}
 
 	/** Takes covers off the plan (they go back to Saved) and removes whatever else is selected. */
@@ -569,7 +611,7 @@ export class BoardEngine {
 		this.sel.clear();
 		this.sync();
 		const n = ids.length + bits.length;
-		this.hooks.say(bits.length ? (n > 1 ? `${n} removed` : "Removed") : n > 1 ? `${n} taken off the plan` : "Taken off the plan", this.undo);
+		this.say(bits.length ? (n > 1 ? `${n} removed` : "Removed") : n > 1 ? `${n} taken off the plan` : "Taken off the plan");
 	}
 
 	/** An area around what's selected. */
@@ -831,6 +873,8 @@ export class BoardEngine {
 		el.contentEditable = "plaintext-only";
 		el.focus({ preventScroll: true });
 		getSelection()?.selectAllChildren(el);
+		const hidden = 48 - this.screen(b.x, b.y)[1]; // an area's name sits above it
+		if (b.kind === "area" && hidden > 0) this.flyTo({ ...this.cam, y: this.cam.y - hidden / this.cam.k });
 		el.onkeydown = (e) => {
 			e.stopPropagation();
 			if (e.key !== "Escape" && (e.key !== "Enter" || e.shiftKey || e.isComposing)) return;
@@ -1726,7 +1770,7 @@ export class BoardEngine {
 		if (press.home) {
 			this.plan.remove(ids);
 			this.sync();
-			return this.hooks.say(ids.length > 1 ? `${ids.length} taken off the plan` : "Taken off the plan", this.undo);
+			return this.say(ids.length > 1 ? `${ids.length} taken off the plan` : "Taken off the plan");
 		}
 		const hooked = press.loose && this.offer !== null;
 		const n = press.loose ? this.takeOffer(this.node(press.id)) : this.node(press.id);
@@ -1762,7 +1806,7 @@ export class BoardEngine {
 		this.plan.cut(p.line!);
 		if (!p.to) {
 			this.sync();
-			return this.hooks.say("Line cut", this.undo);
+			return this.say("Line cut");
 		}
 		if (p.side === "out") this.plan.link(p.from[0]!, p.to, l.words);
 		else this.plan.link(p.to, p.from[0]!, l.words);
@@ -2138,8 +2182,8 @@ export class BoardEngine {
 		const items: (MenuItem | null)[] = [];
 		if (card) {
 			items.push({ label: "Open", run: () => this.open(n) }, null);
-			if (stage === "plan") items.push({ label: "Start", run: () => this.hooks.setStatus(card, "in_progress") });
-			items.push(stage === "done" ? { label: "Not finished yet", run: () => this.hooks.setStatus(card, "in_progress") } : { label: "Mark finished", run: () => this.hooks.setStatus(card, "completed") });
+			if (stage === "plan") items.push({ label: "Start", run: () => void this.setStatus(card, "in_progress") });
+			items.push(stage === "done" ? { label: "Not finished yet", run: () => void this.setStatus(card, "in_progress") } : { label: "Mark finished", run: () => void this.setStatus(card, "completed") });
 		} else {
 			items.push({ label: "Choose a title", run: () => this.openPicker(n) });
 			if (n.idea) items.push({ label: n.done ? "Not finished yet" : "Mark finished", run: () => this.tick(n, !n.done) });
@@ -2258,6 +2302,7 @@ export class BoardEngine {
 			el.classList.remove("lifted");
 			this.parts.stage.classList.remove("busy");
 			if (!on) return; // a plain click: the button's own (addSaved)
+			this.dragged = performance.now();
 			if (e.type === "pointercancel" || !spot) return this.showOffer(null);
 			this.commit();
 			const [x, y] = spot;
@@ -2268,16 +2313,15 @@ export class BoardEngine {
 			this.sel = new Set([n.id]);
 			this.room(new Set([n.id]));
 			this.bodies.get(n.id)!.vs += 1.6;
-			// The click that follows a drag isn't one.
-			el.addEventListener("click", (c) => c.stopImmediatePropagation(), { capture: true, once: true });
-			setTimeout(() => el.dispatchEvent(new Event("dragged")), 0);
 		};
 		window.addEventListener("pointermove", move);
 		window.addEventListener("pointerup", end);
 		window.addEventListener("pointercancel", end);
 	}
+	private dragged = -1000;
 	/** A click in Saved: it fills the selected empty spot, follows the selected cover, or lands in the middle. */
 	addSaved(card: EntryCard) {
+		if (performance.now() - this.dragged < 80) return; // the click a drag ends with
 		this.closePop();
 		this.commit();
 		const one = this.sel.size === 1 ? this.node([...this.sel][0]!) : null;

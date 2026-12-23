@@ -55,6 +55,14 @@ describe("the board's layout", () => {
 		l.plan.bits.set("z", { id: "z", kind: "area", x: 60, y: 60, w: 120, h: 120, text: "December", big: false, points: null });
 		l.belong();
 		expect(l.node("a").area).toBe("z");
+		// What comes next joins it too, unless it also follows something outside.
+		l.plan.nodes.set("n", node("n", 100, 900)).set("b", node("b", 900, 100));
+		l.plan.link("a", "n", "");
+		l.seat(l.node("n"), true);
+		expect(l.node("n").area).toBe("z");
+		l.plan.link("b", "n", "");
+		l.seat(l.node("n"), true);
+		expect(l.node("n").area).toBeNull();
 		l.hug();
 		const [box, a] = [l.bitBox(l.plan.bits.get("z")!), l.box(l.node("a"))];
 		expect(box.l < a.l && box.t < a.t && box.r > a.r && box.b > a.b).toBe(true);

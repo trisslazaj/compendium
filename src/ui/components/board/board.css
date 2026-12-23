@@ -1,0 +1,918 @@
+/*
+  The Backlog's board (Board.tsx, engine.ts). Kept here, beside its components, rather than in theme.css;
+  it uses the same tokens. engine.ts sets a few numbers on .bd-layer as you zoom:
+    --far    0 close enough to read, 1 far out, when covers stand alone
+    --inv    1 / zoom, to keep a thing its size on screen
+    --words  how much bigger words are drawn far out
+*/
+
+.bd {
+	position: absolute;
+	inset: 0;
+	display: grid;
+	grid-template-rows: minmax(0, 1fr) auto;
+	container: board / inline-size;
+	user-select: none;
+	-webkit-user-select: none;
+}
+/* The board fills the window (see notemap.css, which does the same for the notes' map). */
+[data-content]:has(> .bd) {
+	grid-row: 3;
+	overflow: hidden;
+}
+[data-content]:has(> .bd):focus-visible {
+	outline: none;
+}
+/* Notices sit over the board, clear of its tools. */
+.main-col:has(.bd) .notices {
+	bottom: 212px;
+}
+.bd [hidden] {
+	display: none;
+}
+.bd-tools {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+.bd-tools .dice {
+	margin: 0 4px 0 0;
+}
+
+/* --- the canvas -------------------------------------------------------------------------------- */
+
+.bd-stage {
+	position: relative;
+	min-height: 0;
+	overflow: hidden;
+	outline: none;
+	touch-action: none;
+	cursor: default;
+}
+.bd-stage > canvas {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	pointer-events: none;
+}
+.bd-layer {
+	position: absolute;
+	top: 0;
+	left: 0;
+	width: 0;
+	height: 0;
+	transform-origin: 0 0;
+}
+.bd-marquee {
+	position: absolute;
+	border: 1px solid var(--color-accent);
+	border-radius: 3px;
+	background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+	pointer-events: none;
+}
+.bd-blank {
+	position: absolute;
+	inset: 0;
+	display: grid;
+	place-content: center;
+	gap: 6px;
+	text-align: center;
+	color: var(--color-text-2);
+	pointer-events: none;
+}
+.bd-blank b {
+	font: 500 23px/1.2 var(--font-serif);
+	color: var(--color-text);
+}
+
+/* --- covers -------------------------------------------------------------------------------------- */
+
+.bd-node {
+	position: absolute;
+	top: 0;
+	left: 0;
+	width: 0;
+	height: 0;
+	transition: opacity 0.3s;
+}
+.bd-node.out {
+	opacity: 0 !important;
+	pointer-events: none;
+	transition-duration: 0.18s;
+}
+.bd-node.gone {
+	opacity: 0 !important;
+	visibility: hidden;
+	transition: opacity 0.3s, visibility 0s 0.3s;
+}
+.bd-node.no {
+	opacity: 0.28;
+}
+.bd-node.away {
+	opacity: 0.15;
+}
+.bd-node.held {
+	z-index: 20;
+}
+.bd-cover {
+	position: absolute;
+	display: block;
+	border-radius: 4px;
+	box-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 18px -8px var(--color-shadow);
+	outline: none;
+	cursor: grab;
+	transition: box-shadow 0.24s var(--ease-mac), opacity 0.3s, filter 0.3s;
+}
+/* Far out, the words go and the covers take their room. */
+.bd-layer .bd-cover {
+	transform-origin: 50% 0;
+	transform: scale(calc(1 + var(--far, 0) * var(--grow, 0)));
+}
+.bd-cover > img,
+.bd-art {
+	display: block;
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+	border-radius: inherit;
+	pointer-events: none;
+}
+.bd-art {
+	padding: 8px 6px;
+	overflow: hidden;
+	overflow-wrap: anywhere;
+	font: 500 11px/1.2 var(--font-serif);
+	text-align: center;
+	color: rgb(255 255 255 / 0.92);
+}
+.bd-cover::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	border-radius: inherit;
+	box-shadow: inset 0 0 0 0.5px var(--color-cover-edge);
+	pointer-events: none;
+}
+.bd-node.later:not(.slot, .sel, .catch, :hover) > .bd-cover {
+	opacity: 0.74;
+}
+.bd-node.done > .bd-cover {
+	opacity: 0.55;
+	filter: saturate(0.35);
+}
+.bd-node.held > .bd-cover {
+	cursor: grabbing;
+	box-shadow: 0 4px 8px rgb(0 0 0 / 0.3), 0 26px 40px -14px var(--color-shadow);
+}
+.bd-node:is(.sel, .catch, .roll) > .bd-cover,
+.bd-node > .bd-cover:focus-visible {
+	box-shadow: 0 0 0 3px var(--color-win), 0 0 0 5.5px var(--color-accent), 0 22px 40px -14px var(--color-shadow);
+}
+
+.bd-words {
+	position: absolute;
+	transform: translateX(-50%);
+	text-align: center;
+	opacity: calc(1 - var(--far, 0) * 1.6);
+	cursor: grab;
+}
+.bd-words > * {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	overflow: hidden;
+}
+.bd-words strong {
+	font-size: 12.5px;
+	font-weight: 500;
+	line-height: 1.25;
+}
+.bd-words span {
+	margin-top: 3px;
+	font-size: 11.5px;
+	line-height: 1.3;
+	color: var(--color-text-2);
+}
+.bd-words .why {
+	-webkit-line-clamp: 3;
+	font: italic 13.5px/1.28 var(--font-serif);
+	color: color-mix(in srgb, var(--color-text) 64%, var(--color-text-2));
+}
+.bd-node.now strong {
+	font: 500 20px/1.12 var(--font-serif);
+	letter-spacing: -0.014em;
+}
+.bd-node.next strong {
+	font: 500 16.5px/1.15 var(--font-serif);
+	letter-spacing: -0.01em;
+}
+.bd-node.now .bd-words span:not(.why) {
+	color: var(--color-accent);
+}
+.bd-node.done .bd-words {
+	color: var(--color-text-3);
+}
+.bd-node.done strong {
+	font-size: 11.5px;
+	font-weight: 400;
+}
+
+/* A spot with no title yet: empty, or an idea in your own words. */
+.bd-node.slot .bd-cover {
+	display: grid;
+	place-items: center;
+	padding: 6px;
+	border: 1.25px dashed color-mix(in srgb, var(--color-text) 34%, transparent);
+	background: var(--color-fill);
+	box-shadow: none;
+	text-align: center;
+}
+.bd-node.slot .bd-cover::after {
+	display: none;
+}
+.bd-node.slot i {
+	font: 300 22px/1 var(--font-sans);
+	color: var(--color-text-2);
+}
+.bd-node.slot em {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 5;
+	overflow: hidden;
+	overflow-wrap: break-word;
+	font: italic 12.5px/1.22 var(--font-serif);
+}
+.bd-node.slot:hover .bd-cover {
+	border-color: var(--color-accent);
+}
+.bd-node.slot:is(.sel, .catch) .bd-cover {
+	border-color: transparent;
+	box-shadow: 0 0 0 3px var(--color-win), 0 0 0 5.5px var(--color-accent);
+}
+.bd-node.ghost {
+	pointer-events: none;
+}
+.bd-node:is(.ghost, .joiner) .bd-cover {
+	animation: bd-pop 0.22s var(--ease-mac);
+}
+.bd-node.joiner .bd-cover {
+	border-color: var(--color-accent);
+	background: color-mix(in srgb, var(--color-accent) 12%, var(--color-win));
+	cursor: pointer;
+}
+.bd-node.joiner em {
+	font: 500 12.5px/1.25 var(--font-sans);
+	color: var(--color-accent);
+}
+.bd-node.joiner .bd-cover:is(:hover, :focus-visible) {
+	background: var(--color-accent);
+}
+.bd-node.joiner .bd-cover:is(:hover, :focus-visible) em {
+	color: #fff;
+}
+@keyframes bd-pop {
+	from {
+		transform: scale(0.4);
+		opacity: 0;
+	}
+}
+
+/* --- the dots a line arrives at and leaves from ------------------------------------------------ */
+
+.bd-dot {
+	position: absolute;
+	z-index: 3;
+	display: grid;
+	place-items: center;
+	width: 28px;
+	height: 28px;
+	margin: -14px 0 0 -14px;
+	transform: scale(var(--words, 1));
+	cursor: crosshair;
+}
+.bd-dot::before {
+	content: "";
+	width: 7px;
+	height: 7px;
+	border: 1px solid var(--color-accent);
+	border-radius: 50%;
+	background: var(--color-win);
+	transition: width 0.18s var(--ease-mac), height 0.18s var(--ease-mac), background-color 0.18s;
+}
+.bd-dot.in::before {
+	opacity: 0;
+}
+.bd-dot.in.wired::before {
+	opacity: 1;
+}
+.bd-node.now > .bd-dot.out::before,
+.bd-node.next > .bd-dot.in.wired::before {
+	background: var(--color-accent);
+}
+.bd-dot svg {
+	position: absolute;
+	width: 9px;
+	height: 9px;
+	opacity: 0;
+	color: #fff;
+	transition: opacity 0.12s;
+	pointer-events: none;
+}
+.bd-stage:not(.busy) :is(.bd-node:hover:not(.held) > .bd-dot.out, .bd-node.sel > .bd-dot.out, .bd-dot:hover)::before {
+	width: 18px;
+	height: 18px;
+	opacity: 1;
+	background: var(--color-accent);
+}
+.bd-stage:not(.busy) :is(.bd-node:hover:not(.held) > .bd-dot.out, .bd-node.sel > .bd-dot.out, .bd-dot:hover) svg {
+	opacity: 1;
+}
+/* A line is already plugged in here: taking hold of it moves the line. */
+.bd-stage .bd-dot.in.wired svg {
+	display: none;
+}
+.bd-stage:not(.busy) .bd-dot.in.wired:hover::before {
+	width: 11px;
+	height: 11px;
+}
+
+/* --- words, areas ------------------------------------------------------------------------------- */
+
+.bd-line-words {
+	position: absolute;
+	top: 0;
+	left: 0;
+	max-width: 150px;
+	padding: 1px 6px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	border-radius: 5px;
+	background: var(--color-win);
+	font: italic calc(13px * var(--words, 1)) / 1.3 var(--font-serif);
+	color: color-mix(in srgb, var(--color-text) 72%, var(--color-text-2));
+	cursor: pointer;
+	transition: opacity 0.2s;
+}
+.bd-line-words:hover {
+	color: var(--color-accent);
+}
+.bd-text {
+	position: absolute;
+	top: 0;
+	left: 0;
+	z-index: 4;
+	width: max-content;
+	min-width: 14px;
+	max-width: 260px;
+	padding: 2px 5px;
+	border-radius: 5px;
+	font: 400 17px/1.35 var(--font-serif);
+	white-space: pre-wrap;
+	overflow-wrap: break-word;
+	transform-origin: 0 0;
+	cursor: grab;
+	animation: bd-seen 0.24s;
+}
+.bd-text.big {
+	max-width: 460px;
+	font-size: 34px;
+	font-weight: 500;
+	line-height: 1.14;
+	letter-spacing: -0.016em;
+}
+.bd-text.sel {
+	box-shadow: 0 0 0 calc(1.5px * var(--inv, 1)) var(--color-accent);
+}
+.bd-area {
+	position: absolute;
+	z-index: -1;
+	border-radius: calc(13px * var(--words, 1));
+	background: color-mix(in srgb, var(--color-text) 4%, transparent);
+	box-shadow: inset 0 0 0 calc(1px * var(--inv, 1)) color-mix(in srgb, var(--color-text) 15%, transparent);
+	pointer-events: none;
+	transition: left 0.26s var(--ease-mac), top 0.26s var(--ease-mac), width 0.26s var(--ease-mac), height 0.26s var(--ease-mac), background-color 0.2s;
+	animation: bd-seen 0.24s;
+}
+/* In your hand, it keeps up with the pointer. */
+.bd-area.live {
+	transition: background-color 0.2s;
+}
+.bd-area:is(.over, .sel) {
+	background: color-mix(in srgb, var(--color-accent) 8%, transparent);
+	box-shadow: inset 0 0 0 calc(1.5px * var(--inv, 1)) var(--color-accent);
+}
+.bd-name {
+	position: absolute;
+	bottom: 100%;
+	left: calc(4px * var(--inv, 1));
+	min-width: 20px;
+	max-width: 100%;
+	padding: 0 calc(3px * var(--inv, 1)) calc(5px * var(--inv, 1));
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font: 500 calc(19px * var(--inv, 1)) / 1.15 var(--font-serif);
+	letter-spacing: -0.012em;
+	pointer-events: auto;
+	cursor: grab;
+}
+.bd-name.none {
+	color: var(--color-text-3);
+}
+.bd-grip {
+	position: absolute;
+	right: 0;
+	bottom: 0;
+	width: calc(24px * var(--inv, 1));
+	height: calc(24px * var(--inv, 1));
+	pointer-events: auto;
+	cursor: nwse-resize;
+}
+.bd-grip::after {
+	content: "";
+	position: absolute;
+	right: 28%;
+	bottom: 28%;
+	width: 30%;
+	height: 30%;
+	border: solid var(--color-text-3);
+	border-width: 0 calc(1.5px * var(--inv, 1)) calc(1.5px * var(--inv, 1)) 0;
+	border-radius: 0 0 calc(3px * var(--inv, 1)) 0;
+}
+.bd-area.sel .bd-grip::after,
+.bd-grip:hover::after {
+	border-color: var(--color-accent);
+}
+.bd-edit {
+	overflow: visible;
+	outline: none;
+	cursor: text;
+	user-select: text;
+	-webkit-user-select: text;
+}
+.bd-edit:empty::before {
+	content: attr(data-hint);
+	color: var(--color-text-3);
+}
+@keyframes bd-seen {
+	from {
+		opacity: 0;
+	}
+}
+
+/* --- what the pointer would do -------------------------------------------------------------------- */
+
+.bd-stage:is(.on-line, .hand),
+.bd-stage:is(.on-line, .hand) :is(.bd-dot, .bd-cover) {
+	cursor: grab;
+}
+.bd-stage.panning,
+.bd-stage.panning * {
+	cursor: grabbing;
+}
+.bd-stage:is([data-tool="title"], [data-tool="pen"], [data-tool="erase"], [data-tool="area"]),
+.bd-stage:is([data-tool="title"], [data-tool="pen"], [data-tool="erase"], [data-tool="area"]) .bd-layer * {
+	cursor: crosshair;
+}
+.bd-stage[data-tool="words"],
+.bd-stage[data-tool="words"] .bd-layer * {
+	cursor: text;
+}
+
+/* Says what a thing does while you point at it, and what letting go will do while you drag. */
+.bd-label {
+	position: absolute;
+	top: 0;
+	left: 0;
+	z-index: 60;
+	max-width: 270px;
+	padding: 3px 8px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	border-radius: 6px;
+	background: var(--color-text);
+	color: var(--color-win);
+	font-size: 11.5px;
+	font-weight: 500;
+	line-height: 1.35;
+	box-shadow: 0 4px 14px rgb(0 0 0 / 0.3);
+	pointer-events: none;
+}
+.bd-label.act {
+	background: var(--color-accent);
+	color: #fff;
+}
+
+/* --- over the board: tools, zoom, menus --------------------------------------------------------- */
+
+.bd-bar {
+	position: absolute;
+	bottom: 12px;
+	z-index: 30;
+	background: var(--color-menu);
+	backdrop-filter: blur(20px) saturate(1.4);
+	-webkit-backdrop-filter: blur(20px) saturate(1.4);
+	box-shadow: 0 0 0 0.5px var(--color-line), 0 6px 18px rgb(0 0 0 / 0.22);
+}
+.bd-how {
+	left: 16px;
+	height: 28px;
+	padding: 0 11px;
+	border-radius: 8px;
+	font-size: 12px;
+	font-weight: 500;
+}
+.bd-how:hover {
+	color: var(--color-accent);
+}
+.bd-kit,
+.bd-zoom {
+	display: flex;
+	gap: 1px;
+	padding: 4px;
+	border-radius: 11px;
+}
+.bd-kit {
+	left: 50%;
+	translate: -50% 0;
+}
+.bd-kit button {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	height: 28px;
+	padding: 0 10px;
+	white-space: nowrap;
+	border-radius: 7px;
+	font-size: 12.5px;
+	font-weight: 500;
+}
+.bd-kit svg {
+	width: 15px;
+	height: 15px;
+	color: var(--color-text-2);
+}
+.bd-zoom {
+	right: 16px;
+	padding: 3px;
+	border-radius: 9px;
+}
+.bd-zoom button {
+	display: grid;
+	place-items: center;
+	width: 26px;
+	height: 22px;
+	border-radius: 6px;
+	color: var(--color-text-2);
+}
+.bd-zoom svg {
+	width: 14px;
+	height: 14px;
+}
+:is(.bd-kit, .bd-zoom) button:hover {
+	background: var(--color-fill-2);
+	color: var(--color-text);
+}
+.bd-kit button[aria-pressed="true"],
+.bd-kit button[aria-pressed="true"] svg {
+	background: var(--color-accent);
+	color: #fff;
+}
+@container board (max-width: 760px) {
+	.bd-stage:is([data-tool="pen"], [data-tool="erase"]) .bd-kit button:not([data-tool="pen"], [data-tool="erase"]) span {
+		display: none;
+	}
+}
+@container board (max-width: 620px) {
+	.bd-kit button span,
+	.bd-how {
+		display: none;
+	}
+}
+
+.bd-pop {
+	position: absolute;
+	z-index: 40;
+	padding: 5px;
+	border-radius: 9px;
+	background: var(--color-menu);
+	backdrop-filter: blur(20px) saturate(1.5);
+	-webkit-backdrop-filter: blur(20px) saturate(1.5);
+	box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.4), inset 0 0 0 0.5px rgb(255 255 255 / 0.1), 0 12px 32px rgb(0 0 0 / 0.35);
+	animation: bd-open 0.12s ease-out;
+}
+html.light .bd-pop {
+	box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.16), 0 12px 32px rgb(0 0 0 / 0.2);
+}
+@keyframes bd-open {
+	from {
+		opacity: 0;
+		scale: 0.96;
+	}
+}
+.bd-menu p {
+	margin: 3px 10px 5px;
+	font-size: 11.5px;
+	white-space: nowrap;
+	color: var(--color-text-2);
+}
+.bd-menu button {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 22px;
+	width: 100%;
+	height: 25px;
+	padding: 0 10px;
+	border-radius: 5px;
+	font-size: 13px;
+	white-space: nowrap;
+}
+.bd-menu button:is(:hover, :focus-visible) {
+	background: var(--color-accent);
+	color: #fff;
+	outline: none;
+}
+.bd-menu kbd {
+	font: 11px var(--font-sans);
+	opacity: 0.6;
+}
+.bd-menu hr {
+	margin: 4px 6px;
+	border: 0;
+	border-top: 1px solid var(--color-line);
+}
+.bd-pick {
+	width: 276px;
+}
+.bd-pick :is(input, textarea) {
+	display: block;
+	width: 100%;
+	padding: 7px 9px 8px;
+	border: 0;
+	background: none;
+	color: var(--color-text);
+	font: 14px/1.35 var(--font-sans);
+	outline: none;
+	resize: none;
+}
+.bd-pick ::placeholder {
+	color: var(--color-text-3);
+}
+.bd-pick ul {
+	margin: 0;
+	padding: 4px 0 0;
+	border-top: 1px solid var(--color-line);
+	list-style: none;
+}
+.bd-pick li {
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	height: 36px;
+	padding: 3px 8px;
+	border-radius: 5px;
+	font-size: 13px;
+	cursor: default;
+}
+.bd-pick li .cover {
+	flex: none;
+	--r: 2px !important;
+	box-shadow: none;
+}
+.bd-pick li b {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-weight: 400;
+}
+.bd-pick li small {
+	flex: none;
+	margin-left: auto;
+	font-size: 11px;
+	color: var(--color-text-2);
+}
+.bd-pick li.idea b {
+	font: italic 14px var(--font-serif);
+}
+.bd-pick li[aria-selected="true"] {
+	background: var(--color-accent);
+	color: #fff;
+}
+.bd-pick li[aria-selected="true"] small {
+	color: rgb(255 255 255 / 0.8);
+}
+.bd-pick p {
+	margin: 4px 9px 3px;
+	font-size: 11px;
+	color: var(--color-text-2);
+}
+
+/* --- Saved, as a shelf you pull things up from ---------------------------------------------------- */
+
+.bd-shelf {
+	position: relative;
+	z-index: 1;
+	min-width: 0;
+	padding-top: 10px;
+	border-top: 1px solid var(--color-line);
+	background: var(--color-win);
+	transition: background-color 0.2s;
+}
+.bd-taking .bd-shelf {
+	background: color-mix(in srgb, var(--color-accent) 9%, var(--color-win));
+}
+.bd-shelf > header {
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	height: 28px;
+	padding: 0 16px 0 24px;
+}
+.bd-shelf h2 {
+	font: 500 19px/1 var(--font-serif);
+	letter-spacing: -0.012em;
+}
+.bd-shelf > header > span {
+	font-size: 12px;
+	white-space: nowrap;
+	color: var(--color-text-2);
+}
+.bd-shelf .dice {
+	margin-left: -2px;
+}
+.bd-shelf .pop {
+	margin-left: auto;
+}
+.bd-shelf .search {
+	flex: 0 1 190px;
+	min-width: 0;
+	height: 26px;
+}
+.bd-row {
+	display: flex;
+	align-items: flex-end;
+	gap: 9px;
+	height: 106px;
+	padding: 12px 24px 14px;
+	overflow: auto hidden;
+	scrollbar-width: none;
+	mask-image: linear-gradient(90deg, transparent, #000 24px, #000 calc(100% - 40px), transparent);
+}
+.bd-row::-webkit-scrollbar {
+	display: none;
+}
+.bd-book {
+	flex: none;
+	width: 52px;
+	border-radius: 3px;
+	outline: none;
+	cursor: grab;
+	touch-action: pan-x;
+	transition: transform 0.24s var(--ease-mac), width 0.24s var(--ease-mac), margin 0.24s var(--ease-mac), opacity 0.2s;
+}
+.bd-book:is(:hover, :focus-visible) {
+	transform: translateY(-6px);
+}
+.bd-book:focus-visible {
+	box-shadow: 0 0 0 2px var(--color-win), 0 0 0 4.5px var(--color-accent);
+}
+.bd-book.lifted {
+	opacity: 0.25;
+}
+.bd-book.gone {
+	width: 0;
+	margin-right: -9px;
+	overflow: hidden;
+	opacity: 0;
+	visibility: hidden;
+}
+.bd-none {
+	display: flex;
+	align-items: center;
+	align-self: center;
+	gap: 12px;
+	white-space: nowrap;
+	color: var(--color-text-2);
+}
+.bd-tip {
+	position: absolute;
+	top: 18px;
+	z-index: 30;
+	max-width: 180px;
+	padding: 3px 9px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	translate: -50% 0;
+	border-radius: 6px;
+	background: var(--color-menu);
+	font-size: 12px;
+	box-shadow: 0 0 0 0.5px var(--color-line), 0 4px 12px rgb(0 0 0 / 0.25);
+	pointer-events: none;
+}
+/* A cover between the shelf and the board, in your hand. */
+.bd-carry {
+	position: fixed;
+	top: 0;
+	left: 0;
+	z-index: 90;
+	width: 0;
+	height: 0;
+	pointer-events: none;
+}
+.bd-carry .bd-cover {
+	top: -48px;
+	left: -32px;
+	width: 64px;
+	height: 96px;
+	box-shadow: 0 4px 8px rgb(0 0 0 / 0.3), 0 26px 40px -14px var(--color-shadow);
+}
+@container board (max-width: 480px) {
+	.bd-shelf > header,
+	.bd-row {
+		padding-left: 16px;
+	}
+	.bd-shelf .search {
+		flex-basis: 110px;
+	}
+}
+
+/* --- How it works ----------------------------------------------------------------------------------- */
+
+.bd-ways {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 16px 22px;
+	font-size: 13px;
+}
+.bd-ways svg {
+	display: block;
+	width: 100%;
+	height: 112px;
+	margin-bottom: 8px;
+	border-radius: 8px;
+	background: var(--color-win);
+}
+.bd-ways b {
+	font-weight: 600;
+}
+.bd-ways p,
+.bd-more {
+	margin: 2px 0 0;
+	line-height: 1.45;
+	color: var(--color-text-2);
+}
+.bd-more {
+	margin-top: 16px;
+	font-size: 13px;
+}
+.bd-ways .card {
+	fill: var(--color-text-3);
+}
+.bd-ways .held {
+	fill: var(--color-text-2);
+}
+.bd-ways .spot {
+	fill: none;
+	stroke: var(--color-accent);
+	stroke-width: 1.3;
+	stroke-dasharray: 3 3;
+}
+.bd-ways .box {
+	fill: color-mix(in srgb, var(--color-accent) 16%, transparent);
+	stroke: var(--color-accent);
+}
+.bd-ways .line {
+	fill: none;
+	stroke: var(--color-accent);
+	stroke-width: 1.6;
+	stroke-linecap: round;
+}
+.bd-ways .dot {
+	fill: var(--color-accent);
+}
+.bd-ways .edge {
+	stroke: var(--color-line);
+	stroke-width: 1.5;
+}
+.bd-ways .hand {
+	fill: var(--color-text);
+	stroke: var(--color-win);
+}
+@media (max-width: 520px) {
+	.bd-ways {
+		grid-template-columns: 1fr;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	:is(.bd, .bd-carry) *,
+	:is(.bd, .bd-carry) *::before {
+		animation: none !important;
+		transition: none !important;
+	}
+}

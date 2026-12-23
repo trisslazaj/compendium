@@ -76,13 +76,9 @@
 .intent {
 	margin: 15px 0;
 }
-.intent-actions,
-.backlog-head {
+.intent-actions {
 	display: flex;
 	align-items: center;
-	gap: 10px;
-}
-.intent-actions {
 	flex-wrap: wrap;
 	gap: 6px 15px;
 	margin-top: 12px;
@@ -127,30 +123,6 @@
 }
 .qlp .intent-words {
 	font-size: 17px;
-}
-.backlog {
-	container-type: inline-size;
-	max-width: 1490px;
-	margin: auto;
-}
-.up-next {
-	outline: none;
-	border-bottom: 1px solid var(--color-line);
-	padding-bottom: 26px;
-	margin-bottom: 27px;
-}
-.backlog-head {
-	margin-bottom: 19px;
-	height: 30px;
-}
-.backlog-head h2 {
-	font: 500 24px/1.2 var(--font-serif);
-	letter-spacing: -0.022em;
-}
-.backlog-head span {
-	font-size: 12px;
-	color: var(--color-text-2);
-	font-variant-numeric: tabular-nums;
 }
 .thread-stamp {
 	color: var(--color-text-2);
@@ -292,8 +264,6 @@
 	}
 }
 @media (prefers-reduced-motion: no-preference) {
-	.path-editor,
-	.path-tools,
 	.thread-step,
 	.thread-search {
 		animation: unfold 0.28s var(--ease-mac) both;
@@ -468,269 +438,10 @@
 		animation: expand-mix 0.55s var(--ease-mac) both;
 		transform-origin: left;
 	}
-	.path header path {
-		animation: flow-path 7s ease-in-out infinite alternate;
-		transform-origin: center;
-	}
-	.path:nth-child(even) header path {
-		animation-delay: -4s;
-	}
-	.path header path + path {
-		animation-delay: -6s;
-	}
 }
 @keyframes expand-mix {
 	from {
 		transform: scaleX(0);
-	}
-}
-@keyframes flow-path {
-	from {
-		transform: translateY(2px) scaleY(0.72);
-	}
-	to {
-		transform: translateY(-2px) scaleY(1.15);
-	}
-}
-
-/* A shared spine for each parallel sequence. Rows use the same actions in Saved. */
-.backlog .up-next {
-	padding-bottom: 24px;
-	margin-bottom: 24px;
-}
-.backlog-head .thread-link {
-	margin-left: auto;
-}
-.paths,
-.saved-index {
-	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(min(278px, 100%), 1fr));
-	column-gap: 32px;
-	row-gap: 20px;
-	align-items: start;
-}
-.paths {
-	grid-template-columns: repeat(auto-fit, minmax(min(278px, 100%), 1fr));
-}
-.saved-index {
-	row-gap: 0;
-}
-.path {
-	min-width: 0;
-}
-.path > header {
-	display: flex;
-	align-items: center;
-	gap: 10px;
-	margin-bottom: 6px;
-}
-.path > header h3 {
-	font: 500 19px/1.2 var(--font-serif);
-	letter-spacing: -0.012em;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-.path > header span {
-	font-size: 12px;
-	color: var(--color-text-2);
-}
-.path header svg {
-	flex: 1;
-	min-width: 40px;
-	height: 24px;
-	fill: none;
-	stroke: var(--color-accent);
-	mask-image: linear-gradient(to right, transparent, black 22%, black 80%, transparent);
-}
-.path header path {
-	stroke-width: 1.35;
-	vector-effect: non-scaling-stroke;
-	opacity: 0.72;
-}
-.path header path + path {
-	opacity: 0.42;
-}
-.path-row {
-	position: relative;
-	min-width: 0;
-	scroll-margin: 20px;
-	border-top: 1px solid var(--color-line);
-	padding: 12px 0;
-}
-.path .path-row {
-	margin-left: 14px;
-	border-color: transparent;
-}
-.path .path-row:before {
-	position: absolute;
-	content: "";
-	top: 0;
-	bottom: 0;
-	left: -14px;
-	width: 1px;
-	background: color-mix(in srgb, var(--color-accent) 46%, transparent);
-}
-.path .path-row:after {
-	position: absolute;
-	content: "";
-	top: 24px;
-	left: -17px;
-	width: 7px;
-	height: 7px;
-	border-radius: 50%;
-	background: var(--color-win);
-	border: 1px solid var(--color-accent);
-}
-.path .path-row.path-head:before {
-	top: 28px;
-}
-.path .path-row.path-head:after {
-	background: var(--color-accent);
-}
-.path .path-row:last-child:before {
-	bottom: calc(100% - 28px);
-}
-.path-line {
-	display: flex;
-	align-items: center;
-	gap: 12px;
-}
-.path-line[draggable="true"] {
-	cursor: grab;
-}
-.path-line button {
-	cursor: pointer;
-}
-.path-art {
-	flex: none;
-}
-.path-art .cover {
-	transition: transform 0.24s var(--ease-mac);
-}
-.path-art:hover .cover {
-	transform: translateY(-3px);
-}
-.path-name {
-	flex: 1;
-	min-width: 0;
-	text-align: left;
-}
-.path-name strong,
-.path-name span {
-	display: -webkit-box;
-	-webkit-box-orient: vertical;
-	-webkit-line-clamp: 2;
-	overflow: hidden;
-	overflow-wrap: anywhere;
-}
-.path-name strong {
-	font-size: 14px;
-	font-weight: 500;
-	line-height: 1.3;
-}
-.path-head .path-name strong {
-	font: 500 21px/1.1 var(--font-serif);
-	letter-spacing: -0.016em;
-}
-.path-name span {
-	font-size: 12px;
-	color: var(--color-text-2);
-	line-height: 1.4;
-	margin-top: 5px;
-}
-.path-name .path-reason {
-	font: italic 15px/1.32 var(--font-serif);
-	color: color-mix(in srgb, var(--color-text) 64%, var(--color-text-2));
-}
-.path-head .path-name .path-reason {
-	-webkit-line-clamp: 3;
-}
-.path-row.active .path-name span,
-.path-row.active .path-name strong {
-	display: block;
-	white-space: pre-wrap;
-}
-.path-row.active .path-name strong,
-.path-name:hover strong {
-	color: color-mix(in srgb, var(--color-accent) 73%, var(--color-text));
-}
-.path-plus,
-.path-more {
-	color: var(--color-text-2);
-	height: 28px;
-	width: 24px;
-	flex: none;
-	border-radius: 6px;
-}
-.path-plus {
-	font: 300 22px/1 var(--font-sans);
-}
-.path-more {
-	font-size: 10px;
-	letter-spacing: 1px;
-}
-.path-plus + .path-more {
-	margin-left: -8px;
-}
-.path-more:hover,
-.path-plus:hover {
-	background: var(--color-fill);
-	color: var(--color-text);
-}
-.path-tools,
-.path-editor {
-	display: flex;
-	align-items: center;
-	flex-wrap: wrap;
-	gap: 4px 12px;
-	margin-top: 12px;
-	font-size: 12px;
-	color: var(--color-text-2);
-}
-.path-editor input,
-.path-editor textarea {
-	min-width: 95px;
-	flex: 1;
-	padding: 8px;
-	background: var(--color-fill);
-	border-radius: 6px;
-	color: var(--color-text);
-}
-.path-tools button {
-	padding: 4px 0;
-}
-.path-tools .pop {
-	height: auto;
-	font-size: 12px;
-}
-.path-tools button:hover:enabled {
-	color: var(--color-text);
-}
-.path-tools button:disabled {
-	opacity: 0.35;
-}
-.path-tools button[aria-label] {
-	font-size: 16px;
-	min-width: 20px;
-}
-.path .insert-before {
-	box-shadow: 0 -2px var(--color-accent);
-}
-.path .insert-after {
-	box-shadow: 0 2px var(--color-accent);
-}
-.path.receiving header {
-	color: var(--color-accent);
-}
-@media (hover: hover) {
-	.path-more {
-		opacity: 0.82;
-	}
-	.path-row:hover .path-more,
-	.path-row:focus-within .path-more,
-	.path-row.active .path-more {
-		opacity: 1;
 	}
 }
 
@@ -775,13 +486,6 @@
 }
 .thread-done:disabled {
 	visibility: hidden;
-}
-
-.path-editor textarea {
-	flex-basis: 100%;
-	resize: vertical;
-	min-height: 72px;
-	font: 16px/1.4 var(--font-serif);
 }
 .mix-bar em {
 	opacity: 0;

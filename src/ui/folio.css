@@ -299,21 +299,6 @@
 	left: 0;
 	top: 5px;
 }
-.next-index .next-fork {
-	margin-left: 20px;
-	width: calc(100% - 20px);
-}
-.next-index .next-fork::after {
-	content: "";
-	position: absolute;
-	left: -17px;
-	top: -10px;
-	width: 17px;
-	height: 19px;
-	border-left: 1px solid var(--color-accent);
-	border-bottom: 1px solid var(--color-accent);
-	border-bottom-left-radius: 12px;
-}
 .next-index button b {
 	font: 500 19px/1.4 var(--font-serif);
 }
@@ -451,32 +436,6 @@
 	overflow: hidden;
 	white-space: nowrap;
 	text-overflow: ellipsis;
-}
-.path .path-row.path-fork .path-line {
-	padding-left: 42px;
-	position: relative;
-}
-.path .path-row.path-fork::after {
-	left: 15px;
-}
-.fork-label {
-	position: absolute;
-	left: -14px;
-	top: -12px;
-	width: 33px;
-	height: 28px;
-	text-align: right;
-	border-left: 1px solid var(--color-accent);
-	border-bottom: 1px solid var(--color-accent);
-	border-bottom-left-radius: 16px;
-	font: italic 13px var(--font-serif);
-	color: var(--color-text-2);
-}
-.path .path-row.path-fork:last-child::before {
-	display: none;
-}
-.path .path-row.path-head::after {
-	box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-accent) 15%, transparent);
 }
 .commonplace .note-day + .note-day {
 	border-top: 1px solid var(--color-line);

@@ -125,7 +125,7 @@ export function changesData(method: string): boolean {
 }
 
 /** What the main window refetches after the bar changed something: every view of your entries, and of your notes. */
-export const MAIN_REFRESH_KEYS = ["library", "tiers", "work", "stats", "palette", "roughlyWhen", "review", "clips"];
+export const MAIN_REFRESH_KEYS = ["library", "board", "home", "pick", "tiers", "work", "stats", "palette", "roughlyWhen", "review", "clips"];
 
 // --- giving focus back -------------------------------------------------------------------------
 

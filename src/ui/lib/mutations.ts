@@ -8,7 +8,7 @@ import { useUiActions } from "../state";
  * Commonplace, which shows each entry's note and "what it changed" (lib/clips.ts); "pick" the Pick
  * page, which draws again once what it could choose from has changed.
  */
-export const ENTRY_QUERY_KEYS = ["library", "tiers", "work", "home", "stats", "palette", "clips", "pick"] as const;
+export const ENTRY_QUERY_KEYS = ["library", "board", "tiers", "work", "home", "stats", "palette", "clips", "pick"] as const;
 
 /**
  * Views of what a source offers, each hit marked when it's in your library: Browse, a catalogue page
