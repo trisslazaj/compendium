@@ -18,7 +18,7 @@ const ABOUT: { action: CommandAction; word: string; does: string; rest: string }
 	{ action: "log", word: "read", does: "log where you’re up to", rest: "tbate 250" },
 	{ action: "finish", word: "finish", does: "mark it completed, with stars and a date", rest: "dune 4.5 2019" },
 	{ action: "start", word: "start", does: "mark it in progress", rest: "mr robot" },
-	{ action: "queue", word: "queue", does: "put it up next", rest: "dark age" },
+	{ action: "queue", word: "queue", does: "put it on your plan", rest: "dark age" },
 	{ action: "save", word: "save", does: "keep it for later", rest: "drive because of the soundtrack" },
 	{ action: "add", word: "add", does: "put it in your Backlog", rest: "blood meridian" },
 	// No title and no amount: whatever follows is the note, and @ attaches a work.

@@ -2,6 +2,7 @@
 // (covers, lines, dragging, undo) is engine.ts; this draws what's around it and passes news both ways.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { stageOf, type BoardChange, type BoardView } from "../../../shared/board";
 import type { EntryCard, MediumGroup } from "../../../shared/rpc";
 import { api } from "../../rpc";
@@ -59,6 +60,7 @@ export function Board({ board, cards, groups, show }: Props) {
 	const entryKeys = useEntryKeys();
 	const refresh = useRefreshLibrary();
 	const openWork = useOpenWork();
+	const navigate = useNavigate();
 	const root = useRef<HTMLDivElement>(null);
 	const stage = useRef<HTMLDivElement>(null);
 	const canvas = useRef<HTMLCanvasElement>(null);
@@ -139,12 +141,19 @@ export function Board({ board, cards, groups, show }: Props) {
 		const on = <K extends keyof Hooks>(name: K) => ((...args: unknown[]) => (hooks.current[name] as (...a: unknown[]) => void)(...args)) as Hooks[K];
 		const parts = { root: root.current!, stage: stage.current!, canvas: canvas.current!, layer: layer.current!, marquee: marquee.current!, label: label.current!, pop: popBox.current! };
 		const made = new BoardEngine(parts, { status: on("status"), pop: on("pop"), save: on("save"), say: on("say"), unsay: on("unsay"), open: on("open"), setStatus: on("setStatus"), thread: on("thread") });
-		made.start(live.current.board, live.current.cards, show);
+		made.start(live.current.board, live.current.cards);
 		setEngine(made);
 		return () => made.destroy();
 		// The board is read once; after that it's told what changed (below).
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [show]);
+	}, []);
+
+	// "Show on the board" is for arriving: coming back here later finds the board as you left it.
+	useLayoutEffect(() => {
+		if (!engine || !show) return;
+		engine.show(show);
+		void navigate({ to: "/backlog", replace: true });
+	}, [engine, show, navigate]);
 
 	// News from elsewhere: a title finished, added or deleted, or its place on the plan changed.
 	useEffect(() => engine?.setCards(cards), [engine, cards]);
@@ -189,7 +198,7 @@ export function Board({ board, cards, groups, show }: Props) {
 								{hideDone ? `Show finished (${finished})` : "Hide finished"}
 							</button>
 						)}
-						<button type="button" className="btn" title="Line everything up (T)" onClick={() => engine?.tidy()}>
+						<button type="button" className="btn" title="Line everything up" onClick={() => engine?.tidy()}>
 							Tidy
 						</button>
 					</div>
@@ -206,8 +215,9 @@ export function Board({ board, cards, groups, show }: Props) {
 							<span>Pick something from the bar below, or pull a cover up from Saved.</span>
 						</div>
 					)}
-					<button type="button" className="bd-bar bd-how" onClick={() => setHelp(true)}>
-						How it works
+					<button type="button" className="bd-bar bd-how" aria-label="How it works" onClick={() => setHelp(true)}>
+						<span>How it works</span>
+						<i aria-hidden="true">?</i>
 					</button>
 					<div className="bd-bar bd-kit" role="toolbar" aria-label="Tools">
 						{TOOLS.map((t) => (

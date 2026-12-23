@@ -24,7 +24,7 @@ Now opens on the last thing you touched, with one button for the next chapter or
 
 ### Line up what's next
 
-The Backlog keeps a path for each medium, so a book and a game don't compete for the same evening. Queue things in order, fork a spot with an alternative, and save anything with the reason you wanted it: `save drive because of the soundtrack`.
+The Backlog is one big whiteboard. Pull a line from one cover to the next, split it three ways, join it back together, and scribble around it. Everything else you've saved waits on a shelf underneath, with the reason you wanted it: `save drive because of the soundtrack`.
 
 ![Backlog](docs/screenshots/backlog.jpg)
 

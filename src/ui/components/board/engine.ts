@@ -282,8 +282,8 @@ export class BoardEngine {
 
 	// --- starting and stopping -----------------------------------------------------------------
 
-	/** Puts a board on screen, looking at `show` (a work's id), at where you last were, or at all of it. */
-	start(view: BoardView, cards: EntryCard[], show: string | null) {
+	/** Puts a board on screen, looking at where you last were, or at all of it. */
+	start(view: BoardView, cards: EntryCard[]) {
 		this.cards = new Map(cards.map((c) => [c.entryId, c]));
 		this.load(view);
 		this.saved = this.snapshot();
@@ -294,11 +294,6 @@ export class BoardEngine {
 		this.room();
 		if (remembered.cam) this.cam = { ...remembered.cam };
 		else this.fit(true);
-		const shown = show && this.findWork(show);
-		if (shown) {
-			this.select([shown.id]);
-			this.cam = { x: shown.x, y: shown.y, k: Math.max(0.9, this.cam.k) };
-		}
 		for (const [id, b] of this.bodies) {
 			const n = this.plan.nodes.get(id)!;
 			Object.assign(b, { x: n.x, y: n.y, w: this.layout.width(n), born: -1 });
@@ -309,6 +304,16 @@ export class BoardEngine {
 		const from = remembered.opened && this.findWork(remembered.opened);
 		remembered.opened = null;
 		if (from) setMorphTarget(this.bodies.get(from.id)!.cover);
+	}
+
+	/** Looks at one title ("Show on the board" on its page), even if it's finished and out of sight. */
+	show(workId: string) {
+		const n = this.findWork(workId);
+		if (!n) return;
+		if (!this.shown(n)) this.toggleDone();
+		this.select([n.id]);
+		this.flight = null;
+		this.cam = { x: n.x, y: n.y, k: Math.max(0.9, this.cam.k) };
 	}
 
 	destroy() {
@@ -1919,13 +1924,12 @@ export class BoardEngine {
 			});
 		if (erase && this.lineSel) return go(() => this.cutLine(this.lineSel!));
 		if (erase && (this.sel.size || this.bitSel.size)) return go(() => this.remove([...this.sel]));
-		if (e.key.toLowerCase() === "t") return go(this.tidy);
 		if (e.key === "0") return go(() => this.fit());
 		if (e.key === "Tab" && this.sel.size && !e.shiftKey) return go(() => this.addAfter([...this.sel]));
 		if (e.key === "Enter") {
 			const focused = (e.target as HTMLElement).closest?.<HTMLElement>(".bd-node")?.dataset.id;
 			if (focused && focused !== one?.id) return go(() => this.pickUp(focused));
-			if (one && !(e.target as HTMLElement).closest?.("button")) return go(() => (one.entryId || one.idea ? this.addBeside(one.id) : this.openPicker(one)));
+			if (one && !(e.target as HTMLElement).closest?.("button")) return go(() => (one.entryId ? this.open(one) : one.idea ? this.openMenu() : this.openPicker(one)));
 			return;
 		}
 		const dir = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, Point>)[e.key];

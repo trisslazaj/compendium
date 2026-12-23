@@ -564,7 +564,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
 	else if (pick)
 		line = {
 			tone: "manual",
-			text: "Open Pick · " + (pick.pool === "all" ? "Entire Backlog" : pick.pool === "saved" ? "Saved" : "Up next") + (pick.length ? " · " + pick.length : ""),
+			text: "Open Pick · " + (pick.pool === "all" ? "Entire Backlog" : pick.pool === "saved" ? "Saved" : "Your plan") + (pick.length ? " · " + pick.length : ""),
 		};
 	else if (mode === "note") line = note.line;
 	else if (mode === "title" || mode === "amount") line = cmd.line ?? { tone: "ask", text: "" };

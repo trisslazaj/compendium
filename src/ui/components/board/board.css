@@ -587,9 +587,20 @@
 	}
 }
 @container board (max-width: 620px) {
-	.bd-kit button span,
-	.bd-how {
+	.bd-kit button span {
 		display: none;
+	}
+}
+.bd-how i {
+	display: none;
+	font-style: normal;
+}
+@container board (max-width: 480px) {
+	.bd-how span {
+		display: none;
+	}
+	.bd-how i {
+		display: inline;
 	}
 }
 
