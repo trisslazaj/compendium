@@ -124,10 +124,10 @@
 	cursor: grab;
 	transition: box-shadow 0.24s var(--ease-mac), opacity 0.3s, filter 0.3s;
 }
-/* Far out, the words go and the covers take their room. */
+/* Far out, the words go, and once they have the covers take their room. */
 .bd-layer .bd-cover {
 	transform-origin: 50% 0;
-	transform: scale(calc(1 + var(--far, 0) * var(--grow, 0)));
+	transform: scale(calc(1 + max(0, var(--far, 0) * 2 - 1) * var(--grow, 0)));
 }
 .bd-cover > img,
 .bd-art {
@@ -174,7 +174,7 @@
 	position: absolute;
 	transform: translateX(-50%);
 	text-align: center;
-	opacity: calc(1 - var(--far, 0) * 1.6);
+	opacity: calc(1 - var(--far, 0) * 2);
 	cursor: grab;
 }
 .bd-words > * {
