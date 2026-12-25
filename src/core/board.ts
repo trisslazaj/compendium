@@ -1,7 +1,7 @@
 // The Backlog's board, stored: reading it, changing it, and where each work on it stands. The rules of a
 // plan (what comes before what, what's up next) are in src/shared/board.ts, shared with the window.
 import { z } from "zod";
-import { changesNothing, defaultPath, diffBoard, Plan, stageOf, type BoardBit, type BoardChange, type BoardLine, type BoardNode, type BoardView, type PlanPlace } from "../shared/board";
+import { defaultPath, diffBoard, Plan, stageOf, type BoardBit, type BoardChange, type BoardLine, type BoardNode, type BoardView, type PlanPlace } from "../shared/board";
 import type { Status } from "../shared/rpc";
 import { transaction, type Db } from "./db/database";
 import { ulid } from "./db/ulid";
@@ -9,7 +9,7 @@ import { ulid } from "./db/ulid";
 const id = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 const at = z.number().finite();
 const NodeZ = z.object({ id, entryId: id.nullable(), idea: z.string().max(300), done: z.boolean(), area: id.nullable(), x: at, y: at });
-const LineZ = z.object({ a: id, b: id, words: z.string().max(200) });
+const LineZ = z.object({ a: id, b: id, words: z.string().max(200), side: z.boolean() });
 const BitZ = z.object({
 	id,
 	kind: z.enum(["text", "pen", "area"]),
@@ -18,7 +18,10 @@ const BitZ = z.object({
 	w: at.nonnegative().nullable(),
 	h: at.nonnegative().nullable(),
 	text: z.string().max(5000),
-	big: z.boolean(),
+	size: z.number().finite().positive().nullable(),
+	nameX: at.nullable(),
+	nameY: at.nullable(),
+	nameW: at.positive().nullable(),
 	points: z.array(z.tuple([at, at])).max(20_000).nullable(),
 });
 const key = z.string().max(140);
@@ -47,14 +50,14 @@ export function readBoard(db: Db): BoardView {
 		x: number;
 		y: number;
 	}[];
-	const bits = db.query("SELECT id, kind, x, y, w, h, text, big, points FROM board_bits ORDER BY rowid").all() as (Omit<BoardBit, "big" | "points"> & {
-		big: number;
+	const bits = db.query("SELECT id, kind, x, y, w, h, text, size, name_x AS nameX, name_y AS nameY, name_w AS nameW, points FROM board_bits ORDER BY rowid").all() as (Omit<BoardBit, "points"> & {
 		points: string | null;
 	})[];
+	const lines = db.query("SELECT a, b, words, side FROM board_lines ORDER BY rowid").all() as (Omit<BoardLine, "side"> & { side: number })[];
 	return {
 		nodes: nodes.map((n) => ({ id: n.id, entryId: n.entry_id, idea: n.idea, done: n.done === 1, area: n.area_id, x: n.x, y: n.y })),
-		lines: db.query("SELECT a, b, words FROM board_lines ORDER BY rowid").all() as BoardLine[],
-		bits: bits.map((b) => ({ ...b, big: b.big === 1, points: strokeOf(b.points) })),
+		lines: lines.map((l) => ({ ...l, side: l.side === 1 })),
+		bits: bits.map((b) => ({ ...b, points: strokeOf(b.points) })),
 	};
 }
 
@@ -72,10 +75,10 @@ export function changeBoard(db: Db, raw: BoardChange): BoardChange {
 		for (const b of drop.bits) db.query("DELETE FROM board_bits WHERE id = ?").run(b);
 		for (const b of put.bits)
 			db.query(
-				`INSERT INTO board_bits (id, kind, x, y, w, h, text, big, points) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-				 ON CONFLICT(id) DO UPDATE SET x = excluded.x, y = excluded.y, w = excluded.w, h = excluded.h,
-				   text = excluded.text, big = excluded.big, points = excluded.points`,
-			).run(b.id, b.kind, b.x, b.y, b.w, b.h, b.text, Number(b.big), b.points && JSON.stringify(b.points));
+				`INSERT INTO board_bits (id, kind, x, y, w, h, text, size, name_x, name_y, name_w, points) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				 ON CONFLICT(id) DO UPDATE SET x = excluded.x, y = excluded.y, w = excluded.w, h = excluded.h, text = excluded.text,
+				   size = excluded.size, name_x = excluded.name_x, name_y = excluded.name_y, name_w = excluded.name_w, points = excluded.points`,
+			).run(b.id, b.kind, b.x, b.y, b.w, b.h, b.text, b.size, b.nameX, b.nameY, b.nameW, b.points && JSON.stringify(b.points));
 		// Two spots can trade works in one change, so both let go before either takes hold.
 		for (const n of put.nodes) db.query("UPDATE board_nodes SET entry_id = NULL WHERE id = ?").run(n.id);
 		for (const n of put.nodes) {
@@ -89,10 +92,10 @@ export function changeBoard(db: Db, raw: BoardChange): BoardChange {
 		}
 		for (const l of put.lines)
 			db.query(
-				`INSERT INTO board_lines (a, b, words) SELECT $a, $b, $words
+				`INSERT INTO board_lines (a, b, words, side) SELECT $a, $b, $words, $side
 				 WHERE $a <> $b AND 2 = (SELECT COUNT(*) FROM board_nodes WHERE id IN ($a, $b))
-				 ON CONFLICT(a, b) DO UPDATE SET words = excluded.words`,
-			).run({ a: l.a, b: l.b, words: l.words });
+				 ON CONFLICT(a, b) DO UPDATE SET words = excluded.words, side = excluded.side`,
+			).run({ a: l.a, b: l.b, words: l.words, side: Number(l.side) });
 		return diffBoard(readBoard(db), before);
 	});
 }
@@ -187,7 +190,7 @@ export function boardFromQueue(queued: QueuedEntry[]): BoardView {
 		let area: string | null = null;
 		if (list.some((e) => e.path !== null)) {
 			area = ulid();
-			plan.bits.set(area, { id: area, kind: "area", x: left - 90, y: -100, w: width + 180, h: steps.length * DOWN, text: name, big: false, points: null });
+			plan.bits.set(area, { id: area, kind: "area", x: left - 90, y: -100, w: width + 180, h: steps.length * DOWN, text: name, size: null, nameX: null, nameY: null, nameW: null, points: null });
 		}
 		let above: string[] = [];
 		steps.forEach((step, row) => {
@@ -211,6 +214,9 @@ export function carryQueue(db: Db, queued?: QueuedEntry[]) {
 		(db
 			.query("SELECT e.id, w.kind, e.queue_rank AS rank, e.queue_path AS path FROM entries e JOIN works w ON w.id = e.work_id WHERE e.status = 'backlog' AND e.queue_rank IS NOT NULL")
 			.all() as QueuedEntry[]);
-	const change = diffBoard({ nodes: [], lines: [], bits: [] }, boardFromQueue(list));
-	if (!changesNothing(change)) changeBoard(db, change);
+	// In plain SQL, with only 010's columns: the ones later migrations add aren't there yet.
+	const { nodes, lines, bits } = boardFromQueue(list);
+	for (const b of bits) db.query("INSERT INTO board_bits (id, kind, x, y, w, h, text) VALUES (?, ?, ?, ?, ?, ?, ?)").run(b.id, b.kind, b.x, b.y, b.w, b.h, b.text);
+	for (const n of nodes) db.query("INSERT INTO board_nodes (id, entry_id, area_id, x, y) VALUES (?, ?, ?, ?, ?)").run(n.id, n.entryId, n.area, n.x, n.y);
+	for (const l of lines) db.query("INSERT INTO board_lines (a, b) VALUES (?, ?)").run(l.a, l.b);
 }

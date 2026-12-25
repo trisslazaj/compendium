@@ -5,6 +5,12 @@ import type { BoardBit, BoardNode, Plan } from "../../../shared/board";
 /** done: finished. now: in progress. next: could start. later: something before it isn't finished. */
 export type NodeState = "now" | "next" | "later" | "done";
 export type Point = [number, number];
+/** The dots around a cover: a line down arrives at the top and leaves from the bottom; one that just joins two uses their sides. */
+export type Port = "in" | "out" | "left" | "right";
+export type Side = "left" | "right";
+export const isSide = (p: Port): p is Side => p === "left" || p === "right";
+/** Which way a line leaves each dot. */
+export const AWAY: Record<Port, Point> = { in: [0, -1], out: [0, 1], left: [-1, 0], right: [1, 0] };
 export interface Rect {
 	l: number;
 	t: number;
@@ -22,6 +28,7 @@ const IDEA = 76;
 const DOT = 11;
 const LINE = 56;
 const LINE_WITH_WORDS = 70;
+const SIDE_LINE = 60;
 /** Between two trees after Tidy. */
 const TREE_GAP = 60;
 
@@ -33,7 +40,7 @@ export interface Measures {
 	/** How tall the words under a cover are. */
 	wordsHeight(id: string): number;
 	square(n: BoardNode): boolean;
-	/** How big some words on the board are at zoom 1. */
+	/** How much room some words on the board take up, or an area's name. */
 	textSize(id: string): { w: number; h: number };
 }
 
@@ -63,11 +70,19 @@ export class Layout {
 	width = (n: BoardNode) => (n.entryId ? COVER[this.m.state(n)] : n.idea ? (n.done ? EMPTY : IDEA) : EMPTY);
 	shape = (n: BoardNode) => (this.m.square(n) ? 1 : 1.5);
 
-	/** Where a line leaves ("out", under the words) or arrives ("in", above the cover). */
-	port(n: BoardNode, side: "in" | "out", at: { x: number; y: number; w: number } = { x: n.x, y: n.y, w: this.width(n) }): Point {
+	/** Where a line leaves ("out", under the words) or arrives ("in", above the cover), or joins on at a side. */
+	port(n: BoardNode, side: Port, at: { x: number; y: number; w: number } = { x: n.x, y: n.y, w: this.width(n) }): Point {
+		if (isSide(side)) return [at.x + AWAY[side][0] * (at.w / 2 + DOT), at.y];
 		const half = (at.w * this.shape(n)) / 2;
 		if (side === "in") return [at.x, at.y - half - DOT];
 		return [at.x, at.y + half + (n.entryId ? this.m.wordsHeight(n.id) + 8 : 0) + DOT + 1];
+	}
+
+	/** The sides a line between two would use: the ones that face each other, or both right ones when one is above the other. */
+	facing(a: BoardNode, b: BoardNode): [Side, Side] {
+		const beside = (this.width(a) + this.width(b)) / 2 + 2 * DOT + 12;
+		if (Math.abs(b.x - a.x) < beside) return ["right", "right"];
+		return b.x > a.x ? ["right", "left"] : ["left", "right"];
 	}
 
 	/** A spot's whole footprint: cover, words and dots. */
@@ -78,10 +93,15 @@ export class Layout {
 		return { l: n.x - half, r: n.x + half, t: n.y - h / 2 - 14, b: n.y + h / 2 + (n.entryId ? this.m.wordsHeight(n.id) + 8 : 0) + 20 };
 	}
 
-	/** `scale` is how much bigger words are drawn when you're far out. */
-	bitBox(b: BoardBit, scale = 1): Rect {
-		const size = b.w === null ? this.m.textSize(b.id) : null;
-		return { l: b.x, t: b.y, r: b.x + (b.w ?? size!.w * scale), b: b.y + (b.h ?? size!.h * scale) };
+	bitBox(b: BoardBit): Rect {
+		const size = b.kind === "text" ? this.m.textSize(b.id) : { w: b.w!, h: b.h! };
+		return { l: b.x, t: b.y, r: b.x + size.w, b: b.y + size.h };
+	}
+	/** An area's name: where you put it, or sitting on the area's top edge. */
+	nameBox(a: BoardBit): Rect {
+		const { w, h } = this.m.textSize(a.id);
+		const [l, t] = [a.x + (a.nameX ?? 0), a.y + (a.nameY ?? -h - 4)];
+		return { l, t, r: l + w, b: t + h };
 	}
 
 	// --- finding a place ---------------------------------------------------------------------
@@ -101,6 +121,26 @@ export class Layout {
 		return at;
 	}
 
+	/**
+	 * A spot off to one side of `p`: level with it, or below or above when that's taken, never in anything's way.
+	 * From inside an area it's past the edge if there's no room left in it, since what goes off to the side is its
+	 * own thing.
+	 */
+	spotBeside(p: BoardNode, side: Side): { x: number; y: number } {
+		const [dir] = AWAY[side];
+		const there = this.plan.sides(p.id).map(this.node).filter((n) => this.m.shown(n) && this.facing(p, n)[0] === side && (n.x - p.x) * dir > 0);
+		let x = this.port(p, side)[0] + dir * (SIDE_LINE + 20 + DOT + COVER.next / 2);
+		const a = p.area ? this.plan.bits.get(p.area) : undefined;
+		const edge = a && (dir > 0 ? a.x + a.w! : a.x);
+		if (edge !== undefined && (edge - x) * dir <= 70) x = edge + dir * 96;
+		// In line with what else hangs off this side, if nothing but this holds it.
+		x = there.find((n) => !this.plan.parents(n.id).length && this.plan.sides(n.id).length === 1)?.x ?? x;
+		const boxes = this.visible().map((n) => this.box(n));
+		const free = (y: number) => !boxes.some((b) => touching({ l: x - 66, r: x + 66, t: y - 78, b: y + 126 }, b, 6));
+		for (let step = there.length ? 1 : 0; step < 12; step++) for (const y of [p.y + step * 200, p.y - step * 200]) if (free(y)) return { x, y };
+		return { x, y: p.y };
+	}
+
 	/** Under the middle of several, where they'd come together. */
 	meet(ids: string[]): { x: number; y: number } {
 		const outs = ids.map((id) => this.port(this.node(id), "out"));
@@ -115,15 +155,40 @@ export class Layout {
 		return { x, y };
 	}
 
-	/** Puts a node in the middle of a line. What follows moves down to leave room. */
+	/** What moves when `id` does, to keep its lines straight: what follows, and what hangs off the side of any of it. */
+	private train(id: string, stay: string[] = []): Set<string> {
+		const held = new Set(stay);
+		for (const s of [id, ...stay]) for (const p of this.plan.reach(s, this.plan.parents)) held.add(p);
+		const train = new Set([id]);
+		for (const at of train)
+			for (const next of [...this.plan.kids(at), ...this.plan.sides(at).filter((s) => !this.plan.parents(s).length)]) if (!held.has(next)) train.add(next);
+		return train;
+	}
+
+	/** Puts a node in the middle of a line. What's on the far end moves away to leave room. */
 	putOnLine(n: BoardNode, key: string) {
 		const l = this.plan.lines.get(key)!;
+		const [a, b] = [this.node(l.a), this.node(l.b)];
 		this.plan.cut(key);
-		this.plan.link(l.a, n.id, l.words);
-		this.plan.link(n.id, l.b);
-		n.y += Math.max(0, this.port(this.node(l.a), "out")[1] + LINE - this.port(n, "in")[1]);
-		const push = this.port(n, "out")[1] + LINE - this.port(this.node(l.b), "in")[1];
-		if (push > 0) for (const id of [l.b, ...this.plan.reach(l.b)]) this.node(id).y += push;
+		this.plan.link(l.a, n.id, l.words, l.side);
+		this.plan.link(n.id, l.b, "", l.side);
+		if (!l.side) {
+			n.y += Math.max(0, this.port(a, "out")[1] + LINE - this.port(n, "in")[1]);
+			const push = this.port(n, "out")[1] + LINE - this.port(b, "in")[1];
+			if (push > 0) for (const id of this.train(l.b)) this.node(id).y += push;
+			return;
+		}
+		const [from, to] = this.facing(a, b);
+		if (from === to) return;
+		this.stepAside(n, a, from);
+		const [dir] = AWAY[from];
+		const push = (this.port(n, from)[0] - this.port(b, to)[0]) * dir + SIDE_LINE;
+		if (push > 0) for (const id of this.train(l.b, [l.a, n.id])) this.node(id).x += push * dir;
+	}
+	/** Far enough to one side of `by` for the line between them to show. */
+	stepAside(n: BoardNode, by: BoardNode, side: Side) {
+		const [dir] = AWAY[side];
+		n.x += dir * Math.max(0, (this.port(by, side)[0] - n.x) * dir + SIDE_LINE + DOT + this.width(n) / 2);
 	}
 
 	/** Far enough under `above` for its line to show. */
@@ -139,10 +204,20 @@ export class Layout {
 			for (const l of this.plan.lines.values()) {
 				const [a, b] = [this.node(l.a), this.node(l.b)];
 				if (!this.m.shown(a) || !this.m.shown(b) || fixed.has(l.b)) continue;
+				if (l.side) {
+					const [from, to] = this.facing(a, b);
+					if (from === to || Math.abs(a.y - b.y) > 90) continue; // slanted or bent, there's plenty of it to see
+					const [dir] = AWAY[from];
+					const short = SIDE_LINE - (this.port(b, to)[0] - this.port(a, from)[0]) * dir;
+					if (short <= 0.5) continue;
+					for (const id of this.train(l.b, [l.a])) this.node(id).x += short * dir;
+					moved = true;
+					continue;
+				}
 				const need = l.words ? LINE_WITH_WORDS : LINE;
 				const gap = this.port(b, "in")[1] - this.port(a, "out")[1];
 				if (gap <= -70 || gap >= need - 0.5) continue; // well above its parent, it was put there on purpose
-				for (const id of [l.b, ...this.plan.reach(l.b)]) this.node(id).y += need - gap;
+				for (const id of this.train(l.b)) this.node(id).y += need - gap;
 				moved = true;
 			}
 			if (!moved) break;
@@ -161,8 +236,9 @@ export class Layout {
 		const [holdA, holdB] = [fixed.has(a.id), fixed.has(b.id)];
 		if (dx <= 0.5 || dy <= 0.5 || (holdA && holdB)) return false;
 		const share = holdA ? 0 : holdB ? 1 : 0.5;
-		const siblings = this.plan.parents(a.id).some((k) => this.plan.linked(k, b.id)); // they only ever shuffle sideways
-		const axis = siblings || dx < dy ? "x" : "y";
+		// Siblings, and two that go together, only ever shuffle sideways.
+		const level = this.plan.parents(a.id).some((k) => this.plan.linked(k, b.id)) || this.plan.between(a.id, b.id)?.side;
+		const axis = level || dx < dy ? "x" : "y";
 		const by = (axis === "x" ? dx : dy) * (a[axis] <= b[axis] ? -1 : 1);
 		a[axis] += by * share;
 		b[axis] -= by * (1 - share);
@@ -205,53 +281,107 @@ export class Layout {
 		for (const a of this.plan.areas()) {
 			const own = this.visible().filter((n) => n.area === a.id);
 			if (!own.length) continue;
-			const pad = (r: Rect, x: number, t: number, b: number): Rect => ({ l: r.l - x, t: r.t - t, r: r.r + x, b: r.b + b });
-			const rest = exact ? this.within(a).map((b) => pad(this.bitBox(b, 1.7), 14, 12, 12)) : [this.bitBox(a)];
-			const all = around([pad(around(own.map((n) => this.box(n))), 20, 14, 10), ...rest]);
+			const rest = exact ? this.within(a).map((b) => pad(this.bitBox(b), 14, 12, 12)) : [this.bitBox(a)];
+			const all = around([this.hull(own), ...rest]);
+			// Growing up or to the left, it leaves its name where you put it.
+			if (!exact && a.nameX !== null) a.nameX += a.x - all.l;
+			if (!exact && a.nameY !== null) a.nameY += a.y - all.t;
 			Object.assign(a, { x: all.l, y: all.t, w: all.r - all.l, h: all.b - all.t });
 		}
+		this.seatNames();
 	}
+	/** A name with covers where it would sit goes beside its area instead, and stays there. One you've moved is yours. */
+	private seatNames() {
+		const covers = this.visible().map((n) => this.box(n));
+		for (const a of this.plan.areas()) {
+			if (a.nameX !== null || !a.text) continue;
+			const at = this.nameBox(a);
+			const w = at.r - at.l;
+			const clear = (x: number, y: number) => !covers.some((c) => touching({ l: a.x + x, t: a.y + y, r: a.x + x + w, b: a.y + y + at.b - at.t }, c, 4));
+			if (clear(0, at.t - a.y)) continue;
+			const beside = [-w - 18, a.w! + 18].find((x) => clear(x, 0));
+			if (beside !== undefined) Object.assign(a, { nameX: beside, nameY: 0 });
+		}
+	}
+	/** The edge of an area around some covers. */
+	private hull = (own: BoardNode[]) => pad(around(own.map((n) => this.box(n))), 20, 14, 10);
 
 	// --- Tidy ----------------------------------------------------------------------------------
 
-	/** Lines every tree up where it stands, then moves whole trees apart only where they'd overlap. */
+	/**
+	 * Lines every tree up where it stands. What goes off to the side of something stands level beside it. Then
+	 * whole webs move apart, only where they'd overlap.
+	 */
 	tidy() {
 		this.belong();
 		const carried = new Map(this.plan.areas().map((a) => [a.id, this.within(a)]));
 		const trees = this.trees();
 		for (const tree of trees) this.arrange(tree);
-
-		const footprint = (ids: string[]) => around(ids.map((id) => this.box(this.node(id))));
-		const apart = (list: { ids: string[]; area: string | null }[], gap: number) => {
-			const placed: typeof list = [];
-			for (const g of [...list].sort((a, b) => footprint(a.ids).l - footprint(b.ids).l)) {
-				for (let tries = 0; tries < 60; tries++) {
-					const me = footprint(g.ids);
-					const hit = placed.map((o) => footprint(o.ids)).find((o) => me.l - gap < o.r && me.r + gap > o.l && me.t - gap < o.b && me.b + gap > o.t);
-					if (!hit) break;
-					const dx = hit.r + gap + 1 - me.l;
-					for (const id of g.ids) this.node(id).x += dx;
-					for (const b of (g.area && carried.get(g.area)) || []) b.x += dx;
-				}
-				placed.push(g);
-			}
-		};
-		// Trees sharing an area move as one.
-		const groups = new Map<string, { ids: string[]; area: string | null; trees: { ids: string[]; area: null }[] }>();
+		// Trees sharing an area are one block: they stand together in it, and it moves as one.
+		let blocks: { trees: string[][]; areas: string[] }[] = [];
 		for (const ids of trees) {
-			const area = ids.map((id) => this.node(id).area).find((a) => a && this.plan.bits.has(a)) ?? null;
-			const key = area ?? ids[0]!;
-			const group = groups.get(key) ?? { ids: [], area, trees: [] };
-			group.ids.push(...ids);
-			group.trees.push({ ids, area: null });
-			groups.set(key, group);
+			const areas = this.areasOf(ids);
+			const shared = blocks.filter((b) => b.areas.some((a) => areas.includes(a)));
+			blocks = blocks.filter((b) => !shared.includes(b));
+			blocks.push({ trees: [...shared.flatMap((b) => b.trees), ids], areas: [...new Set([...shared.flatMap((b) => b.areas), ...areas])] });
 		}
-		for (const g of groups.values()) apart(g.trees, 16);
-		apart([...groups.values()], TREE_GAP);
+		const inside: Moving = { boxes: (ids) => ids.map((id) => this.box(this.node(id))), move: (ids, dx, dy) => this.shift(ids, dx, dy) };
+		const whole: Moving = {
+			boxes: (ids) => [...inside.boxes(ids), ...this.areasOf(ids).flatMap((id) => this.outline(this.plan.bits.get(id)!))],
+			move: (ids, dx, dy) => {
+				this.shift(ids, dx, dy);
+				for (const b of new Set(this.areasOf(ids).flatMap((id) => carried.get(id) ?? []))) Object.assign(b, { x: b.x + dx, y: b.y + dy });
+			},
+		};
+		for (const b of blocks) apart(this.sideBySide(b.trees, inside), 16, inside);
+		apart(this.sideBySide(blocks.map((b) => b.trees.flat()), whole), TREE_GAP, whole);
 		this.hug(true);
 	}
+	private shift(ids: string[], dx: number, dy: number) {
+		for (const id of ids) Object.assign(this.node(id), { x: this.node(id).x + dx, y: this.node(id).y + dy });
+	}
+	private areasOf = (ids: string[]): string[] => [...new Set(ids.flatMap((id) => this.node(id).area ?? []))].filter((a) => this.plan.bits.has(a));
+	/** Where an area will be once it fits what's in it, and its name. */
+	private outline(a: BoardBit): Rect[] {
+		const edge = this.hull(this.visible().filter((n) => n.area === a.id));
+		const name = this.nameBox({ ...a, x: edge.l, y: edge.t });
+		return [edge, name];
+	}
 
-	/** Everything joined up by lines, tree by tree, from left to right. */
+	/** Brings groups with a line between their sides together, around the biggest of them. */
+	private sideBySide(groups: string[][], m: Moving): string[][] {
+		const home = new Map(groups.flatMap((ids) => ids.map((id) => [id, ids] as const)));
+		const left = new Set([...groups].sort((a, b) => b.length - a.length));
+		const webs: string[][] = [];
+		for (const first of left) {
+			left.delete(first);
+			const web = [...first];
+			for (const id of web)
+				for (const other of this.plan.sides(id)) {
+					const group = home.get(other);
+					if (!group || !left.delete(group)) continue;
+					this.standBeside(group, other, id, web, m);
+					web.push(...group);
+				}
+			webs.push(web);
+		}
+		return webs;
+	}
+	/** Moves a group so `id` is level with `by`, on the side it was, and then out until it's clear of `placed`. */
+	private standBeside(group: string[], id: string, by: string, placed: string[], m: Moving) {
+		const [n, p] = [this.node(id), this.node(by)];
+		const side: Side = n.x < p.x ? "left" : "right";
+		const [dir] = AWAY[side];
+		m.move(group, this.port(p, side)[0] + dir * (SIDE_LINE + 12 + DOT + this.width(n) / 2) - n.x, p.y - n.y);
+		const taken = m.boxes(placed);
+		for (let tries = 0; tries < 80; tries++) {
+			const over = m.boxes(group).flatMap((r) => taken.filter((o) => touching(r, o, 16)).map((o) => (dir > 0 ? o.r - r.l : r.r - o.l) + 17));
+			if (!over.length) return;
+			m.move(group, dir * Math.max(...over), 0);
+		}
+	}
+
+	/** Everything joined up by lines down, tree by tree, from left to right. */
 	private trees(): string[][] {
 		const seen = new Set<string>();
 		const trees: string[][] = [];
@@ -319,6 +449,30 @@ export class Layout {
 			}
 			top += tallest + 62;
 		}
+	}
+}
+
+/** How Tidy measures and moves some covers: alone, or with the areas around them. */
+interface Moving {
+	boxes(ids: string[]): Rect[];
+	move(ids: string[], dx: number, dy: number): void;
+}
+
+const pad = (r: Rect, x: number, t: number, b: number): Rect => ({ l: r.l - x, t: r.t - t, r: r.r + x, b: r.b + b });
+const touching = (a: Rect, b: Rect, gap: number) => a.l - gap < b.r && a.r + gap > b.l && a.t - gap < b.b && a.b + gap > b.t;
+
+/** Moves groups to the right until none overlap, from left to right. */
+function apart(groups: string[][], gap: number, m: Moving) {
+	const placed: Rect[] = [];
+	const size = (ids: string[]) => around(m.boxes(ids));
+	for (const ids of [...groups].sort((a, b) => size(a).l - size(b).l)) {
+		for (let tries = 0; tries < 60; tries++) {
+			const me = size(ids);
+			const hit = placed.find((o) => touching(me, o, gap));
+			if (!hit) break;
+			m.move(ids, hit.r + gap + 1 - me.l, 0);
+		}
+		placed.push(size(ids));
 	}
 }
 

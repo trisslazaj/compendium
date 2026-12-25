@@ -1,6 +1,7 @@
-// The Backlog's board (docs/SPEC.md, "Backlog"): what's on it, and the rules of a plan. A line runs from
-// one thing to what comes after it, never in a circle. Things split and join as you like, and something
-// is up next once everything before it is finished. Pure, so the core and the window share one copy.
+// The Backlog's board (docs/SPEC.md, "Backlog"): what's on it, and the rules of a plan. A line down runs
+// from one thing to what comes after it, never in a circle. Things split and join as you like, and something
+// is up next once everything before it is finished. A line from the side joins two things that go together,
+// and neither waits for the other. Pure, so the core and the window share one copy.
 import type { Status } from "./rpc";
 
 /** A spot on the board: a work you've saved, an idea in your own words, or still empty. */
@@ -17,11 +18,12 @@ export interface BoardNode {
 	y: number;
 }
 
-/** `a` comes before `b`. */
+/** `a` comes before `b`, or with `side`, the two just go together. */
 export interface BoardLine {
 	a: string;
 	b: string;
 	words: string;
+	side: boolean;
 }
 
 /** The rest of the whiteboard: words, a drawing, or a named area. */
@@ -31,12 +33,19 @@ export interface BoardBit {
 	/** Top left. */
 	x: number;
 	y: number;
-	/** Null for words, which are as big as what they say. */
+	/** For words, how wide they run before they wrap. Null: as wide as they need. */
 	w: number | null;
+	/** Null for words, which are as tall as what they say. */
 	h: number | null;
 	/** What it says, or an area's name. */
 	text: string;
-	big: boolean;
+	/** How big the words are. Null: the usual (textSize). */
+	size: number | null;
+	/** Where you put an area's name, from the area's top left. Null: along its top. */
+	nameX: number | null;
+	nameY: number | null;
+	/** How wide the name runs before it wraps. Null: as wide as the area. */
+	nameW: number | null;
 	/** A drawing's stroke, from its own top left. */
 	points: [number, number][] | null;
 }
@@ -64,6 +73,9 @@ export interface PlanPlace {
 	/** The name of the area it's in. */
 	area: string | null;
 }
+
+/** How big words are drawn, in board units. */
+export const textSize = (b: { kind: BoardBit["kind"]; size: number | null }) => b.size ?? (b.kind === "area" ? 24 : 17);
 
 export const lineKey = (l: { a: string; b: string }) => `${l.a}>${l.b}`;
 
@@ -106,12 +118,13 @@ export class Plan {
 	// Each node's neighbours, kept beside the lines so following a long plan stays quick.
 	private readonly before = new Map<string, Set<string>>();
 	private readonly after = new Map<string, Set<string>>();
+	private readonly beside = new Map<string, Set<string>>();
 
 	/** Lines that lead nowhere, or round in a circle, are left out. */
 	constructor(view: BoardView = { nodes: [], lines: [], bits: [] }) {
 		for (const b of view.bits) this.bits.set(b.id, { ...b });
 		for (const n of view.nodes) this.nodes.set(n.id, { ...n });
-		for (const l of view.lines) this.link(l.a, l.b, l.words);
+		for (const l of view.lines) this.link(l.a, l.b, l.words, l.side);
 	}
 
 	view(): BoardView {
@@ -120,7 +133,12 @@ export class Plan {
 
 	parents = (id: string): string[] => [...(this.before.get(id) ?? [])];
 	kids = (id: string): string[] => [...(this.after.get(id) ?? [])];
-	linked = (a: string, b: string) => this.lines.has(lineKey({ a, b }));
+	/** What goes with it, whichever end the line was drawn from. */
+	sides = (id: string): string[] => [...(this.beside.get(id) ?? [])];
+	/** `b` comes right after `a`. */
+	linked = (a: string, b: string) => this.after.get(a)?.has(b) ?? false;
+	/** The line between two, of either sort and either way round. */
+	between = (a: string, b: string): BoardLine | undefined => this.lines.get(lineKey({ a, b })) ?? this.lines.get(lineKey({ a: b, b: a }));
 
 	/** Everything after a node, however far down. With `parents`, everything before it. */
 	reach(id: string, step: (id: string) => string[] = this.kids): Set<string> {
@@ -136,13 +154,17 @@ export class Plan {
 
 	loops = (a: string, b: string) => a === b || this.reach(b).has(a);
 
-	link(a: string, b: string, words = ""): boolean {
-		if (!this.nodes.has(a) || !this.nodes.has(b) || this.linked(a, b) || this.loops(a, b)) return false;
-		this.lines.set(lineKey({ a, b }), { a, b, words });
-		if (!this.after.has(a)) this.after.set(a, new Set());
-		if (!this.before.has(b)) this.before.set(b, new Set());
-		this.after.get(a)!.add(b);
-		this.before.get(b)!.add(a);
+	/** A line down takes the place of one from the side: what has an order also goes together. */
+	link(a: string, b: string, words = "", side = false): boolean {
+		if (!this.nodes.has(a) || !this.nodes.has(b) || a === b) return false;
+		const there = this.between(a, b);
+		if (there && (side || !there.side)) return false;
+		if (!side && this.loops(a, b)) return false;
+		if (there) this.cut(lineKey(there));
+		this.lines.set(lineKey({ a, b }), { a, b, words: words || (there?.words ?? ""), side });
+		const add = (to: Map<string, Set<string>>, from: string, id: string) => void (to.get(from) ?? to.set(from, new Set()).get(from)!).add(id);
+		add(side ? this.beside : this.after, a, b);
+		add(side ? this.beside : this.before, b, a);
 		return true;
 	}
 
@@ -150,19 +172,20 @@ export class Plan {
 		const l = this.lines.get(key);
 		if (!l) return;
 		this.lines.delete(key);
-		this.after.get(l.a)?.delete(l.b);
-		this.before.get(l.b)?.delete(l.a);
+		(l.side ? this.beside : this.after).get(l.a)?.delete(l.b);
+		(l.side ? this.beside : this.before).get(l.b)?.delete(l.a);
 	}
 
-	/** Takes nodes away. The lines close up over each gap, so what's left keeps its order. */
+	/** Takes nodes away. The lines close up over each gap, so what's left keeps its order and its threads. */
 	remove(ids: Iterable<string>) {
 		for (const id of ids) {
-			const from = this.parents(id);
-			const to = this.kids(id);
-			for (const p of from) this.cut(lineKey({ a: p, b: id }));
-			for (const k of to) this.cut(lineKey({ a: id, b: k }));
+			const [from, to, sides] = [this.parents(id), this.kids(id), this.sides(id)];
+			for (const other of [...from, ...to, ...sides]) this.cut(lineKey(this.between(id, other)!));
 			this.nodes.delete(id);
 			for (const p of from) for (const k of to) if (!this.reach(p).has(k)) this.link(p, k);
+			// The start of something off to the side: what followed it hangs there instead.
+			if (!from.length) for (const s of sides) for (const k of to) this.link(s, k, "", true);
+			if (!from.length && !to.length && sides.length === 2) this.link(sides[0]!, sides[1]!, "", true);
 		}
 	}
 

@@ -1,17 +1,20 @@
-// How the board's lines are drawn: a curve that leaves and arrives straight down, as two strands that
-// twist round each other a little.
+// How the board's lines are drawn: a curve that leaves and arrives straight, down or to the side. A line
+// down is two strands that twist round each other a little; one to the side is a single dotted thread.
 import type { Point } from "./layout";
 
 /** Steps along a line. */
 export const SEG = 34;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
-/** From p down to q, its middle pushed off by (ox, oy) as it swings. */
-export function curve(p: Point, q: Point, ox = 0, oy = 0): Point[] {
-	const gap = q[1] - p[1];
-	const pull = gap > 0 ? clamp(gap * 0.52, 18, 190) : clamp(-gap * 0.5 + Math.abs(q[0] - p[0]) * 0.25 + 40, 40, 190);
-	const a: Point = [p[0] + ox * 1.33, p[1] + pull + oy * 1.33];
-	const b: Point = [q[0] + ox * 1.33, q[1] - pull + oy * 1.33];
+/** From p to q, its middle pushed off by (ox, oy) as it swings. `leave` and `arrive` point away from what's at each end. */
+export function curve(p: Point, q: Point, ox = 0, oy = 0, leave: Point = [0, 1], arrive: Point = [0, -1]): Point[] {
+	const [dx, dy] = [q[0] - p[0], q[1] - p[1]];
+	const gap = dx * leave[0] + dy * leave[1];
+	const across = Math.abs(dx * leave[1] - dy * leave[0]);
+	const facing = leave[0] === -arrive[0] && leave[1] === -arrive[1];
+	const pull = gap > 0 && facing ? clamp(gap * 0.52, 18, 190) : clamp(Math.abs(gap) * 0.5 + across * 0.25 + 40, 40, 190);
+	const a: Point = [p[0] + leave[0] * pull + ox * 1.33, p[1] + leave[1] * pull + oy * 1.33];
+	const b: Point = [q[0] + arrive[0] * pull + ox * 1.33, q[1] + arrive[1] * pull + oy * 1.33];
 	const points: Point[] = [];
 	for (let i = 0; i <= SEG; i++) {
 		const t = i / SEG;

@@ -3,10 +3,12 @@ import { Plan, type BoardNode } from "../src/shared/board";
 import { Layout, type NodeState, type Rect } from "../src/ui/components/board/layout";
 
 const node = (id: string, x = 0, y = 0): BoardNode => ({ id, entryId: id, idea: "", done: false, area: null, x, y });
+/** "ab": a, then b. "a-b": they go together. */
 function layout(nodes: BoardNode[], lines: string[], states: Record<string, NodeState> = {}) {
-	const plan = new Plan({ nodes, lines: lines.map((l) => ({ a: l[0]!, b: l[1]!, words: "" })), bits: [] });
+	const plan = new Plan({ nodes, lines: lines.map((l) => ({ a: l[0]!, b: l.at(-1)!, words: "", side: l.includes("-") })), bits: [] });
 	return new Layout(plan, { state: (n) => states[n.id] ?? "later", shown: () => true, wordsHeight: () => 34, square: () => false, textSize: () => ({ w: 120, h: 26 }) });
 }
+const PLAIN = { size: null, nameX: null, nameY: null, nameW: null, points: null };
 const overlap = (p: Rect, q: Rect) => Math.min(p.r, q.r) > Math.max(p.l, q.l) + 0.5 && Math.min(p.b, q.b) > Math.max(p.t, q.t) + 0.5;
 const clear = (l: Layout) => {
 	const boxes = l.visible().map((n) => l.box(n));
@@ -52,7 +54,7 @@ describe("the board's layout", () => {
 
 	test("an area grows to hold what's in it, and takes in what's put inside", () => {
 		const l = layout([node("a", 100, 100)], []);
-		l.plan.bits.set("z", { id: "z", kind: "area", x: 60, y: 60, w: 120, h: 120, text: "December", big: false, points: null });
+		l.plan.bits.set("z", { id: "z", kind: "area", x: 60, y: 60, w: 120, h: 120, text: "December", ...PLAIN });
 		l.belong();
 		expect(l.node("a").area).toBe("z");
 		// What comes next joins it too, unless it also follows something outside.
@@ -66,5 +68,80 @@ describe("the board's layout", () => {
 		l.hug();
 		const [box, a] = [l.bitBox(l.plan.bits.get("z")!), l.box(l.node("a"))];
 		expect(box.l < a.l && box.t < a.t && box.r > a.r && box.b > a.b).toBe(true);
+	});
+
+	test("an area's name sits on its edge until you move it, then stays put as the area grows", () => {
+		const l = layout([node("a", 100, 100)], []);
+		const z = { id: "z", kind: "area" as const, x: 0, y: 0, w: 220, h: 220, text: "December", ...PLAIN };
+		l.plan.bits.set("z", z);
+		l.belong();
+		expect(l.nameBox(z)).toEqual({ l: 0, t: -30, r: 120, b: -4 });
+		Object.assign(z, { nameX: 240, nameY: 80 });
+		const was = l.nameBox(z);
+		l.plan.nodes.set("b", { ...node("b", -300, -200), area: "z" });
+		l.hug();
+		expect(z.x).toBeLessThan(-300);
+		expect(l.nameBox(z)).toEqual(was);
+	});
+
+	test("a name with covers above its area sits beside it", () => {
+		const l = layout([node("a", 100, 100), node("b", 60, -70)], []);
+		const z = { id: "z", kind: "area" as const, x: 0, y: 0, w: 220, h: 220, text: "December", ...PLAIN };
+		l.plan.bits.set("z", z);
+		l.belong();
+		l.hug();
+		expect(l.nameBox(z)).toMatchObject({ r: z.x - 18, t: z.y });
+	});
+
+	test("lines from the side use the sides that face each other", () => {
+		const l = layout([node("a", 0, 0), node("b", 300, 40), node("c", 10, 400)], ["a-b", "a-c"]);
+		expect(l.facing(l.node("a"), l.node("b"))).toEqual(["right", "left"]);
+		expect(l.facing(l.node("b"), l.node("a"))).toEqual(["left", "right"]);
+		expect(l.facing(l.node("a"), l.node("c"))).toEqual(["right", "right"]);
+	});
+
+	test("something added to the side of what's in an area goes past its edge, and the next goes under it", () => {
+		const l = layout([node("a", 100, 100), node("b")], []);
+		l.plan.bits.set("z", { id: "z", kind: "area", x: 0, y: 0, w: 220, h: 220, text: "", ...PLAIN });
+		l.belong(["a"]);
+		Object.assign(l.node("b"), l.spotBeside(l.node("a"), "right"));
+		expect(l.box(l.node("b")).l).toBeGreaterThan(220);
+		expect(l.node("b").y).toBe(100);
+		l.plan.link("a", "b", "", true);
+		const next = l.spotBeside(l.node("a"), "right");
+		expect(next.x).toBe(l.node("b").x);
+		expect(next.y).toBeGreaterThan(l.box(l.node("b")).b);
+	});
+
+	test("a spot off the side never lands on what's already there", () => {
+		const chain = ["a", "b", "c", "d"].map((id, i) => node(id, 0, i * 230));
+		const l = layout([...chain, node("s", 240, 230)], ["ab", "bc", "cd", "b-s"]);
+		const at = l.spotBeside(l.node("s"), "left"); // back towards the chain it came from
+		l.plan.nodes.set("n", { ...node("n"), ...at });
+		expect(at.x).toBeGreaterThan(0);
+		expect(clear(l)).toBe(true);
+	});
+
+	test("Tidy stands a side thread level beside what it came from, clear of the area around it", () => {
+		const chain = ["a", "b", "c", "d"].map((id, i) => node(id, 0, i * 230));
+		const l = layout([...chain, node("s", 90, 700), node("t", 95, 720), node("w", -400, 0)], ["ab", "bc", "cd", "b-s", "st", "w-a"]);
+		l.plan.bits.set("z", { id: "z", kind: "area", x: -80, y: -100, w: 160, h: 960, text: "In order", ...PLAIN });
+		l.tidy();
+		const [area, s] = [l.plan.bits.get("z")!, l.node("s")];
+		expect(s.y).toBeCloseTo(l.node("b").y, 5);
+		expect(l.box(s).l).toBeGreaterThan(area.x + area.w!);
+		expect(l.node("t").y).toBeGreaterThan(s.y);
+		expect(l.node("w").x).toBeLessThan(l.node("a").x); // it was on the left
+		expect(l.node("w").y).toBeCloseTo(l.node("a").y, 5);
+		expect(clear(l)).toBe(true);
+	});
+
+	test("putting something on a side line pushes the far end along, with what hangs off it", () => {
+		const l = layout([node("a", 0, 0), node("b", 150, 0), node("c", 150, 230), node("n", 75, 5)], ["a-b", "bc"]);
+		l.putOnLine(l.node("n"), "a>b");
+		expect([...l.plan.lines.values()].filter((x) => x.side).map((x) => x.a + x.b).sort()).toEqual(["an", "nb"]);
+		expect(l.port(l.node("b"), "left")[0] - l.port(l.node("n"), "right")[0]).toBeGreaterThan(40);
+		expect(l.node("c").x).toBe(l.node("b").x);
+		expect(l.node("a").x).toBe(0);
 	});
 });

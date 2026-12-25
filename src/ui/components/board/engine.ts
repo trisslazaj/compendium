@@ -5,7 +5,7 @@
 //
 // An edit goes: commit() keeps a snapshot for Undo, the plan changes, sync() brings the screen up to
 // date and saves what's different.
-import { changesNothing, diffBoard, lineKey, Plan, stageOf, type BoardBit, type BoardChange, type BoardNode, type BoardView } from "../../../shared/board";
+import { changesNothing, diffBoard, lineKey, Plan, stageOf, textSize, type BoardBit, type BoardChange, type BoardNode, type BoardView } from "../../../shared/board";
 import type { EntryCard } from "../../../shared/rpc";
 import { kindYear } from "../../lib/format";
 import { dialogOpen, isTyping } from "../../lib/keys";
@@ -13,7 +13,7 @@ import { isSquare } from "../../lib/kinds";
 import { reducedMotion, setMorphTarget } from "../../lib/motion";
 import { placeholderColor, previewSrc } from "../Cover";
 import { curve, SEG, strand, stroke } from "./ink";
-import { around, Layout, WORDS, type NodeState, type Point, type Rect } from "./layout";
+import { around, AWAY, isSide, Layout, WORDS, type NodeState, type Point, type Port, type Rect, type Side } from "./layout";
 
 export type Tool = "select" | "title" | "words" | "pen" | "erase" | "area";
 
@@ -73,8 +73,7 @@ interface Body {
 	el: HTMLElement;
 	cover: HTMLElement;
 	words: HTMLElement | null;
-	in: HTMLElement;
-	out: HTMLElement;
+	dots: Record<Port, HTMLElement>;
 	x: number;
 	y: number;
 	vx: number;
@@ -85,6 +84,8 @@ interface Body {
 	vs: number;
 	tilt: number;
 	wordsHeight: number;
+	/** How much bigger the cover is far out, when it takes the words' room. */
+	grow: number;
 	key: string;
 	/** The width its elements were last sized for. */
 	sized: number;
@@ -113,17 +114,23 @@ interface Wire {
 	near: boolean;
 	/** It's being replaced, so it goes without falling apart. */
 	quiet: boolean;
+	/** The sides it joins, for a line between two that go together. */
+	ends: string;
 }
 interface BitBody {
+	/** An area's box. */
+	box: HTMLElement | null;
+	/** Its words or its name, and the part of it you type in. */
 	el: HTMLElement | null;
-	name: HTMLElement | null;
+	says: HTMLElement | null;
 	key: string;
 	w: number;
 	h: number;
 }
 
 interface Press {
-	kind: "pan" | "node" | "bit" | "resize" | "marquee" | "port" | "wire" | "tool";
+	/** name: an area's name on its own. wide, big: a handle on some words. */
+	kind: "pan" | "node" | "bit" | "resize" | "name" | "wide" | "big" | "marquee" | "port" | "wire" | "tool";
 	x: number;
 	y: number;
 	at: Point;
@@ -133,7 +140,7 @@ interface Press {
 	extend: boolean;
 	branch: boolean;
 	id: string;
-	side: "in" | "out";
+	side: Port;
 	wire: { key: string; t: number };
 	cam: Camera;
 	nodes: Map<string, Point>;
@@ -142,6 +149,7 @@ interface Press {
 	loose: boolean;
 	home: boolean;
 	over: string | null;
+	/** What it measured when you took hold of it. For a name, where it was. */
 	size: Point;
 	pts: Point[];
 	erased: boolean;
@@ -149,7 +157,7 @@ interface Press {
 /** A line in your hand: where it's fixed, and where its loose end is. */
 interface Pull {
 	from: string[];
-	side: "in" | "out";
+	side: Port;
 	line: string | null;
 	x: number;
 	y: number;
@@ -162,7 +170,7 @@ interface Pull {
 	spot: Point;
 }
 /** What letting go of a cover here would do. */
-type Offer = { type: "slot" | "after"; id: string } | { type: "wire"; id: string };
+type Offer = { type: "slot" | "after" | "wire"; id: string } | { type: "beside"; id: string; side: Side };
 interface Camera {
 	x: number;
 	y: number;
@@ -171,8 +179,14 @@ interface Camera {
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const round = (v: number) => Math.round(v * 10) / 10;
+const tidied = (v: number | null) => (v === null ? null : round(v));
 const newId = () => crypto.randomUUID();
 const DOING: Record<string, string> = { movie: "Watching now", show: "Watching now", anime: "Watching now", game: "Playing now", album: "Listening now" };
+const PORTS: Port[] = ["in", "out", "left", "right"];
+const OTHER = { left: "right", right: "left" } as const;
+/** How small and how big words can be made. */
+const SMALLEST = 9;
+const BIGGEST = 240;
 const PLUS = '<svg viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M5 1.2v7.6M1.2 5h7.6"/></svg>';
 /** With nothing happening, the lines from what you're in the middle of stop swaying after this long (seconds). */
 const SWAY_FOR = 12;
@@ -192,8 +206,8 @@ const div = (className: string, text = "") => {
 /** A plain copy with its keys in the core's order and tidy numbers, so two boards can be compared. */
 const copyOf = (v: BoardView): BoardView => ({
 	nodes: v.nodes.map((n) => ({ id: n.id, entryId: n.entryId, idea: n.idea, done: n.done, area: n.area, x: round(n.x), y: round(n.y) })),
-	lines: v.lines.map((l) => ({ a: l.a, b: l.b, words: l.words })),
-	bits: v.bits.map((b) => ({ id: b.id, kind: b.kind, x: round(b.x), y: round(b.y), w: b.w === null ? null : round(b.w), h: b.h === null ? null : round(b.h), text: b.text, big: b.big, points: b.points })),
+	lines: v.lines.map((l) => ({ a: l.a, b: l.b, words: l.words, side: l.side })),
+	bits: v.bits.map((b) => ({ id: b.id, kind: b.kind, x: round(b.x), y: round(b.y), w: tidied(b.w), h: tidied(b.h), text: b.text, size: tidied(b.size), nameX: tidied(b.nameX), nameY: tidied(b.nameY), nameW: tidied(b.nameW), points: b.points })),
 });
 
 export class BoardEngine {
@@ -249,6 +263,8 @@ export class BoardEngine {
 	private hand = false;
 	private tap = { t: 0, x: 0, y: 0 };
 	private pointer: Point | null = null;
+	/** Where on the board you last pressed. */
+	private downAt: Point = [0, 0];
 	private readonly fingers = new Map<number, Point>();
 	private pinch: { d: number; k: number } | null = null;
 	private pinchZoom = 1;
@@ -527,9 +543,24 @@ export class BoardEngine {
 		this.plan.link(n.id, id);
 		this.settle(n);
 	}
-	private addBeside(id: string) {
+	/** Something that goes with it, off to one side. Neither waits for the other. */
+	private addToSide(id: string, side: Side) {
+		this.commit();
+		const n = this.addNode(this.layout.spotBeside(this.node(id), side));
+		this.plan.link(id, n.id, "", true);
+		this.settle(n, false);
+	}
+	/** The side with nothing on it yet, the right one first. */
+	private freeSide(id: string): Side {
+		const used = this.plan.sides(id).map((o) => this.layout.facing(this.node(id), this.node(o))[0]);
+		return used.includes("right") && !used.includes("left") ? "left" : "right";
+	}
+	/** Another like it: after the same thing, or off the same side. */
+	private addAnother(id: string) {
 		const parent = this.plan.parents(id)[0];
 		if (parent) return this.addAfter([parent]);
+		const by = this.plan.sides(id)[0];
+		if (by) return this.addToSide(by, this.layout.facing(this.node(by), this.node(id))[0]);
 		this.commit();
 		const { x, y } = this.node(id);
 		this.settle(this.addNode({ x: x + 170, y }));
@@ -543,8 +574,10 @@ export class BoardEngine {
 		if (choice.type === "placed") {
 			// It's already on the board, so the line goes there instead of making a second one.
 			const from = this.plan.parents(id);
+			const sides = this.plan.sides(id);
 			this.plan.remove([id]);
 			for (const f of from) this.plan.link(f, choice.node.id);
+			for (const f of sides) this.plan.link(f, choice.node.id, "", true);
 			this.bodies.get(choice.node.id)!.vs += 2;
 			this.select([choice.node.id]);
 			this.room(new Set(from));
@@ -555,7 +588,7 @@ export class BoardEngine {
 		else n.idea = choice.text;
 		this.bodies.get(id)!.vs += 2.4;
 		this.room(new Set([id]));
-		if (more) this.addBeside(id);
+		if (more) this.addAnother(id);
 		else this.focus();
 	}
 
@@ -566,9 +599,14 @@ export class BoardEngine {
 		const fold = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f’']/g, "");
 		const q = fold(text.trim());
 		const parents = this.plan.parents(id);
-		const canJoin = (m: BoardNode) => m.id !== id && this.stage(m) !== "done" && parents.every((p) => !this.plan.loops(p, m.id)) && parents.some((p) => !this.plan.linked(p, m.id));
+		const sides = this.plan.sides(id);
+		const canJoin = (m: BoardNode) =>
+			m.id !== id &&
+			(parents.length
+				? this.stage(m) !== "done" && parents.every((p) => !this.plan.loops(p, m.id)) && parents.some((p) => !this.plan.linked(p, m.id))
+				: sides.every((s) => s !== m.id && !this.plan.between(s, m.id)));
 		const placed: Choice[] =
-			q && parents.length && !n.entryId && !this.plan.kids(id).length
+			q && (parents.length || sides.length) && !n.entryId && !this.plan.kids(id).length
 				? this.layout.visible().filter((m) => (m.entryId || m.idea) && fold(this.title(m)).includes(q) && canJoin(m)).slice(0, 3).map((m) => ({ type: "placed", node: m, title: this.title(m) }))
 				: [];
 		const taken = this.placed();
@@ -622,21 +660,22 @@ export class BoardEngine {
 	/** An area around what's selected. */
 	private wrap = () => {
 		const l = this.layout;
-		const q = around([...[...this.sel].map((id) => l.box(this.node(id))), ...[...this.bitSel].map((id) => l.bitBox(this.plan.bits.get(id)!, 1.7))]);
+		const q = around([...[...this.sel].map((id) => l.box(this.node(id))), ...[...this.bitSel].map((id) => l.bitBox(this.plan.bits.get(id)!))]);
 		this.commit();
 		const b = this.addArea({ l: q.l - 20, t: q.t - 14, r: q.r + 20, b: q.b + 10 });
 		this.select([]);
 		this.sync();
 		this.write(b.id, true);
 	};
-	private addBit(b: Omit<BoardBit, "id" | "text" | "big" | "points"> & Partial<BoardBit>): BoardBit {
-		const { kind, x, y, w, h, text = "", big = false, points = null } = b;
-		const bit: BoardBit = { id: newId(), kind, x, y, w, h, text, big, points };
+	private addBit(b: Pick<BoardBit, "kind" | "x" | "y" | "w" | "h"> & Partial<BoardBit>): BoardBit {
+		const bit: BoardBit = { id: newId(), text: "", size: null, nameX: null, nameY: null, nameW: null, points: null, ...b };
 		this.plan.bits.set(bit.id, bit);
 		return bit;
 	}
+	/** New words come out readable however far out you are. After that they're part of the board, like everything else. */
+	private sizeHere = (kind: BoardBit["kind"]) => (this.cam.k < 0.95 ? Math.round(Math.min(72, textSize({ kind, size: null }) / this.cam.k)) : null);
 	private addArea(q: Rect): BoardBit {
-		const b = this.addBit({ kind: "area", x: q.l, y: q.t, w: q.r - q.l, h: q.b - q.t });
+		const b = this.addBit({ kind: "area", x: q.l, y: q.t, w: q.r - q.l, h: q.b - q.t, size: this.sizeHere("area") });
 		this.layout.belong();
 		this.layout.hug();
 		return b;
@@ -721,7 +760,7 @@ export class BoardEngine {
 		for (const [key, l] of this.plan.lines) {
 			let w = this.wires.get(key);
 			if (!w) {
-				w = { ox: 0, oy: 0, vx: 0, vy: 0, mid: null, grow: 0, alpha: 0, amp: 0, phase: Math.random() * 6, pts: [], label: null, hidden: false, target: false, near: false, quiet: false };
+				w = { ox: 0, oy: 0, vx: 0, vy: 0, mid: null, grow: 0, alpha: 0, amp: 0, phase: Math.random() * 6, pts: [], label: null, hidden: false, target: false, near: false, quiet: false, ends: "" };
 				this.wires.set(key, w);
 			}
 			if (!l.words) {
@@ -738,6 +777,7 @@ export class BoardEngine {
 		}
 		if (this.hot && !this.plan.lines.has(this.hot.key)) this.cool();
 		if (this.lineSel && !this.plan.lines.has(this.lineSel)) this.lineSel = null;
+		this.markSides();
 		this.syncBits();
 		this.placeJoiner();
 		this.report();
@@ -772,7 +812,7 @@ export class BoardEngine {
 			const from = this.arrivals.get(n.id);
 			this.arrivals.delete(n.id);
 			const [x, y] = from ? [from.x, from.y] : [n.x, n.y];
-			b = { el, cover: el, words: null, in: el, out: el, x, y, vx: 0, vy: 0, w: from?.w ?? this.layout.width(n) * 0.55, vw: 0, scale: 1, vs: 0, tilt: 0, wordsHeight: 0, key: "", sized: 0, held: 0, holdUntil: 0, lingerUntil: 0, born: this.clock };
+			b = { el, cover: el, words: null, dots: { in: el, out: el, left: el, right: el }, x, y, vx: 0, vy: 0, w: from?.w ?? this.layout.width(n) * 0.55, vw: 0, scale: 1, vs: 0, tilt: 0, wordsHeight: 0, grow: 0, key: "", sized: 0, held: 0, holdUntil: 0, lingerUntil: 0, born: this.clock };
 			this.bodies.set(n.id, b);
 			this.parts.layer.append(el);
 		}
@@ -809,77 +849,101 @@ export class BoardEngine {
 			text.textContent = n.idea || "+";
 			b.cover.append(text);
 		}
-		b.in = div("bd-dot in" + (wired ? " wired" : ""));
-		b.out = div("bd-dot out");
-		b.in.innerHTML = b.out.innerHTML = PLUS;
-		b.el.replaceChildren(b.cover, ...(b.words ? [b.words] : []), b.in, b.out);
+		for (const p of PORTS) {
+			b.dots[p] = div("bd-dot " + p);
+			b.dots[p].innerHTML = PLUS;
+			b.dots[p].dataset.port = p;
+		}
+		b.dots.in.classList.toggle("wired", wired);
+		b.el.replaceChildren(b.cover, ...(b.words ? [b.words] : []), ...PORTS.map((p) => b.dots[p]));
 		b.wordsHeight = b.words?.offsetHeight ?? 0;
+	}
+	/** A side's dot stays in sight while a line uses it. Lines swap sides as covers pass each other. */
+	private markSides() {
+		const used = new Set<string>();
+		for (const l of this.plan.lines.values()) {
+			const [a, b] = [this.node(l.a), this.node(l.b)];
+			if (!l.side || !this.shown(a) || !this.shown(b)) continue;
+			const [from, to] = this.layout.facing(a, b);
+			used.add(l.a + from).add(l.b + to);
+		}
+		for (const [id, b] of this.bodies) for (const side of ["left", "right"] as const) b.dots[side].classList.toggle("wired", used.has(id + side));
 	}
 
 	private syncBits() {
 		for (const [id, q] of this.bitBodies) {
 			if (this.plan.bits.has(id)) continue;
 			q.el?.remove();
+			q.box?.remove();
 			this.bitBodies.delete(id);
 		}
 		for (const b of this.plan.bits.values()) {
 			let q = this.bitBodies.get(b.id);
-			if (!q) {
-				q = { el: null, name: null, key: "", w: 0, h: 0 };
-				this.bitBodies.set(b.id, q);
-				if (b.kind !== "pen") {
-					q.el = div("");
-					q.el.dataset.bit = b.id;
-					if (b.kind === "area") {
-						q.name = div("bd-name");
-						q.el.append(q.name, div("bd-grip"));
-					}
-					this.parts.layer.append(q.el);
-				}
-			}
-			if (!q.el) continue;
+			if (!q) this.bitBodies.set(b.id, (q = this.makeBit(b)));
+			if (!q.el || !q.says) continue;
 			const on = this.bitSel.has(b.id);
-			if (b.kind === "area") {
-				const live = this.press?.moved && (this.press.kind === "resize" || this.press.bits.has(b.id));
-				q.el.className = "bd-area" + (on ? " sel" : "") + (live ? " live" : "") + (this.press?.over === b.id ? " over" : "");
-				Object.assign(q.el.style, { left: b.x + "px", top: b.y + "px", width: b.w + "px", height: b.h + "px" });
-				if (this.editing !== b.id) {
-					q.name!.textContent = b.text || "No name";
-					q.name!.classList.toggle("none", !b.text);
-				}
-				continue;
+			const live = this.press?.moved && (this.press.id === b.id || this.press.bits.has(b.id));
+			if (q.box) {
+				q.box.className = "bd-area" + (on ? " sel" : "") + (live ? " live" : "") + (this.press?.over === b.id ? " over" : "");
+				Object.assign(q.box.style, { left: b.x + "px", top: b.y + "px", width: b.w + "px", height: b.h + "px" });
 			}
-			if (this.editing !== b.id) {
-				q.el.className = "bd-text" + (b.big ? " big" : "") + (on ? " sel" : "");
-				const key = `${b.big}|${b.text}`;
-				if (key !== q.key) {
-					q.key = key;
-					q.el.textContent = b.text;
-					q.w = q.el.offsetWidth;
-					q.h = q.el.offsetHeight;
-				}
+			const size = textSize(b);
+			const wide = q.box ? (b.nameW ?? b.w) : b.w;
+			const writing = this.editing === b.id;
+			q.el.className = "bd-text" + (q.box ? " name" : "") + (size >= 24 ? " big" : "") + (on ? " sel" : "") + (live ? " live" : "") + (writing ? " writing" : "") + (q.box && !b.text && !writing ? " none" : "");
+			const key = `${size}|${wide}|${b.nameW === null}|${b.text}`;
+			if (!writing && key !== q.key) {
+				q.key = key;
+				q.says.textContent = b.text || (q.box ? "No name" : "");
+				// An area's name fits its words until you give it a width of its own.
+				const fits = q.box && b.nameW === null;
+				Object.assign(q.el.style, { fontSize: size + "px", width: wide === null || fits ? "" : wide + "px", maxWidth: fits ? wide + "px" : wide === null ? "" : "none" });
+				q.w = q.el.offsetWidth;
+				q.h = q.el.offsetHeight;
 			}
-			q.el.style.transform = `translate(${b.x}px,${b.y}px) scale(var(--words,1))`;
+			const at = q.box ? this.layout.nameBox(b) : { l: b.x, t: b.y };
+			q.el.style.transform = `translate(${at.l}px,${at.t}px)`;
 		}
+	}
+	private makeBit(b: BoardBit): BitBody {
+		const q: BitBody = { box: null, el: null, says: null, key: "", w: 0, h: 0 };
+		if (b.kind === "pen") return q;
+		if (b.kind === "area") {
+			q.box = div("bd-area");
+			q.box.append(div("bd-move"), div("bd-grip"));
+			q.box.dataset.bit = b.id;
+		}
+		q.el = div("bd-text");
+		q.el.dataset.bit = b.id;
+		q.says = div("bd-says");
+		q.el.append(q.says, div("bd-wide"), div("bd-size"));
+		this.parts.layer.append(...(q.box ? [q.box] : []), q.el);
+		return q;
 	}
 
 	/** Type straight onto the board. ↩ or a click elsewhere finishes. */
 	private write(id: string, fresh = false) {
 		const b = this.plan.bits.get(id)!;
 		const q = this.bitBodies.get(id)!;
-		const el = (b.kind === "area" ? q.name : q.el)!;
+		const el = q.says!;
 		this.closePop();
 		this.select([], [id]);
 		this.editing = id;
-		el.classList.remove("none", "sel");
+		this.syncBits();
 		el.classList.add("bd-edit");
 		el.dataset.hint = b.kind === "area" ? "Name this area" : "Write something";
 		el.textContent = b.text;
 		el.contentEditable = "plaintext-only";
 		el.focus({ preventScroll: true });
 		getSelection()?.selectAllChildren(el);
-		const hidden = 48 - this.screen(b.x, b.y)[1]; // an area's name sits above it
-		if (b.kind === "area" && hidden > 0) this.flyTo({ ...this.cam, y: this.cam.y - hidden / this.cam.k });
+		const top = b.kind === "area" ? this.layout.nameBox(b).t : b.y;
+		const hidden = 12 - this.screen(b.x, top)[1];
+		if (hidden > 0) this.flyTo({ ...this.cam, y: this.cam.y - hidden / this.cam.k });
+		// A name sitting on its area grows upwards as you type.
+		el.oninput = () => {
+			q.h = q.el!.offsetHeight;
+			this.syncBits();
+		};
 		el.onkeydown = (e) => {
 			e.stopPropagation();
 			if (e.key !== "Escape" && (e.key !== "Enter" || e.shiftKey || e.isComposing)) return;
@@ -887,10 +951,9 @@ export class BoardEngine {
 			this.focus();
 		};
 		el.onblur = () => {
-			el.onblur = el.onkeydown = null;
+			el.onblur = el.onkeydown = el.oninput = null;
 			el.contentEditable = "false";
 			el.classList.remove("bd-edit");
-			el.scrollLeft = 0;
 			this.editing = null;
 			q.key = "";
 			const text = el.innerText.trim();
@@ -1025,17 +1088,27 @@ export class BoardEngine {
 		const tall = w * this.layout.shape(n);
 		Object.assign(b.cover.style, { width: w + "px", height: tall + "px", left: -w / 2 + "px", top: -tall / 2 + "px", borderRadius: Math.max(3, w * 0.04) + "px" });
 		// Far out the words go, and the cover takes their room.
-		b.cover.style.setProperty("--grow", b.words ? Math.min(0.26, (b.wordsHeight + 8) / tall).toFixed(3) : "0");
+		b.grow = b.words ? round(Math.min(0.26, (b.wordsHeight + 8) / tall) * 100) / 100 : 0;
+		b.cover.style.setProperty("--grow", String(b.grow));
 		if (b.words) b.words.style.top = tall / 2 + 8 + "px";
-		for (const side of ["in", "out"] as const) {
+		for (const side of PORTS) {
 			const [x, y] = this.layout.port(n, side, { x: 0, y: 0, w });
-			Object.assign(b[side].style, { left: x + "px", top: y + "px" });
+			Object.assign(b.dots[side].style, { left: x + "px", top: y + "px" });
+			if (!isSide(side)) continue;
+			b.dots[side].style.setProperty("--dx", (AWAY[side][0] * w * b.grow) / 2 + "px");
+			b.dots[side].style.setProperty("--dy", (tall * b.grow) / 2 + "px");
 		}
 	}
 
-	private live = (id: string, side: "in" | "out"): Point => this.layout.port(this.node(id), side, this.bodies.get(id));
+	/** Where a line meets a cover just now. A side follows the cover out as it grows. */
+	private live = (id: string, side: Port): Point => {
+		const [n, b] = [this.node(id), this.bodies.get(id)!];
+		const [x, y] = this.layout.port(n, side, b);
+		const grown = isSide(side) ? Math.max(0, this.far * 2 - 1) * b.grow * (b.w / 2) : 0;
+		return [x + AWAY[side][0] * grown, y + grown * this.layout.shape(n)];
+	};
 	/** Out of something you've started or finished, into something you haven't. */
-	private flows = (l: { a: string; b: string }) => this.stage(this.node(l.a)) !== "plan" && this.stage(this.node(l.b)) === "plan";
+	private flows = (l: { a: string; b: string; side: boolean }) => !l.side && this.stage(this.node(l.a)) !== "plan" && this.stage(this.node(l.b)) === "plan";
 	private rgba = (alpha: number) => `rgba(${this.ink.join()},${clamp(alpha, 0, 1).toFixed(3)})`;
 	private readInk = () => {
 		const style = getComputedStyle(document.documentElement);
@@ -1079,14 +1152,20 @@ export class BoardEngine {
 			ctx.stroke();
 		}
 		// Lines that aren't there yet: in your hand, on offer, or to where several would join.
-		const loose: [id: string, side: "in" | "out", end: Point, alpha: number][] = [];
+		const loose: [id: string, side: Port, end: Point, alpha: number][] = [];
 		const { pull, offer, offerAt, joiner } = this;
 		if (pull) for (const id of pull.from) loose.push([id, pull.side, [pull.x, pull.y], 0.95]);
 		if (offer?.type === "after" && offerAt) loose.push([offer.id, "out", offerAt, 0.8]);
+		if (offer?.type === "beside" && offerAt) loose.push([offer.id, offer.side, offerAt, 0.8]);
 		if (joiner && !pull && !this.press) for (const id of joiner.ids) if (this.plan.nodes.has(id)) loose.push([id, "out", [joiner.x, joiner.y - 59], 0.6]);
 		for (const [id, side, end, alpha] of loose) {
 			const start = this.live(id, side);
-			const pts = side === "out" ? curve(start, end) : curve(end, start);
+			const [dx, dy] = AWAY[side];
+			const pts = curve(start, end, 0, 0, [dx, dy], [-dx, -dy]);
+			if (isSide(side)) {
+				this.thread(pts, thin * 1.2, alpha);
+				continue;
+			}
 			ctx.lineWidth = thin * 1.15;
 			ctx.strokeStyle = this.rgba(alpha);
 			strand(ctx, pts, 3.5, this.clock * 2.4, 1);
@@ -1094,6 +1173,16 @@ export class BoardEngine {
 			ctx.strokeStyle = this.rgba(alpha * 0.5);
 			strand(ctx, pts, 4, this.clock * 1.7 + 1, -1);
 		}
+	}
+
+	/** The line between two that go together: one dotted thread. */
+	private thread(pts: Point[], width: number, alpha: number, to = 1) {
+		const { ctx } = this;
+		ctx.lineWidth = width * 1.35;
+		ctx.strokeStyle = this.rgba(alpha);
+		ctx.setLineDash([0.1, width * 3.6]);
+		strand(ctx, pts, 0, 0, 1, 0, to);
+		ctx.setLineDash([]);
 	}
 
 	private drawStrokes() {
@@ -1116,6 +1205,11 @@ export class BoardEngine {
 		ctx.globalAlpha = 1;
 	}
 
+	/** The dots a line runs between. */
+	private ends(key: string): [Port, Port] {
+		const l = this.plan.lines.get(key)!;
+		return l.side ? this.layout.facing(this.node(l.a), this.node(l.b)) : ["out", "in"];
+	}
 	private drawWire(key: string, thin: number, dt: number, steps: number, h: number) {
 		const { ctx } = this;
 		const l = this.plan.lines.get(key)!;
@@ -1128,7 +1222,12 @@ export class BoardEngine {
 			if (w.label) w.label.style.opacity = "0";
 			return;
 		}
-		const [p, q] = [this.live(l.a, "out"), this.live(l.b, "in")];
+		const [from, to] = this.ends(key);
+		const [p, q] = [this.live(l.a, from), this.live(l.b, to)];
+		if (l.side && w.ends !== from + to) {
+			w.ends = from + to;
+			this.markSides();
+		}
 		const mid: Point = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
 		const hot = this.hot?.key === key;
 		if (!this.still && w.mid) {
@@ -1141,7 +1240,7 @@ export class BoardEngine {
 			}
 		}
 		w.mid = mid;
-		w.pts = curve(p, q, w.ox, w.oy);
+		w.pts = curve(p, q, w.ox, w.oy, AWAY[from], AWAY[to]);
 		const flows = this.flows(l);
 		const picked = this.lineSel === key || hot;
 		const lit = picked || this.sel.has(l.a) || this.sel.has(l.b) || (this.route.has(l.a) && this.route.has(l.b)) || w.target;
@@ -1152,12 +1251,15 @@ export class BoardEngine {
 		const amp = w.amp + Math.min(7, Math.hypot(w.vx, w.vy) * 0.02);
 		const phase = w.phase + (this.still || !flows ? 0 : this.clock * 0.95);
 		const grown = 1 - (1 - w.grow) ** 3;
-		ctx.lineWidth = thin * (w.target ? 1.9 : 1);
-		ctx.strokeStyle = this.rgba(w.alpha);
-		strand(ctx, w.pts, amp, phase, 1, 0, grown);
-		ctx.lineWidth = thin * 0.85;
-		ctx.strokeStyle = this.rgba(w.alpha * 0.5);
-		strand(ctx, w.pts, amp * 1.15, phase * 0.7 + 1.1, -1, 0, grown);
+		if (l.side) this.thread(w.pts, thin * (w.target ? 1.9 : 1.1), w.alpha * 1.25, grown);
+		else {
+			ctx.lineWidth = thin * (w.target ? 1.9 : 1);
+			ctx.strokeStyle = this.rgba(w.alpha);
+			strand(ctx, w.pts, amp, phase, 1, 0, grown);
+			ctx.lineWidth = thin * 0.85;
+			ctx.strokeStyle = this.rgba(w.alpha * 0.5);
+			strand(ctx, w.pts, amp * 1.15, phase * 0.7 + 1.1, -1, 0, grown);
+		}
 		if (w.label) {
 			const [x, y] = w.pts[Math.round(SEG * 0.55)]!;
 			w.label.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`;
@@ -1170,7 +1272,7 @@ export class BoardEngine {
 		if (end) {
 			ctx.lineWidth = thin * 2.3;
 			ctx.strokeStyle = this.rgba(1);
-			strand(ctx, w.pts, amp, phase, 1, end === "b" ? 0.5 : 0, end === "b" ? 1 : 0.5);
+			strand(ctx, w.pts, l.side ? 0 : amp, phase, 1, end === "b" ? 0.5 : 0, end === "b" ? 1 : 0.5);
 		}
 		const scale = Math.min(1, this.cam.k);
 		for (const [side, at] of [["a", 0.17], ["b", 0.83]] as const) {
@@ -1220,7 +1322,7 @@ export class BoardEngine {
 		const r = this.parts.stage.getBoundingClientRect();
 		return [e.clientX - r.left, e.clientY - r.top];
 	};
-	/** Words grow a little as you go further out. */
+	/** Dots and the words on lines grow a little as you go further out. */
 	private wordScale = () => clamp(0.86 / this.cam.k, 1, 1.7);
 
 	private flyTo(to: Camera) {
@@ -1253,10 +1355,8 @@ export class BoardEngine {
 	fit = (now = false) => {
 		const boxes = [
 			...this.layout.visible().map(this.layout.box, this.layout),
-			...[...this.plan.bits.values()].map((b) => {
-				const q = this.layout.bitBox(b, this.wordScale());
-				return b.kind === "area" ? { ...q, t: q.t - 44 } : q;
-			}),
+			...[...this.plan.bits.values()].map((b) => this.layout.bitBox(b)),
+			...this.plan.areas().map((a) => this.layout.nameBox(a)),
 		];
 		const to = boxes.length ? this.frameOn(around(boxes)) : { x: 0, y: 0, k: 1 };
 		if (now) this.cam = to;
@@ -1330,7 +1430,16 @@ export class BoardEngine {
 		return best?.id ?? null;
 	}
 
-	/** What a cover carried to (x, y) would do if you let go: fill a spot, slot into a line, or follow something. */
+	/** The area whose edge is under a point: that's what you move it by. */
+	private edgeAt(x: number, y: number, within: number): string | null {
+		const on = (b: BoardBit) => {
+			const [l, t, r, d] = [x - b.x, y - b.y, b.x + b.w! - x, b.y + b.h! - y];
+			return Math.min(l, t, r, d) > -within && Math.min(Math.abs(l), Math.abs(t), Math.abs(r), Math.abs(d)) < within;
+		};
+		return this.plan.areas().filter(on).sort((a, b) => a.w! * a.h! - b.w! * b.h!)[0]?.id ?? null;
+	}
+
+	/** What a cover carried to (x, y) would do if you let go: fill a spot, slot into a line, follow something, or go with it. */
 	private suggest(x: number, y: number, tall: number, mine: ReadonlySet<string> = new Set()): Offer | null {
 		const free = this.layout.visible().filter((n) => !mine.has(n.id));
 		const slot = free.find((n) => !n.entryId && Math.abs(n.x - x) < 46 && Math.abs(n.y - y) < 62);
@@ -1338,6 +1447,16 @@ export class BoardEngine {
 		const wire = this.wireAt(x, y, 34);
 		const l = wire && this.plan.lines.get(wire.key);
 		if (l && !mine.has(l.a) && !mine.has(l.b)) return { type: "wire", id: wire.key };
+		// Right up against a cover's side, it goes with it.
+		let beside: { offer: Offer; d: number } | null = null;
+		for (const n of free)
+			for (const side of ["left", "right"] as const) {
+				const [px, py] = this.layout.port(n, side);
+				const gap = (x - px) * AWAY[side][0] - 43 - 11;
+				const d = Math.hypot(gap, y - py);
+				if (gap > -30 && d < 44 && (!beside || d < beside.d)) beside = { offer: { type: "beside", id: n.id, side }, d };
+			}
+		if (beside) return beside.offer;
 		let best: { id: string; d: number } | null = null;
 		for (const n of free) {
 			const out = this.layout.port(n, "out");
@@ -1347,6 +1466,12 @@ export class BoardEngine {
 			if (d < 150 && (!best || d < best.d)) best = { id: n.id, d };
 		}
 		return best && { type: "after", id: best.id };
+	}
+	/** Offers for something still on its way in, with the line it'd get. */
+	private offerSpot(at: Point | null) {
+		const o = at && this.suggest(...at, 96);
+		const [dx, dy] = AWAY[o?.type === "beside" ? OTHER[o.side] : "in"];
+		this.showOffer(o, at && [at[0] + dx * 43, at[1] + dy * 58]);
 	}
 	private showOffer(o: Offer | null, at: Point | null = null) {
 		if (this.offer?.id !== o?.id || this.offer?.type !== o?.type) {
@@ -1372,6 +1497,10 @@ export class BoardEngine {
 			this.plan.link(o.id, n.id);
 			this.layout.dropBelow(n, this.node(o.id));
 		}
+		if (o?.type === "beside") {
+			this.plan.link(o.id, n.id, "", true);
+			this.layout.stepAside(n, this.node(o.id), o.side);
+		}
 		if (o?.type !== "slot") return n;
 		const slot = this.node(o.id);
 		Object.assign(slot, { entryId: n.entryId, idea: n.idea, done: n.done });
@@ -1382,6 +1511,7 @@ export class BoardEngine {
 	private lands(o: Offer | null, x: number, y: number): string {
 		if (o?.type === "slot") return "Fill this spot";
 		if (o?.type === "after") return "After " + this.short(this.node(o.id));
+		if (o?.type === "beside") return "Goes with " + this.short(this.node(o.id));
 		if (o?.type === "wire") {
 			const l = this.plan.lines.get(o.id)!;
 			return `Between ${this.short(this.node(l.a))} and ${this.short(this.node(l.b))}`;
@@ -1451,7 +1581,7 @@ export class BoardEngine {
 
 	private onDown = (e: PointerEvent) => {
 		const target = e.target as HTMLElement;
-		if (target.closest(".bd-bar, .joiner, .bd-pop, .bd-edit")) return;
+		if (target.closest(".bd-bar, .joiner, .bd-pop, .writing")) return;
 		const [x, y] = this.local(e);
 		const { stage } = this.parts;
 		this.touched = this.clock;
@@ -1479,29 +1609,37 @@ export class BoardEngine {
 			stage.setPointerCapture(e.pointerId);
 			return this.useToolMove(x, y, e);
 		}
-		const dot = target.closest(".bd-dot");
+		const dot = target.closest<HTMLElement>(".bd-dot");
 		const id = target.closest<HTMLElement>(".bd-node")?.dataset.id ?? "";
 		const words = target.closest<HTMLElement>(".bd-line-words")?.dataset.line;
-		const part = target.closest<HTMLElement>(".bd-text, .bd-name, .bd-grip");
+		const part = target.closest<HTMLElement>(".bd-wide, .bd-size, .bd-text, .bd-grip, .bd-move");
 		const bit = part?.closest<HTMLElement>("[data-bit]")?.dataset.bit;
+		const holds = (name: string) => part!.classList.contains(name);
+		this.downAt = [wx, wy];
 		if (e.button === 2) {
-			const what = bit ?? (id ? null : this.drawingAt(wx, wy, 8 / this.cam.k));
+			const what = bit ?? (id ? null : (this.drawingAt(wx, wy, 8 / this.cam.k) ?? this.edgeAt(wx, wy, 7 / this.cam.k)));
 			if (what) this.select([], [what]);
 			else if (!id) return;
 			else if (!this.sel.has(id)) this.select([id]);
 			return this.openMenu();
 		}
-		const plugged = dot?.classList.contains("wired") ? this.arriving(id, wx, wy) : null;
+		const plugged = dot?.dataset.port === "in" && dot.classList.contains("wired") ? this.arriving(id, wx, wy) : null;
 		if (this.hand || e.button === 1) press.kind = "pan";
 		else if (plugged || words) Object.assign(press, { kind: "wire", wire: plugged ?? { key: words, t: 0.55 } });
-		else if (dot) Object.assign(press, { kind: "port", id, side: dot.classList.contains("in") ? "in" : "out" });
+		else if (dot) Object.assign(press, { kind: "port", id, side: dot.dataset.port });
 		else if (id) Object.assign(press, { kind: "node", id });
-		else if (bit) Object.assign(press, { kind: part!.classList.contains("bd-grip") ? "resize" : "bit", id: bit });
+		else if (bit) {
+			// A name moves by itself, unless it's part of a bigger selection.
+			const named = holds("name") && !(this.bitSel.has(bit) && this.bitSel.size + this.sel.size > 1);
+			Object.assign(press, { kind: holds("bd-grip") ? "resize" : holds("bd-wide") ? "wide" : holds("bd-size") ? "big" : named ? "name" : "bit", id: bit });
+		}
 		else {
 			const wire = this.wireAt(wx, wy, 15 / this.cam.k);
 			const drawing = !wire && this.drawingAt(wx, wy, 8 / this.cam.k);
+			const edge = !drawing && this.edgeAt(wx, wy, 7 / this.cam.k);
 			if (wire) Object.assign(press, { kind: "wire", wire });
 			else if (drawing) Object.assign(press, { kind: "bit", id: drawing });
+			else if (edge) Object.assign(press, { kind: "bit", id: edge });
 			else if (e.pointerType === "touch") press.kind = "pan";
 		}
 		this.press = press;
@@ -1535,10 +1673,35 @@ export class BoardEngine {
 			b.w = Math.max(120, press.size[0] + (x - press.x) / this.cam.k);
 			b.h = Math.max(90, press.size[1] + (y - press.y) / this.cam.k);
 			this.syncBits();
-		} else if (this.pull) this.movePull(...this.world(x, y));
+		} else if (press.kind === "name" || press.kind === "wide" || press.kind === "big") this.reshape(press, ...this.world(x, y));
+		else if (this.pull) this.movePull(...this.world(x, y));
 		else if (press.kind === "marquee") this.lasso(press, x, y);
 		this.wake();
 	};
+
+	/** Moves an area's name, or makes some words wider or bigger. */
+	private reshape(press: Press, x: number, y: number) {
+		const b = this.plan.bits.get(press.id)!;
+		const area = b.kind === "area";
+		const [startX, startY] = press.pts[0]!;
+		const [w, size] = press.size;
+		if (press.kind === "name") Object.assign(b, { nameX: w + x - startX, nameY: size + y - startY });
+		if (press.kind === "wide") {
+			const wide = Math.max(textSize(b) * 2, w + x - startX);
+			if (area) b.nameW = wide;
+			else b.w = wide;
+		}
+		if (press.kind === "big") {
+			// How far along the box's own diagonal the corner has gone.
+			const [l, t] = area ? [b.x + b.nameX!, b.y + b.nameY!] : [b.x, b.y];
+			const [bw, bh] = [startX - l, startY - t];
+			const by = clamp(((x - l) * bw + (y - t) * bh) / (bw * bw + bh * bh), SMALLEST / size, BIGGEST / size);
+			b.size = size * by;
+			if (area) b.nameW = w * by;
+			else if (b.w !== null) b.w = w * by;
+		}
+		this.syncBits();
+	}
 
 	private lasso(press: Press, x: number, y: number) {
 		const [l, t, r, b] = this.showBox(press, x, y);
@@ -1547,7 +1710,7 @@ export class BoardEngine {
 		this.bitSel = new Set(
 			[...this.plan.bits.values()]
 				.filter((bit) => {
-					const q = this.layout.bitBox(bit, this.wordScale());
+					const q = this.layout.bitBox(bit);
 					return bit.kind === "area" ? holds(q.l, q.t) && holds(q.r, q.b) : holds((q.l + q.r) / 2, (q.t + q.b) / 2);
 				})
 				.map((bit) => bit.id),
@@ -1595,11 +1758,25 @@ export class BoardEngine {
 			const ids = new Set(this.sel);
 			if (press.branch) for (const id of this.sel) for (const k of this.plan.reach(id)) ids.add(k);
 			hold(ids, this.bitSel, press.id);
-			press.loose = ids.size === 1 && !this.bitSel.size && !this.plan.parents(press.id).length && !this.plan.kids(press.id).length;
+			press.loose = ids.size === 1 && !this.bitSel.size && ![this.plan.parents, this.plan.kids, this.plan.sides].some((near) => near(press.id).length);
 			this.marks();
+		}
+		if (press.kind === "name" || press.kind === "wide" || press.kind === "big") {
+			this.commit();
+			this.learn(press.kind);
+			const b = this.plan.bits.get(press.id)!;
+			const q = this.bitBodies.get(press.id)!;
+			if (b.kind === "area" && press.kind !== "wide") {
+				// From here on it's where you put it, not along the top.
+				const at = this.layout.nameBox(b);
+				Object.assign(b, { nameX: at.l - b.x, nameY: at.t - b.y });
+			}
+			press.size = press.kind === "name" ? [b.nameX!, b.nameY!] : [q.w, textSize(b)];
+			this.select([], [press.id]);
 		}
 		if (press.kind === "bit") {
 			this.commit();
+			if (this.plan.bits.get(press.id)!.kind === "area") this.learn("area");
 			if (!this.bitSel.has(press.id)) this.select([], [press.id]);
 			// An area takes everything in it along.
 			this.layout.belong();
@@ -1616,7 +1793,7 @@ export class BoardEngine {
 			press.size = [b.w!, b.h!];
 		}
 		if (press.kind === "port") {
-			this.learn(press.side);
+			this.learn(isSide(press.side) ? "side" : press.side);
 			const several = press.side === "out" && this.sel.has(press.id) && this.sel.size > 1;
 			this.startPull(several ? this.plan.tips([...this.sel]) : [press.id], press.side, null, this.live(press.id, press.side));
 		}
@@ -1625,11 +1802,11 @@ export class BoardEngine {
 			this.commit();
 			const l = this.plan.lines.get(press.wire.key)!;
 			const end = press.wire.t >= 0.5;
-			this.startPull([end ? l.a : l.b], end ? "out" : "in", press.wire.key, this.wires.get(press.wire.key)!.pts[Math.round(press.wire.t * SEG)]!);
+			this.startPull([end ? l.a : l.b], this.ends(press.wire.key)[end ? 0 : 1], press.wire.key, this.wires.get(press.wire.key)!.pts[Math.round(press.wire.t * SEG)]!);
 		}
 	}
 
-	private startPull(from: string[], side: "in" | "out", line: string | null, [x, y]: Point) {
+	private startPull(from: string[], side: Port, line: string | null, [x, y]: Point) {
 		this.pull = { from, side, line, x, y, tx: x, ty: y, vx: 0, vy: 0, to: null, ghost: line ? null : this.spotElement("ghost"), spot: [x, y] };
 		this.parts.stage.classList.add("busy");
 		for (const n of this.plan.nodes.values()) this.bodies.get(n.id)!.el.classList.toggle("no", !this.canTake(n) && !from.includes(n.id));
@@ -1639,6 +1816,10 @@ export class BoardEngine {
 		const p = this.pull!;
 		if (p.from.includes(n.id)) return false;
 		return p.from.every((f) => {
+			if (isSide(p.side)) {
+				const l = this.plan.between(f, n.id);
+				return !l || lineKey(l) === p.line;
+			}
 			const [a, b] = p.side === "out" ? [f, n.id] : [n.id, f];
 			return !this.plan.loops(a, b) && !(p.line && p.line !== lineKey({ a, b }) && this.plan.linked(a, b));
 		});
@@ -1654,14 +1835,23 @@ export class BoardEngine {
 			}
 			p.to = to;
 		}
-		[p.tx, p.ty] = to ? this.live(to, p.side === "out" ? "in" : "out") : [x, y];
+		const start = this.node(p.from[0]!);
+		let end: Port = p.side === "out" ? "in" : "out";
+		// A line from the side leaves from whichever side it's heading.
+		if (isSide(p.side)) {
+			p.side = to ? this.layout.facing(start, this.node(to))[0] : Math.abs(x - start.x) < this.layout.width(start) / 2 + 11 ? p.side : x < start.x ? "left" : "right";
+			end = to ? this.layout.facing(start, this.node(to))[1] : OTHER[p.side];
+		}
+		[p.tx, p.ty] = to ? this.live(to, end) : [x, y];
 		const l = p.line ? this.plan.lines.get(p.line)! : null;
 		const says = to
-			? l && (p.side === "out" ? l.b : l.a) === to
+			? l && (l.a === p.from[0] ? l.b : l.a) === to
 				? "Put it back"
-				: (p.side === "out" ? "Connect to " : "Start from ") + this.short(this.node(to))
+				: (isSide(p.side) ? "Goes with " : p.side === "out" ? "Connect to " : "Start from ") + this.short(this.node(to))
 			: l
 				? "Let go to cut it"
+				: isSide(p.side)
+					? "New spot beside it"
 				: p.side === "in"
 					? "New spot before it"
 					: p.from.length > 1
@@ -1670,7 +1860,8 @@ export class BoardEngine {
 		this.tell(says, this.press!.at, true);
 		if (!p.ghost) return;
 		p.ghost.hidden = to !== null;
-		p.spot = [x, y + (p.side === "out" ? 59 : -59)];
+		const [dx, dy] = AWAY[p.side];
+		p.spot = [x + dx * 43, y + dy * 59];
 		p.ghost.style.transform = `translate(${p.spot[0]}px,${p.spot[1]}px)`;
 	}
 
@@ -1699,7 +1890,7 @@ export class BoardEngine {
 			this.tell(press.nodes.size > 1 ? "Take these off the plan" : "Take it off the plan", [x, y], true);
 		} else if (press.loose) {
 			const offer = this.suggest(me.x, me.y, this.layout.width(me) * this.layout.shape(me), new Set([me.id]));
-			this.showOffer(offer, this.live(me.id, "in"));
+			this.showOffer(offer, this.live(me.id, offer?.type === "beside" ? OTHER[offer.side] : "in"));
 			this.tell(this.lands(offer, me.x, me.y), [x, y], true);
 		} else this.hush();
 		if (!home && !this.offer) this.lineUp(press, me);
@@ -1750,7 +1941,7 @@ export class BoardEngine {
 		this.pull = null;
 		pull?.ghost?.remove();
 		if (cancel) {
-			if (press.moved && ["node", "wire", "bit", "resize"].includes(press.kind)) this.uncommit();
+			if (press.moved && press.kind !== "port" && press.kind !== "marquee" && press.kind !== "pan") this.uncommit();
 			this.showOffer(null);
 			return this.sync();
 		}
@@ -1760,6 +1951,7 @@ export class BoardEngine {
 			this.layout.belong();
 			this.room();
 		}
+		if (press.kind === "name" || press.kind === "wide" || press.kind === "big") this.sync();
 		if (press.kind === "node") this.putDown(press);
 		if (press.kind === "port") this.endPull(pull!);
 		if (press.kind === "wire") this.endRewire(pull!);
@@ -1788,7 +1980,7 @@ export class BoardEngine {
 		this.commit();
 		if (p.to) {
 			const to = p.to;
-			const made = p.from.filter((f) => (p.side === "out" ? this.plan.link(f, to) : this.plan.link(to, f))).length;
+			const made = p.from.filter((f) => (p.side === "in" ? this.plan.link(to, f) : this.plan.link(f, to, "", isSide(p.side)))).length;
 			if (!made) this.past.pop();
 			else this.bodies.get(to)!.vs += 2;
 			this.sel = new Set([to]);
@@ -1796,27 +1988,29 @@ export class BoardEngine {
 		}
 		const [x, y] = p.spot;
 		const n = this.addNode({ x, y }, {}, { x, y, w: 64 });
-		for (const f of p.from) p.side === "out" ? this.plan.link(f, n.id) : this.plan.link(n.id, f);
+		for (const f of p.from) p.side === "in" ? this.plan.link(n.id, f) : this.plan.link(f, n.id, "", isSide(p.side));
 		this.settle(n, false);
 	}
 	private endRewire(p: Pull) {
 		const l = this.plan.lines.get(p.line!)!;
-		if (p.to && p.to === (p.side === "out" ? l.b : l.a)) {
+		const fixed = p.from[0]!;
+		if (p.to && p.to === (l.a === fixed ? l.b : l.a)) {
 			this.past.pop();
 			return this.sync();
 		}
 		const w = this.wires.get(p.line!)!;
 		w.quiet = p.to !== null;
-		w.pts = curve(this.live(l.a, "out"), this.live(l.b, "in"));
+		const [from, to] = this.ends(p.line!);
+		w.pts = curve(this.live(l.a, from), this.live(l.b, to), 0, 0, AWAY[from], AWAY[to]);
 		this.plan.cut(p.line!);
 		if (!p.to) {
 			this.sync();
 			return this.say("Line cut");
 		}
-		if (p.side === "out") this.plan.link(p.from[0]!, p.to, l.words);
-		else this.plan.link(p.to, p.from[0]!, l.words);
+		if (l.a === fixed) this.plan.link(fixed, p.to, l.words, l.side);
+		else this.plan.link(p.to, fixed, l.words, l.side);
 		this.bodies.get(p.to)!.vs += 2;
-		this.room(new Set([p.from[0]!]));
+		this.room(new Set([fixed]));
 	}
 
 	private click(press: Press) {
@@ -1830,6 +2024,9 @@ export class BoardEngine {
 				this.lineSel = press.wire.key;
 				this.wake();
 				return this.openLine(press.wire.key);
+			case "name":
+			case "wide":
+			case "big":
 			case "bit": {
 				const b = this.plan.bits.get(press.id)!;
 				if (press.extend) {
@@ -1843,7 +2040,8 @@ export class BoardEngine {
 				return this.openMenu();
 			}
 			case "port":
-				this.learn(press.side);
+				this.learn(isSide(press.side) ? "side" : press.side);
+				if (isSide(press.side)) return this.addToSide(press.id, press.side);
 				if (press.side === "in") return this.addBefore(press.id);
 				return this.addAfter(this.sel.has(press.id) && this.sel.size > 1 ? [...this.sel] : [press.id]);
 			case "node": {
@@ -1962,8 +2160,8 @@ export class BoardEngine {
 	private hover(e: PointerEvent, x: number, y: number) {
 		const target = e.target as HTMLElement;
 		const [wx, wy] = this.world(x, y);
-		const over = target.closest(".bd-node, .bd-bar, .bd-pop, .bd-text, .bd-name, .bd-grip");
-		const dot = target.closest(".bd-dot");
+		const over = target.closest(".bd-node, .bd-bar, .bd-pop, .bd-text, .bd-grip, .bd-move");
+		const dot = target.closest<HTMLElement>(".bd-dot");
 		const id = target.closest<HTMLElement>(".bd-node")?.dataset.id;
 		const near = 15 / this.cam.k;
 		// The pointer plucks any line it crosses.
@@ -1977,20 +2175,33 @@ export class BoardEngine {
 				w.near = crossing;
 			}
 		this.pointer = [x, y];
-		const wire = dot?.classList.contains("wired") && id ? this.arriving(id, wx, wy) : over ? null : this.wireAt(wx, wy, near);
+		const wire = dot?.dataset.port === "in" && dot.classList.contains("wired") && id ? this.arriving(id, wx, wy) : over ? null : this.wireAt(wx, wy, near);
 		this.hot = wire && { key: wire.key, end: wire.t >= 0.5 ? "b" : "a" };
-		const grab = wire !== null || (!over && this.drawingAt(wx, wy, 8 / this.cam.k) !== null);
+		const edge = !wire && !over && this.edgeAt(wx, wy, 7 / this.cam.k) !== null;
+		const grab = wire !== null || edge || (!over && this.drawingAt(wx, wy, 8 / this.cam.k) !== null);
 		this.parts.stage.classList.toggle("on-line", grab);
 		this.wake(0.8);
 		if (this.popKind) return this.hush();
 		if (wire) return this.teach("wire", "Drag to move · click for more", [x, y]);
 		if (dot && id) {
-			const side = dot.classList.contains("in") ? "in" : "out";
+			const side = dot.dataset.port as Port;
+			if (isSide(side)) return this.teach("side", "Click or pull for something that goes with it, in any order", this.screen(...this.live(id, side)));
 			return this.teach(side, side === "in" ? "Add something before" : "Click to add what's next, or pull a line", this.screen(...this.live(id, side)));
 		}
-		if (target.closest(".bd-name")) return this.teach("area", "Drag to move everything in it", [x, y]);
+		if (edge || target.closest(".bd-move")) return this.teach("area", "Drag to move the area and everything in it", [x, y]);
+		if (target.closest(".bd-wide")) return this.teach("wide", "Drag to make it wider or narrower", [x, y]);
+		if (target.closest(".bd-size")) return this.teach("big", "Drag to make the words bigger or smaller", [x, y]);
+		if (target.closest(".bd-text.name")) return this.teach("name", "Drag it anywhere. Double-click to change it", [x, y]);
 		const n = this.far > 0.4 && id ? this.node(id) : null; // too far out to read
-		if (n && (n.entryId || n.idea)) return this.tell(this.title(n), [x, y]);
+		if (n && (n.entryId || n.idea)) {
+			// Over the cover, clear of the dots around it.
+			const [cx, cy] = this.screen(...this.live(n.id, "in"));
+			this.tell(this.title(n), [cx, cy]);
+			const { label } = this.parts;
+			const w = label.offsetWidth;
+			label.style.transform = `translate(${Math.round(clamp(cx - w / 2, 6, this.W - w - 6))}px,${Math.round(Math.max(6, cy - label.offsetHeight - 6))}px)`;
+			return;
+		}
 		this.hush();
 	}
 	private cool() {
@@ -2043,7 +2254,7 @@ export class BoardEngine {
 	private showGhost(wx: number, wy: number, at: Point) {
 		this.ghost ??= this.spotElement("ghost");
 		this.ghost.style.transform = `translate(${wx}px,${wy}px)`;
-		this.showOffer(this.suggest(wx, wy, 96), [wx, wy - 58]);
+		this.offerSpot([wx, wy]);
 		this.ghost.hidden = this.offer?.type === "slot";
 		this.tell(this.lands(this.offer, wx, wy), at, true);
 		this.wake();
@@ -2101,7 +2312,7 @@ export class BoardEngine {
 		this.setTool("select");
 		if (tool === "words") {
 			this.commit();
-			const b = this.addBit({ kind: "text", x, y: y - 13, w: null, h: null });
+			const b = this.addBit({ kind: "text", x, y: y - 13 / Math.min(1, this.cam.k), w: null, h: null, size: this.sizeHere("text") });
 			this.sync();
 			return this.write(b.id, true);
 		}
@@ -2192,7 +2403,7 @@ export class BoardEngine {
 			items.push({ label: "Choose a title", run: () => this.openPicker(n) });
 			if (n.idea) items.push({ label: n.done ? "Not finished yet" : "Mark finished", run: () => this.tick(n, !n.done) });
 		}
-		items.push(null, { label: "Add next", keys: "Tab", run: () => this.addAfter([n.id]) });
+		items.push(null, { label: "Add next", keys: "Tab", run: () => this.addAfter([n.id]) }, { label: "Add beside it", run: () => this.addToSide(n.id, this.freeSide(n.id)) });
 		if (this.plan.kids(n.id).length)
 			items.push({
 				label: "Select what follows",
@@ -2214,28 +2425,21 @@ export class BoardEngine {
 		const b = bits[0]!;
 		const alone = bits.length === 1 && !ids.length;
 		const at = () => {
-			// An area's menu sits by its name.
-			if (alone && b.kind === "area") return { l: b.x, r: b.x + (this.bitBodies.get(b.id)?.name?.offsetWidth ?? 60), t: b.y - 34 / this.cam.k, b: b.y };
-			const live = bits.filter((bit) => this.plan.bits.has(bit.id)).map((bit) => this.layout.bitBox(bit, this.wordScale()));
+			if (alone && b.kind === "area") {
+				// Beside the name, or where you took hold of the area.
+				const name = this.layout.nameBox(b);
+				const [x, y] = this.downAt;
+				const onName = x > name.l - 12 && x < name.r + 12 && y > name.t - 12 && y < name.b + 12;
+				return onName ? name : { l: x, r: x, t: y, b: y };
+			}
+			const live = bits.filter((bit) => this.plan.bits.has(bit.id)).map((bit) => this.layout.bitBox(bit));
 			const rects = [...live, ...ids.filter((id) => this.plan.nodes.has(id)).map((id) => this.layout.box(this.node(id)))];
 			return rects.length ? around(rects) : null;
 		};
 		const remove: MenuItem = { label: alone && b.kind === "area" ? "Remove, keep what's in it" : "Remove", keys: "⌫", run: () => this.remove(ids) };
 		const items: (MenuItem | null)[] = [];
 		if (!alone) items.push({ label: "Put in an area", run: this.wrap }, null);
-		else if (b.kind === "text")
-			items.push(
-				{ label: "Edit", run: () => this.write(b.id) },
-				{
-					label: b.big ? "Make it smaller" : "Make it bigger",
-					run: () => {
-						this.commit();
-						b.big = !b.big;
-						this.sync();
-					},
-				},
-				null,
-			);
+		else if (b.kind === "text") items.push({ label: "Edit", run: () => this.write(b.id) }, null);
 		else if (b.kind === "area")
 			items.push(
 				{ label: "Rename", run: () => this.write(b.id) },
@@ -2243,8 +2447,7 @@ export class BoardEngine {
 					label: "Zoom in on it",
 					run: () => {
 						this.select([]);
-						const q = this.layout.bitBox(b);
-						this.flyTo(this.frameOn({ ...q, t: q.t - 34 }));
+						this.flyTo(this.frameOn(around([this.layout.bitBox(b), this.layout.nameBox(b)])));
 					},
 				},
 				null,
@@ -2263,13 +2466,26 @@ export class BoardEngine {
 			this.layout.putOnLine(n, key);
 			this.settle(n);
 		};
+		/** From "goes with" to "comes first", or back. */
+		const turn = () => {
+			this.commit();
+			this.wires.get(key)!.quiet = true;
+			this.plan.cut(key);
+			this.plan.link(l.a, l.b, l.words, !l.side);
+			this.lineSel = null;
+			if (l.side) this.layout.dropBelow(this.node(l.b), this.node(l.a));
+			this.room(new Set([l.a]));
+		};
+		const first = this.short(this.node(l.a));
+		const note = l.side ? "These go together, in any order" : `${first} comes first`;
 		const items = [
 			{ label: "Put something in between", run: between },
 			{ label: l.words ? "Change the words" : "Write on it", run: () => this.showPop({ kind: "line", key, text: l.words }, this.besideLine(key)) },
+			...(l.side && this.plan.loops(l.a, l.b) ? [] : [{ label: l.side ? `Put ${first} first` : "Any order is fine", run: turn }]),
 			null,
 			{ label: "Cut it", keys: "⌫", run: () => this.cutLine(key) },
 		];
-		this.showPop({ kind: "menu", items }, this.besideLine(key));
+		this.showPop({ kind: "menu", note, items }, this.besideLine(key));
 	}
 
 	// --- from Saved ----------------------------------------------------------------------------------------
@@ -2292,7 +2508,7 @@ export class BoardEngine {
 			this.moveCarry(e.clientX, e.clientY);
 			const [x, y] = this.local(e);
 			spot = y > 0 && y < this.H && x > 0 && x < this.W ? this.world(x, y) : null;
-			this.showOffer(spot && this.suggest(...spot, 96), spot && [spot[0], spot[1] - 58]);
+			this.offerSpot(spot);
 			if (spot) this.tell(this.lands(this.offer, ...spot), [x + 22, y + 22], true);
 			else this.hush();
 			this.wake();

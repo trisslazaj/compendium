@@ -12,8 +12,9 @@ import type { Kind, Status } from "../src/shared/rpc";
 
 const EMPTY: BoardView = { nodes: [], lines: [], bits: [] };
 const node = (id: string, more: Partial<BoardNode> = {}): BoardNode => ({ id, entryId: null, idea: id, done: false, area: null, x: 0, y: 0, ...more });
-const line = (a: string, b: string, words = "") => ({ a, b, words });
-const area = (id: string, text: string): BoardBit => ({ id, kind: "area", x: 0, y: 0, w: 400, h: 400, text, big: false, points: null });
+const line = (a: string, b: string, words = "", side = false) => ({ a, b, words, side });
+const PLAIN = { size: null, nameX: null, nameY: null, nameW: null, points: null };
+const area = (id: string, text: string): BoardBit => ({ id, kind: "area", x: 0, y: 0, w: 400, h: 400, text, ...PLAIN });
 /** Iron splits in three, which join again into Dark. */
 const split = () => new Plan({ nodes: ["iron", "arcane", "shutter", "light", "dark"].map((id) => node(id)), lines: [line("iron", "arcane"), line("iron", "shutter"), line("iron", "light"), line("arcane", "dark"), line("shutter", "dark"), line("light", "dark")], bits: [] });
 
@@ -51,6 +52,30 @@ describe("a plan", () => {
 		expect([...plan.lines.values()]).toEqual([line("iron", "dark")]);
 	});
 
+	test("a line from the side joins two things without putting either first", () => {
+		const plan = new Plan({ nodes: ["mgs2", "mgs3", "snatcher", "policenauts"].map((id) => node(id)), lines: [line("mgs2", "mgs3")], bits: [] });
+		expect(plan.link("mgs2", "snatcher", "", true)).toBe(true);
+		expect(plan.sides("snatcher")).toEqual(["mgs2"]);
+		expect(plan.parents("snatcher")).toEqual([]);
+		expect([...plan.reach("mgs2")]).toEqual(["mgs3"]);
+		// One line between two, whichever way round. An order says more, so it takes over, words and all.
+		expect(plan.link("snatcher", "mgs2", "", true)).toBe(false);
+		expect(plan.link("mgs3", "mgs2", "", true)).toBe(false);
+		plan.between("mgs2", "snatcher")!.words = "Kojima";
+		expect(plan.link("snatcher", "mgs2")).toBe(true);
+		expect(plan.between("mgs2", "snatcher")).toEqual(line("snatcher", "mgs2", "Kojima"));
+		expect(plan.sides("mgs2")).toEqual([]);
+		expect(plan.link("mgs3", "snatcher")).toBe(false); // still never in a circle
+	});
+
+	test("taking out the start of a side thread leaves the rest hanging where it was", () => {
+		const chain = (last: boolean) => new Plan({ nodes: ["a", "b", "c"].map((id) => node(id)), lines: [line("a", "b", "", true), line("b", "c", "", last)], bits: [] });
+		for (const plan of [chain(true), chain(false)]) {
+			plan.remove(["b"]);
+			expect([...plan.lines.values()]).toEqual([line("a", "c", "", true)]);
+		}
+	});
+
 	test("a diff applied to the old board makes the new one", () => {
 		const before = split().view();
 		const plan = new Plan(before);
@@ -70,7 +95,7 @@ describe("the stored board", () => {
 		const undo = put({
 			nodes: [node("a", { entryId: dune.entryId, idea: "", area: "z" }), node("b", { x: 1.5 })],
 			lines: [line("a", "b", "if I need a break")],
-			bits: [area("z", "December"), { id: "p", kind: "pen", x: 1, y: 2, w: 3, h: 4, text: "", big: false, points: [[0, 0], [3, 4]] }],
+			bits: [area("z", "December"), { id: "p", kind: "pen", x: 1, y: 2, w: 3, h: 4, text: "", ...PLAIN, points: [[0, 0], [3, 4]] }],
 		});
 		const full = readBoard(db);
 		expect(full.nodes[0]).toEqual({ id: "a", entryId: dune.entryId, idea: "", done: false, area: "z", x: 0, y: 0 });
@@ -80,6 +105,15 @@ describe("the stored board", () => {
 		expect(readBoard(db)).toEqual(EMPTY);
 		changeBoard(db, redo);
 		expect(readBoard(db)).toEqual(full);
+	});
+
+	test("keeps side lines, and where you put an area's name", () => {
+		const { db, put } = setup();
+		const moved = { ...area("z", "Neo-noir"), size: 41.5, nameX: -120, nameY: 30, nameW: 210 };
+		put({ nodes: [node("a"), node("b")], lines: [line("a", "b", "same mood", true)], bits: [moved] });
+		expect(readBoard(db)).toMatchObject({ lines: [line("a", "b", "same mood", true)], bits: [moved] });
+		put({ nodes: [node("a"), node("b")], lines: [line("a", "b", "same mood")], bits: [moved] });
+		expect(readBoard(db).lines).toEqual([line("a", "b", "same mood")]);
 	});
 
 	test("two spots can trade works, and a work never gets two places", () => {
@@ -151,6 +185,13 @@ describe("what's up next", () => {
 		expect(next()[0]).toEqual(["Dark Age", null]);
 	});
 
+	test("what goes with something never waits for it", () => {
+		const { db, add, put } = setup();
+		const [game, film] = [add("Cyberpunk 2077", "game"), add("Blade Runner", "movie")];
+		put({ nodes: [node("a", { entryId: game.entryId }), node("b", { entryId: film.entryId })], lines: [line("a", "b", "", true)] });
+		for (const e of [game, film]) expect(planPlaces(db).get(e.entryId)).toMatchObject({ ready: true, after: null });
+	});
+
 	test("an idea holds things up until it's ticked off", () => {
 		const { db, add, put } = setup();
 		const { entryId } = add("Dune");
@@ -208,7 +249,7 @@ describe("an Up next from before the board", () => {
 				return id;
 			});
 		const ids = [add("Dark Age", "backlog", 1), add("Light Bringer", "backlog", 2), add("Dune", "backlog", null), add("Iron Gold", "in_progress", null)];
-		expect(migrate(db).applied).toEqual(["010_board", "011_queue_to_board"]);
+		expect(migrate(db).applied).toEqual(["010_board", "011_queue_to_board", "012_board_sides"]);
 		expect(readBoard(db).nodes.map((n) => n.entryId)).toEqual([ids[0]!, ids[1]!]);
 		expect(readBoard(db).lines).toHaveLength(1);
 		expect(db.query("SELECT COUNT(*) AS n FROM entries").get()).toEqual({ n: 4 });

@@ -24,7 +24,7 @@ Now opens on the last thing you touched, with one button for the next chapter or
 
 ### Line up what's next
 
-The Backlog is one big whiteboard. Pull a line from one cover to the next, split it three ways, join it back together, and scribble around it. Everything else you've saved waits on a shelf underneath, with the reason you wanted it: `save drive because of the soundtrack`.
+The Backlog is one big whiteboard. Pull a line from one cover to the next, split it three ways, join it back together, run a thread off to the side, and scribble around it. Everything else you've saved waits on a shelf underneath, with the reason you wanted it: `save drive because of the soundtrack`.
 
 ![Backlog](docs/screenshots/backlog.jpg)
 

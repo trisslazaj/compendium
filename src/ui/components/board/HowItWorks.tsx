@@ -1,4 +1,4 @@
-// "How it works": the four things worth knowing about the board, each shown rather than told.
+// "How it works": the six things worth knowing about the board, each shown rather than told.
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { closeOverlay, reducedMotion } from "../../lib/motion";
 import { Dialog } from "../Dialog";
@@ -9,8 +9,8 @@ const eased = (times: string) => ({ calcMode: "spline" as const, keySplines: Arr
 
 const Fade = ({ times, values = "0;0;1;1;0" }: { times: string; values?: string }) => <animate attributeName="opacity" values={values} keyTimes={times} {...LOOP} />;
 const Move = ({ to, times }: { to: string; times: string }) => <animateTransform attributeName="transform" type="translate" values={to} keyTimes={times} {...LOOP} {...eased(times)} />;
-const Line = ({ d, times }: { d: string; times: string }) => (
-	<path className="line" d={d.split(";")[0]}>
+const Line = ({ d, times, thread }: { d: string; times: string; thread?: boolean }) => (
+	<path className={thread ? "line thread" : "line"} d={d.split(";")[0]}>
 		<animate attributeName="d" values={d} keyTimes={times} {...LOOP} {...eased(times)} />
 	</path>
 );
@@ -36,6 +36,22 @@ const WAYS: { title: string; text: string; scene: ReactNode }[] = [
 					<Card x={139} y={71} as="spot" />
 				</g>
 				<Pointer to="112 48;112 48;152 70;152 70;112 48" times="0;.2;.55;.92;1" />
+			</>
+		),
+	},
+	{
+		title: "Go off to the side",
+		text: "Pull a dot from either side for something that goes with it. Neither one waits for the other.",
+		scene: (
+			<>
+				<Card x={52} y={40} />
+				<circle className="dot" cx="83" cy="56" r="3" />
+				<Line thread d="M83 56C83 56 83 56 83 56;M83 56C83 56 83 56 83 56;M83 56C100 56 118 56 135 56;M83 56C100 56 118 56 135 56" times="0;.2;.55;1" />
+				<g opacity="0">
+					<Fade times="0;.5;.56;.94;1" />
+					<Card x={140} y={40} as="spot" />
+				</g>
+				<Pointer to="85 57;85 57;137 57;137 57;85 57" times="0;.2;.55;.92;1" />
 			</>
 		),
 	},
@@ -78,6 +94,25 @@ const WAYS: { title: string; text: string; scene: ReactNode }[] = [
 		),
 	},
 	{
+		title: "Name an area",
+		text: "Put its name anywhere. Pull the corner to make it bigger, or the edge to make it wider.",
+		scene: (
+			<>
+				<rect className="edge" x="70" y="36" width="80" height="64" rx="5" fill="none" />
+				<Card x={84} y={52} />
+				<Card x={114} y={52} />
+				<g>
+					<text>
+						December
+						<animate attributeName="font-size" values="13;13;13;21;21;13" keyTimes="0;.4;.52;.76;.94;1" {...LOOP} {...eased("0;.4;.52;.76;.94;1")} />
+					</text>
+					<Move to="72 30;72 30;8 24;8 24;8 24;72 30" times="0;.14;.4;.52;.94;1" />
+				</g>
+				<Pointer to="100 28;100 28;36 22;64 26;98 30;98 30;100 28" times="0;.14;.4;.52;.76;.94;1" />
+			</>
+		),
+	},
+	{
 		title: "Use what you’ve saved",
 		text: "Drag a cover up from Saved. It tells you where it’ll land.",
 		scene: (
@@ -113,7 +148,7 @@ export function HowItWorks({ onClose }: { onClose: () => void }) {
 	return (
 		<Dialog
 			title="How it works"
-			width={620}
+			width={760}
 			onClose={onClose}
 			footer={
 				<button type="button" className="btn-primary" data-autofocus onClick={() => closeOverlay(onClose)}>
@@ -133,8 +168,8 @@ export function HowItWorks({ onClose }: { onClose: () => void }) {
 				))}
 			</div>
 			<p className="bd-more">
-				The bar at the bottom adds titles, words, drawings and named areas anywhere on the board. Click anything for what else you can do with it. Scroll to move around, pinch to
-				zoom, and undo with ⌘Z.
+				The bar at the bottom adds titles, words, drawings and named areas anywhere on the board. Click anything for what else you can do with it. Move an area by its edge. Scroll to
+				move around, pinch to zoom, and undo with ⌘Z.
 			</p>
 		</Dialog>
 	);

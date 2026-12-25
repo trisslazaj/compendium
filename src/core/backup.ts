@@ -293,6 +293,8 @@ export function restoreRows(db: Db, backup: BackupFile): void {
 				// The backup folder is this Mac's choice, never the file's: another Mac's (or the dev
 				// build's) would point two libraries at one folder, pruning each other's backups.
 				if (t === "settings" && row.key === "backup_dir") continue;
+				// Schema 10 and 11 had words in two sizes and big area names; now it's a number, as in migration 012.
+				if (t === "board_bits" && "big" in row && (row.big === 1 || row.kind === "area")) row.size ??= 34;
 				const cols = Object.keys(row).filter((c) => columns.has(c));
 				if (!cols.length) continue;
 				const sql = `INSERT INTO ${t} (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`;

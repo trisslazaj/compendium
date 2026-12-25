@@ -11,6 +11,7 @@ import m008 from "./migrations/008_intent.sql" with { type: "text" };
 import m009 from "./migrations/009_paths.sql" with { type: "text" };
 import m010 from "./migrations/010_board.sql" with { type: "text" };
 import m011 from "./migrations/011_queue_to_board.sql" with { type: "text" };
+import m012 from "./migrations/012_board_sides.sql" with { type: "text" };
 import { carryQueue } from "../board";
 import { type Db, transaction } from "./database";
 import { nowIso, stampLocal, type Clock, systemClock } from "./time";
@@ -41,6 +42,7 @@ export const MIGRATIONS: Migration[] = [
 	{ version: 9, name: "009_paths", sql: m009 },
 	{ version: 10, name: "010_board", sql: m010, then: (db) => carryQueue(db) },
 	{ version: 11, name: "011_queue_to_board", sql: m011 },
+	{ version: 12, name: "012_board_sides", sql: m012 },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

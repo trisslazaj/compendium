@@ -3,7 +3,7 @@
   it uses the same tokens. engine.ts sets a few numbers on .bd-layer as you zoom:
     --far    0 close enough to read, 1 far out, when covers stand alone
     --inv    1 / zoom, to keep a thing its size on screen
-    --words  how much bigger words are drawn far out
+    --words  how much bigger dots and the words on lines are drawn far out
 */
 
 .bd {
@@ -300,10 +300,15 @@
 	background: var(--color-win);
 	transition: width 0.18s var(--ease-mac), height 0.18s var(--ease-mac), background-color 0.18s;
 }
-.bd-dot.in::before {
+/* The sides follow the cover out as it grows (engine.ts's live() does the same for the lines). */
+.bd-dot:is(.left, .right) {
+	--far-out: max(0, var(--far, 0) * 2 - 1);
+	transform: translate(calc(var(--far-out) * var(--dx, 0px)), calc(var(--far-out) * var(--dy, 0px))) scale(var(--words, 1));
+}
+.bd-dot:not(.out)::before {
 	opacity: 0;
 }
-.bd-dot.in.wired::before {
+.bd-dot.wired::before {
 	opacity: 1;
 }
 .bd-node.now > .bd-dot.out::before,
@@ -326,6 +331,12 @@
 	background: var(--color-accent);
 }
 .bd-stage:not(.busy) :is(.bd-node:hover:not(.held) > .bd-dot.out, .bd-node.sel > .bd-dot.out, .bd-dot:hover) svg {
+	opacity: 1;
+}
+/* The sides show themselves too, a little quieter than what's next. */
+.bd-stage:not(.busy) .bd-node:is(:hover:not(.held), .sel) > .bd-dot:is(.left, .right):not(:hover)::before {
+	width: 10px;
+	height: 10px;
 	opacity: 1;
 }
 /* A line is already plugged in here: taking hold of it moves the line. */
@@ -358,6 +369,7 @@
 .bd-line-words:hover {
 	color: var(--color-accent);
 }
+/* Words on the board, and an area's name: a text box you can put anywhere, as wide and as big as you like. */
 .bd-text {
 	position: absolute;
 	top: 0;
@@ -365,25 +377,87 @@
 	z-index: 4;
 	width: max-content;
 	min-width: 14px;
-	max-width: 260px;
-	padding: 2px 5px;
-	border-radius: 5px;
-	font: 400 17px/1.35 var(--font-serif);
-	white-space: pre-wrap;
-	overflow-wrap: break-word;
-	transform-origin: 0 0;
+	max-width: 15em;
+	padding: 0.1em 0.28em;
+	border-radius: calc(5px * var(--inv, 1));
+	font: 400 17px/1.3 var(--font-serif);
+	/* Lines run behind it, so each letter keeps a little of the board around it. */
+	text-shadow: 0 0 0.16em var(--color-win), 0 0 0.16em var(--color-win), 0 0 0.3em var(--color-win), 0 0 0.3em var(--color-win);
 	cursor: grab;
 	animation: bd-seen 0.24s;
 }
-.bd-text.big {
-	max-width: 460px;
-	font-size: 34px;
+.bd-text.name {
 	font-weight: 500;
-	line-height: 1.14;
-	letter-spacing: -0.016em;
+	transition: transform 0.26s var(--ease-mac);
 }
-.bd-text.sel {
+.bd-text.name.live {
+	transition: none;
+}
+.bd-text.big {
+	font-weight: 500;
+	line-height: 1.16;
+	letter-spacing: -0.014em;
+}
+.bd-text.none {
+	color: var(--color-text-3);
+}
+.bd-says {
+	white-space: pre-wrap;
+	overflow-wrap: break-word;
+}
+.bd-text:hover {
+	box-shadow: 0 0 0 calc(1px * var(--inv, 1)) var(--color-line);
+}
+.bd-text:is(.sel, .live) {
 	box-shadow: 0 0 0 calc(1.5px * var(--inv, 1)) var(--color-accent);
+}
+/* Its handles: the right edge for how wide, the corner for how big. */
+.bd-wide,
+.bd-size {
+	position: absolute;
+	opacity: 0;
+}
+.bd-text:is(:hover, .sel, .live):not(.writing) > :is(.bd-wide, .bd-size) {
+	opacity: 1;
+}
+.bd-text.writing > :is(.bd-wide, .bd-size) {
+	display: none;
+}
+.bd-wide {
+	top: 0;
+	right: calc(-9px * var(--inv, 1));
+	bottom: 0;
+	width: calc(18px * var(--inv, 1));
+	cursor: ew-resize;
+}
+.bd-size {
+	right: calc(-11px * var(--inv, 1));
+	bottom: calc(-11px * var(--inv, 1));
+	width: calc(22px * var(--inv, 1));
+	height: calc(22px * var(--inv, 1));
+	cursor: nwse-resize;
+}
+.bd-wide::after,
+.bd-size::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	margin: auto;
+	border: calc(1.5px * var(--inv, 1)) solid var(--color-accent);
+	background: var(--color-win);
+}
+.bd-wide::after {
+	width: calc(5px * var(--inv, 1));
+	height: min(50%, calc(18px * var(--inv, 1)));
+	border-radius: calc(3px * var(--inv, 1));
+}
+.bd-size::after {
+	width: calc(9px * var(--inv, 1));
+	height: calc(9px * var(--inv, 1));
+	border-radius: 50%;
+}
+:is(.bd-wide, .bd-size):hover::after {
+	background: var(--color-accent);
 }
 .bd-area {
 	position: absolute;
@@ -403,23 +477,27 @@
 	background: color-mix(in srgb, var(--color-accent) 8%, transparent);
 	box-shadow: inset 0 0 0 calc(1.5px * var(--inv, 1)) var(--color-accent);
 }
-.bd-name {
+/* What you take hold of to move it, dots on its top left corner, where no cover can hide them. Its edge works too. */
+.bd-move {
 	position: absolute;
-	bottom: 100%;
-	left: calc(4px * var(--inv, 1));
-	min-width: 20px;
-	max-width: 100%;
-	padding: 0 calc(3px * var(--inv, 1)) calc(5px * var(--inv, 1));
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-	font: 500 calc(19px * var(--inv, 1)) / 1.15 var(--font-serif);
-	letter-spacing: -0.012em;
+	top: 0;
+	left: 0;
+	width: calc(24px * var(--inv, 1));
+	height: calc(24px * var(--inv, 1));
+	transform: translate(-50%, -50%);
 	pointer-events: auto;
 	cursor: grab;
 }
-.bd-name.none {
-	color: var(--color-text-3);
+.bd-move::after {
+	content: "";
+	position: absolute;
+	inset: 22%;
+	border-radius: 25%;
+	background: radial-gradient(circle, var(--color-text-3) 34%, transparent 40%) 0 0 / 50% 50% var(--color-win);
+}
+.bd-area.sel .bd-move::after,
+.bd-move:hover::after {
+	background-image: radial-gradient(circle, var(--color-accent) 34%, transparent 40%);
 }
 .bd-grip {
 	position: absolute;
@@ -446,7 +524,6 @@
 	border-color: var(--color-accent);
 }
 .bd-edit {
-	overflow: visible;
 	outline: none;
 	cursor: text;
 	user-select: text;
@@ -856,8 +933,8 @@ html.light .bd-pop {
 
 .bd-ways {
 	display: grid;
-	grid-template-columns: 1fr 1fr;
-	gap: 16px 22px;
+	grid-template-columns: 1fr 1fr 1fr;
+	gap: 16px 20px;
 	font-size: 13px;
 }
 .bd-ways svg {
@@ -902,6 +979,14 @@ html.light .bd-pop {
 	stroke: var(--color-accent);
 	stroke-width: 1.6;
 	stroke-linecap: round;
+}
+.bd-ways .line.thread {
+	stroke-width: 2;
+	stroke-dasharray: 0.1 5;
+}
+.bd-ways text {
+	font: 500 13px var(--font-serif);
+	fill: var(--color-text);
 }
 .bd-ways .dot {
 	fill: var(--color-accent);

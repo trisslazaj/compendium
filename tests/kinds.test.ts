@@ -200,7 +200,7 @@ describe("migration 004: works.kind loses its CHECK", () => {
 			} finally {
 				MIGRATIONS.pop();
 			}
-			expect(currentSchemaVersion(db)).toBe(11);
+			expect(currentSchemaVersion(db)).toBe(12);
 			expect(dumpAll(db)).toEqual(before);
 			expect((db.query("PRAGMA foreign_keys").get() as { foreign_keys: number }).foreign_keys).toBe(1);
 			db.close();

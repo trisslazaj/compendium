@@ -93,9 +93,9 @@ describe("migrations", () => {
 		expect(r).toEqual({
 			from: 0,
 			to: LATEST_SCHEMA_VERSION,
-			applied: ["001_init", "002_defaults", "003_work_details", "004_open_kinds", "005_tier_rank", "006_commonplace", "007_clip_relations", "008_intent", "009_paths", "010_board", "011_queue_to_board"],
+			applied: ["001_init", "002_defaults", "003_work_details", "004_open_kinds", "005_tier_rank", "006_commonplace", "007_clip_relations", "008_intent", "009_paths", "010_board", "011_queue_to_board", "012_board_sides"],
 		});
-		expect(LATEST_SCHEMA_VERSION).toBe(11);
+		expect(LATEST_SCHEMA_VERSION).toBe(12);
 		expect((db.query("PRAGMA table_info(entries)").all() as { name: string; type: string }[]).find((c) => c.name === "tier_rank")).toMatchObject({ type: "REAL" });
 		const tables = (db.query("SELECT name FROM sqlite_master WHERE type IN ('table') ORDER BY name").all() as { name: string }[])
 			.map((t) => t.name)
