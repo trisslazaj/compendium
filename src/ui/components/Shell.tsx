@@ -6,6 +6,7 @@ import { api, inApp, onInvalidate, onMenu, onQueue } from "../rpc";
 import { HOTKEYS, NAV, PRIMARY_ACTIONS, SIDEBAR_BOTTOM } from "../nav";
 import { useUiActions, useUiValues } from "../state";
 import { useKeys } from "../lib/keys";
+import { useSidebar } from "../lib/sidebar";
 import { Hotkeys } from "./Hotkeys";
 import { Notices } from "./Notices";
 import { Palette } from "./Palette";
@@ -80,6 +81,8 @@ export function Shell() {
 	const content = useRef<HTMLElement>(null);
 	// The Hotkeys overlay: not a view, so it lives here rather than in the router.
 	const [hotkeysOpen, setHotkeysOpen] = useState(false);
+	const side = useSidebar();
+	const toggleSide = side.toggle;
 
 	// The sidebar keeps the list view you came from highlighted on a work page.
 	const lastList = useRef("/library");
@@ -115,6 +118,7 @@ export function Shell() {
 			// Every menu command (⌘K, ⌘N, ⌘1–9, ⌘,, ⌘[ ⌘]) takes over from the Hotkeys sheet.
 			setHotkeysOpen(false);
 			if (action === "palette") return setPaletteOpen((open) => !open);
+			if (action === "sidebar") return toggleSide();
 			if (action === "back") return router.history.back();
 			if (action === "forward") return router.history.forward();
 			if (action === "add") {
@@ -129,12 +133,13 @@ export function Shell() {
 		};
 		const off = onMenu(handle);
 
-		// In the app, ⌘K, ⌘N, ⌘[ ⌘], ⌘1–9 and ⌘, come from the menu bar. The browser preview has no menu
+		// In the app, ⌘K, ⌘B, ⌘N, ⌘[ ⌘], ⌘1–9 and ⌘, come from the menu bar. The browser preview has no menu
 		// bar, so it listens for the same keys directly.
 		if (inApp) return off;
 		const onKey = (e: KeyboardEvent) => {
 			if (!e.metaKey) return;
 			if (e.key === "k") handle("palette");
+			else if (e.key === "b") handle("sidebar");
 			else if (e.key === "n") handle("add");
 			else if (e.key === "[") handle("back");
 			else if (e.key === "]") handle("forward");
@@ -150,7 +155,7 @@ export function Shell() {
 			off();
 			window.removeEventListener("keydown", onKey);
 		};
-	}, [navigate, router, setAddOpen, setPaletteOpen]);
+	}, [navigate, router, setAddOpen, setPaletteOpen, toggleSide]);
 
 	// ? opens the Hotkeys sheet from anywhere but a text field (useKeys skips those, and stands down
 	// while the palette, a dialog or a menu is open). The open sheet handles ? and Esc itself.
@@ -192,8 +197,15 @@ export function Shell() {
 
 	return (
 		<SlotsCtx.Provider value={slots}>
-			<div className="app-shell">
-				<aside className="side">
+			<div className={`app-shell${side.hidden ? " no-side" : ""}${side.out ? " side-out" : ""}`}>
+				{side.hidden && <div className="side-edge" {...side.edge} />}
+				<aside
+					id="sidebar"
+					className="side"
+					inert={side.hidden && !side.out}
+					{...side.panel}
+					onClick={(e) => side.hidden && (e.target as HTMLElement).closest("a, button") && side.away()}
+				>
 					<div className="side-brand">
 						<svg viewBox="152 152 728 728" aria-hidden="true">
 							<polygon points="648,152 760,224 760,880 648,880" fill="currentColor" opacity=".45" />
@@ -230,6 +242,22 @@ export function Shell() {
 				<div className="main-col">
 					<header className="toolbar">
 						<div className="tb-nav">
+							<button
+								type="button"
+								className="icon-btn"
+								aria-label={side.hidden ? "Show Sidebar" : "Hide Sidebar"}
+								aria-controls="sidebar"
+								aria-expanded={!side.hidden}
+								aria-keyshortcuts="Meta+b"
+								title={side.hidden ? "Show Sidebar (⌘B)" : "Hide Sidebar (⌘B)"}
+								onClick={toggleSide}
+								{...side.button}
+							>
+								<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" aria-hidden="true">
+									<rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2" />
+									<path d="M6.2 2.8v10.4" />
+								</svg>
+							</button>
 							<button type="button" className="icon-btn" title="Back (⌘[)" disabled={!canGoBack} onClick={() => router.history.back()}>
 								<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
 									<path d="M10 3 5 8l5 5" />
@@ -459,6 +487,7 @@ const ICONS: Record<MenuAction, ReactNode> = {
 	add: null,
 	back: null,
 	forward: null,
+	sidebar: null,
 };
 
 // A keyboard: two rows of keys and a space bar.

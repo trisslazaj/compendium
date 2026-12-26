@@ -262,12 +262,22 @@ textarea,
 
 	/* --- shell ---------------------------------------------------------------------- */
 
+	/* The sidebar and the page move together when it's put away (lib/sidebar.ts). */
 	.app-shell {
-		display: grid;
-		grid-template-columns: 224px minmax(0, 1fr);
+		--side: 224px;
+		position: relative;
 		height: 100%;
+		padding-left: var(--side);
+		overflow: hidden;
+		transition: padding-left 260ms var(--ease-mac);
+	}
+	.app-shell.no-side {
+		padding-left: 0;
 	}
 	.side {
+		position: absolute;
+		inset: 0 auto 0 0;
+		width: var(--side);
 		display: flex;
 		flex-direction: column;
 		min-height: 0;
@@ -276,6 +286,36 @@ textarea,
 		border-right: 1px solid var(--color-side-edge);
 		box-shadow: inset -1px 0 0 rgb(255 255 255 / 0.03);
 		view-transition-name: side;
+		transition: transform 260ms var(--ease-mac);
+	}
+	/* Put away. Once it's out of sight it becomes the panel below, ready to slide back over the page. */
+	.no-side .side {
+		z-index: 46; /* over the page and Quick Look, under the thread reader, the palette and menus */
+		inset: 56px auto 8px 8px;
+		border: 0;
+		border-radius: 10px;
+		box-shadow: 0 0 0 0.5px var(--color-side-edge), inset 0 0 0 0.5px var(--color-line), 0 12px 32px rgb(0 0 0 / 0.35);
+		visibility: hidden;
+		transform: translateX(calc(-100% - 8px));
+		transition: transform 260ms var(--ease-mac), inset 0s 260ms, border-radius 0s 260ms, box-shadow 0s 260ms, visibility 0s 260ms;
+	}
+	.side-out .side {
+		visibility: visible;
+		transform: none;
+		transition: transform 220ms var(--ease-mac);
+	}
+	/* Where resting the pointer brings it out. Below the toolbar, clear of its buttons. */
+	.side-edge {
+		position: absolute;
+		z-index: 45;
+		inset: 52px auto 0 0;
+		width: 6px;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.app-shell,
+		.app-shell .side {
+			transition: none;
+		}
 	}
 	.side-brand {
 		display: flex;
@@ -345,6 +385,7 @@ textarea,
 	/* Positioned for the floating notices (.notices), which sit over the content's bottom edge. */
 	.main-col {
 		position: relative;
+		height: 100%;
 		display: grid;
 		grid-template-rows: 52px auto minmax(0, 1fr);
 		grid-template-columns: minmax(0, 1fr);

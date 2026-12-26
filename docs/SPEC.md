@@ -10,7 +10,7 @@ Migration 008 keeps the queue on entries and the reason for saving on an attache
 
 Revision 18 splits Up next into parallel paths by medium. Migration 009 adds an optional custom path to each queued entry. Names last while at least one title uses them. Returning a work to Saved or starting it releases its place. Home takes one work from each path per round, up to five. Pick draws from each path's first matching unseen work and keeps other matches visible. Its chart draws from a specific path on click. Browse fits whole rows to the window. Each Commonplace note has its own Edit, Reply and link actions.
 
-Revision 21 makes the [Backlog](#backlog)'s board a web as well as a tree. A line down still means "then"; a dotted line off a cover's side means "goes with", and neither end waits. An area's name is a text box you can move, widen and resize. Migration 012 adds both.
+Revision 21 makes the [Backlog](#backlog)'s board a web as well as a tree. A line down still means "then"; a dotted line off a cover's side means "goes with", and neither end waits. An area's name is a text box you can move, widen and resize. Migration 012 adds both. The [sidebar](#screens-and-interactions) can be put away.
 
 Revision 20 turns the Backlog into a board. Up next is no longer a ranked list per medium: it's a whiteboard where titles are joined by lines that split and join as you like, beside words, drawings and named areas (see [Backlog](#backlog)). Migrations 010 and 011 add the board, carry each old path over as a small tree and drop the queue's columns. Now and Pick read what could start next from the lines.
 
@@ -938,6 +938,8 @@ Anything in your library is stored on disk and works offline. Only search and br
 
 The sidebar has Search or Add, which opens the Cmd+K palette, over five views: Now (⌘1), Library (⌘2), Backlog, Commonplace (⌘4) and Stats (⌘7). At its bottom are Unmatched titles (Review, ⌘8; there only while an import has left lines to decide, with their count), Settings (⌘,) and the Hotkeys button, which opens the Hotkeys overlay (see [Keyboard](#keyboard)) instead of a view.
 
+**Putting it away.** The first button in the toolbar (⌘B, or View → Show or Hide Sidebar) slides the sidebar out and gives the page the whole window; it stays that way across launches (`src/ui/lib/sidebar.ts`, remembered on this Mac like the theme). While it's away, resting the pointer on the window's left edge or on that button brings it out over the page, and it slips back when you pick something or move off it.
+
 Four views have no sidebar item but keep their keys and their place in the View menu:
 
 - **Tiers** (⌘3): "Tiers ↗" in Stats' toolbar, and each bar of Stats' Ratings.
@@ -1281,7 +1283,7 @@ Laid out like macOS System Settings: headed groups of rows, edited in place, eac
 | Cmd+1 to Cmd+9 | Now, Library, Tiers, Commonplace, Browse, Pick, Stats, Review, Import |
 | Cmd+[ / Cmd+] | Back / forward |
 
-- Keys that are simply how a focused control works aren't counted: typing, Space and Tab to settle a segment, ↑ ↓ ↩ and Backspace in the command bar, ← → `0` ↩ Esc on focused stars, Cmd+Enter to leave a note, arrows in menus, Enter in fields and dialogs, the year field on Roughly when?. Cmd+N (File → Add Manually…) and Cmd+, (Compendium → Settings…, the standard Mac key) stay in the menu bar, unlisted.
+- Keys that are simply how a focused control works aren't counted: typing, Space and Tab to settle a segment, ↑ ↓ ↩ and Backspace in the command bar, ← → `0` ↩ Esc on focused stars, Cmd+Enter to leave a note, arrows in menus, Enter in fields and dialogs, the year field on Roughly when?. Cmd+N (File → Add Manually…), Cmd+B (View → Show or Hide Sidebar) and Cmd+, (Compendium → Settings…, the standard Mac key) stay in the menu bar, unlisted.
 - Page keys never fire while a text field has focus, or while a menu, dialog or the palette is open.
 - The numbers are the ones the views had while all nine were in the sidebar. They stayed when revision 17 cut the sidebar to five, so ⌘3, ⌘5, ⌘6 and ⌘9 open views with no sidebar item, and Backlog has no number.
 
@@ -1290,7 +1292,7 @@ Laid out like macOS System Settings: headed groups of rows, edited in place, eac
 **Where shortcuts live.**
 
 - Cmd+K, Cmd+1–9 and Cmd+, are items in the app's menu bar, the standard Mac pattern. Electrobun menu shortcuts are a single key with ⌘ implied (`accelerator: "k"`):
-  - View → Command Palette ⌘K
+  - View → Command Palette ⌘K, Show or Hide Sidebar ⌘B
   - Compendium → Settings… ⌘,
   - View → Now ⌘1, Library ⌘2, Tiers ⌘3, Commonplace ⌘4, Browse ⌘5, Pick ⌘6, Stats ⌘7, Review ⌘8, Import ⌘9
   - View → Back ⌘[, Forward ⌘]

@@ -1187,7 +1187,7 @@ export type ResultOf<M extends CoreMethod> = Awaited<ReturnType<CoreApi[M]>>;
 export type CoreRequests = { [M in CoreMethod]: { params: ParamsOf<M>; response: ResultOf<M> } };
 
 /** Menu bar shortcuts, sent from the main process to the UI. */
-export const MENU_ACTIONS = ["palette", "home", "library", "tiers", "commonplace", "browse", "pick", "stats", "review", "import", "settings", "add", "back", "forward"] as const;
+export const MENU_ACTIONS = ["palette", "home", "library", "tiers", "commonplace", "browse", "pick", "stats", "review", "import", "settings", "add", "back", "forward", "sidebar"] as const;
 export type MenuAction = (typeof MENU_ACTIONS)[number];
 
 export interface UiMessages {

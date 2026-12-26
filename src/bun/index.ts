@@ -191,6 +191,7 @@ ApplicationMenu.setApplicationMenu([
 		label: "View",
 		submenu: [
 			view("Command Palette", "palette", "k"),
+			view("Show or Hide Sidebar", "sidebar", "b"),
 			{ type: "separator" },
 			view("Now", "home", "1"),
 			view("Library", "library", "2"),

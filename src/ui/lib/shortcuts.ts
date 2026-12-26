@@ -5,7 +5,8 @@
 // ADDING, CHANGING OR REMOVING A KEY? Update this list in the same change, or the sheet lies.
 // The cap is ten rows (MAX_KEYS, checked by tests/shortcuts.test.ts): the command bar does what
 // letter keys used to, so a new action gets a command word, not a key. Keys that are simply how a
-// focused control works (typing, arrows in a menu, ↩ in a field) aren't listed.
+// focused control works (typing, arrows in a menu, ↩ in a field) aren't listed, nor are ⌘N, ⌘B and ⌘,,
+// which the menu bar and their own buttons show.
 
 import { HOTKEYS, NUMBERED_VIEWS } from "../nav";
 
