@@ -1027,6 +1027,7 @@ While Tiers or Roughly when? is open the sidebar keeps Stats highlighted, Settin
 - **Undo** (⌘Z, ⇧⌘Z or the toolbar) covers everything done on the board while it's open, Start and Mark finished included.
 - **Tidy** lines the trees up and leaves each one where you put it.
 - **At a glance:** zoomed out, titles fade and covers grow; pointing at one shows its title.
+- **A faint grid** lies under everything and moves with it. Its squares stay large at any zoom, and nothing snaps to it.
 - **The reason** is what made you save it, in your words. It is an ordinary [Commonplace](#commonplace) note attached to the work and marked as its reason, one per work. So it's in the Commonplace's list and map with everything else, it keeps its date and its replies after you start or finish the work, and the Library's search and Saved's find it. It shows wherever the work waits: under its cover on the board, in Now's Up Next, on Pick, in Quick Look and on its page (where it isn't repeated among the page's notes).
 - **Dice:** the one in the toolbar lands on something on the board you could start. The one beside Saved opens [Pick](#pick) on that pool, or with a search opens one of the matches at random.
 - **Keys,** all on what's selected: arrows move, Enter opens, Tab adds what's next, Delete takes it off, `0` shows everything, Esc lets go.

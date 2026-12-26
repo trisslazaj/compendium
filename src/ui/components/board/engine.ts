@@ -190,6 +190,10 @@ const BIGGEST = 240;
 const PLUS = '<svg viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M5 1.2v7.6M1.2 5h7.6"/></svg>';
 /** With nothing happening, the lines from what you're in the middle of stop swaying after this long (seconds). */
 const SWAY_FOR = 12;
+/** The grid behind the board: its squares up close, the least they measure on screen, and how faint they are. */
+const GRID = 160;
+const GRID_LEAST = 104;
+const GRID_INK = 0.05;
 const MAX_UNDO = 120;
 
 const HIDE_KEY = "compendium-board-hide-finished";
@@ -1118,6 +1122,29 @@ export class BoardEngine {
 		this.chalk = token("--color-text");
 	};
 
+	/**
+	 * A faint grid under everything, so an empty board still reads as a place and moving around it shows. Its squares
+	 * keep to a large size on screen: zooming out, every other line fades and the rest carry on. Nothing snaps to it.
+	 */
+	private drawGrid(dpr: number, w: number, tall: number) {
+		const { ctx, cam } = this;
+		let step = GRID;
+		while (step * cam.k < GRID_LEAST) step *= 2;
+		while (step * cam.k >= GRID_LEAST * 2) step /= 2;
+		const size = step * cam.k * dpr;
+		const between = clamp((step * cam.k - GRID_LEAST) / (GRID_LEAST * 0.4), 0, 1);
+		const thick = Math.max(1, Math.round(dpr));
+		ctx.fillStyle = this.chalk;
+		for (const [at, long, across] of [[w / 2 - cam.x * cam.k * dpr, w, true], [tall / 2 - cam.y * cam.k * dpr, tall, false]] as const)
+			for (let i = Math.ceil(-at / size); at + i * size < long; i++) {
+				ctx.globalAlpha = GRID_INK * (i % 2 ? between : 1);
+				const p = Math.round(at + i * size);
+				if (across) ctx.fillRect(p, 0, thick, tall);
+				else ctx.fillRect(0, p, w, thick);
+			}
+		ctx.globalAlpha = 1;
+	}
+
 	private draw(dt: number, steps: number, h: number) {
 		const { ctx, cam, W, H } = this;
 		const { canvas } = this.parts;
@@ -1126,6 +1153,7 @@ export class BoardEngine {
 		if (canvas.width !== w || canvas.height !== tall) Object.assign(canvas, { width: w, height: tall });
 		ctx.setTransform(1, 0, 0, 1, 0, 0);
 		ctx.clearRect(0, 0, w, tall);
+		this.drawGrid(dpr, w, tall);
 		ctx.setTransform(dpr * cam.k, 0, 0, dpr * cam.k, dpr * (W / 2 - cam.x * cam.k), dpr * (H / 2 - cam.y * cam.k));
 		ctx.lineCap = ctx.lineJoin = "round";
 		const thin = 1.4 / Math.min(1, cam.k);
