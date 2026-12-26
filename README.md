@@ -51,7 +51,7 @@ A thought, a quote or a picture, attached to the works it's about. Open a thread
 - **Pick:** say what you're after ("something short from my backlog") and get one work back, with the reason it was chosen.
 - **Browse** what's popular or new in each medium, and send it to the backlog in a click.
 - **Import** from Letterboxd, a Backloggd paste or a plain-text list. Anything it isn't sure about waits for you to review.
-- **A short sidebar:** five views. Tiers, Browse, Pick and Import open from ⌘K or from a link where you'd want them.
+- **A short sidebar:** five views. Tiers, Browse, Pick and Import open from ⌘K or from a link where you'd want them. ⌘B puts it away.
 - **A dice** in Library, Browse and Backlog, for when you can't choose.
 - **Dates as rough as you remember them:** a year, a month or a day.
 - **Your own kinds** (podcasts, board games…), tier labels and groups, all editable in Settings.

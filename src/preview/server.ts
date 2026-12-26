@@ -60,7 +60,7 @@ const core: CoreApi = createCore({
 	},
 	app: {
 		name: "Compendium",
-		version: "1.0.1",
+		version: "1.1.0",
 		channel: "preview",
 		dataDir: DATA_DIR,
 		dbPath: ":memory:",
