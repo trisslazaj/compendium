@@ -1,6 +1,6 @@
 # Compendium — Spec
 
-Revision 21 · Dec 25, 2026 · trisslazaj · v1 plus kinds as data, presets, fuzzy dates, Export Everything, the Commonplace's notes and their map, Pick, Where to Find and Tiers as an index of your nine definitions, a design pass over every screen, About with every source's credit, Now, and a Backlog you plan on one big whiteboard
+Revision 22 · Dec 28, 2026 · trisslazaj · v1 plus kinds as data, presets, fuzzy dates, Export Everything, the Commonplace's notes and their map, Pick, Where to Find and Tiers as an index of your nine definitions, a design pass over every screen, About with every source's credit, Now, and a Backlog you plan on one big whiteboard
 
 Revision 2 folds in a research pass over the Nov 5 draft. Tauri plugin source was read, keyless APIs were called live, image encoding was tested in a real WebKit view on the target Mac, and the whole spec was reviewed for gaps. **Items marked [Open] are undecided.** See [Open decisions](#open-decisions). [Changes from the Nov 5 draft](#changes-from-the-nov-5-draft) lists what moved and why. Revision 3 records the decisions made after that review: the app identifier, one group for light and web novels, one entry per work, a lossless COMPENDIUM export, and the native-layer language constraint. Revision 4 replaces Tauri with Electrobun, so the whole app is TypeScript, after a hands-on test; see [Platform layer](#platform-layer). Revision 5 keeps the toolchain inside the repo folder, makes the repo private until v1, and adds moving to a new Mac (see [Moving to a new Mac](#moving-to-a-new-mac)). Revision 6 settles the visual direction (decision 7): clean and Mac-native, with a clickable reference in `docs/design/`, and the doorway app icon in `assets/icon/`. Revision 7 brings the spec in line with the code after four more commits. The app is now meant to work for anyone who clones it (see [Goals](#goals) and [Non-goals](#non-goals)): kinds are data and you can add your own, a new library picks a preset, and tier labels, medium groups, abbreviations and palette prefixes are edited in Settings. It also adds the work page's related sections, a Diary page, drag to rank inside a tier, dates that can be just a year or a month with a "Roughly when?" pass, Export Everything with restore from a ZIP or JSON, a packaging script, and [Dev and stable builds](#dev-and-stable-builds). Promises the code doesn't keep yet are marked **[Not built yet]** instead of being removed. The Home view and Stats as a year in covers, proposed in `docs/design/`, are built, so this revision describes them as adopted. Revision 8 adds the Commonplace: notes (a quote, a thought, a pasted picture, a link) attached to any number of works, with their data (migration 006), core calls, backups and two new sidebar views, Commonplace and Map, whose screens are **[Not built yet]**; the views move to ⌘1–⌘9 and Settings to ⌘,. Revision 9 adds [Pick](#pick) (one work to start, chosen from your own ratings, on ⌘0) and Where to Find (search links by kind, on the work page and on Pick, edited in Settings). Revision 10 redraws [Tiers](#tiers) as one wall that fits the window, where a cover's size is its rating; a tier opens to full size in place. Revision 11 folds the Map into the [Commonplace](#commonplace): notes can be related to each other (migration 007), the Commonplace gets a second view, the map, which draws your notes and only the lines you made between them, and the computed graph of works (with its sidebar view, `/map`, `graph.ts` and `getGraph`) is gone. The views are ⌘1 to ⌘9 down the sidebar again: Browse is ⌘5 and Pick ⌘6. Revision 12 makes relating something you do by hand everywhere in the Commonplace: on the wall a note lists the notes it's related to and any two can be tied with a thread from a card's corner, and the map becomes one cluster of cards as big as what they say, with threads you can cut where they hang. Revision 13 turns the Commonplace's wall of cards into a list, one reading column with dates in the margin, so it no longer looks like the map (the toolbar says List | Map), and lets the map's cards be collapsed to a line each. Revision 14 redraws [Tiers](#tiers) again, as an index: your nine definitions in order under a header you can change ("How I rate things", with an engraving shaped by how your ratings fall), each opening to its works by medium, in your order, by title or by when you last rated them. It replaces revision 10's wall of covers sized by rating. Revision 15 records a design pass over every screen: the toolbar names the page, there is one page frame and three headings, covers are sized by their role, text that explained the app is cut, and a change moves things instead of swapping the screen. [Stats](#stats) is no longer a written portrait: it's one page of short lists in columns, the years as bars, a few odd facts and two shelves. [Tiers](#tiers) sets its scale in two columns beside a wave that follows the tier you're on, with three columns about how you rate under it. [Pick](#pick) shows the next best candidates under the pick, the Library's All tab leads with In Progress, the [work page](#work-detail) puts your record under the title, and export, backups and restore move from Import to Settings.
 
@@ -9,6 +9,8 @@ Revision 17 gives the Library a continuous wall with a shared heading and moves 
 Migration 008 keeps the queue on entries and the reason for saving on an attached Commonplace note. The reason stays searchable after starting. Write back creates a dated reply. This led me to… links a note to another work's reason, preserving existing words. Older links stay undirected. The reader opens over the current view and Escape returns to it.
 
 Revision 18 splits Up next into parallel paths by medium. Migration 009 adds an optional custom path to each queued entry. Names last while at least one title uses them. Returning a work to Saved or starting it releases its place. Home takes one work from each path per round, up to five. Pick draws from each path's first matching unseen work and keeps other matches visible. Its chart draws from a specific path on click. Browse fits whole rows to the window. Each Commonplace note has its own Edit, Reply and link actions.
+
+Revision 22 shows a series as one pile in the [Backlog](#stacks). Every title keeps its own entry and still counts; only how it's drawn changes. Search or Add can open a title's whole series to pick from, TMDB, IGDB and Hardcover say what's in one, and a small link beside Saved opens the Library on your backlog. Migration 013 adds it.
 
 Revision 21 makes the [Backlog](#backlog)'s board a web as well as a tree. A line down still means "then"; a dotted line off a cover's side means "goes with", and neither end waits. An area's name is a text box you can move, widen and resize. Migration 012 adds both. The [sidebar](#screens-and-interactions) can be put away.
 
@@ -238,7 +240,7 @@ CREATE TABLE entries (
 CREATE INDEX entries_status  ON entries(status);
 CREATE INDEX entries_updated ON entries(updated_at);
 
--- Named series and franchises: Red Rising, Cosmere, JJBA. From Hardcover, or made by you.
+-- Named series and franchises: Red Rising, Cosmere, JJBA. From a source, or made by you. 013 adds to both tables.
 CREATE TABLE series (
   id        TEXT PRIMARY KEY,
   name      TEXT NOT NULL,
@@ -458,7 +460,7 @@ CREATE INDEX clip_relations_b ON clip_relations(b);
 - **Not a change to either note.** Relating or unrelating moves neither note's `updated_at`.
 - **Rows keep their order** (rowid): the order you related things in, which is the order a note lists them.
 
-Migration `008_intent.sql` adds the reasons, `010_board.sql` the Backlog's board and `012_board_sides.sql` its side lines and text boxes (see [Backlog](#backlog) and [The thread reader](#the-thread-reader)). 008 and 009 also kept a queue in two columns on `entries`; 011 drops them.
+Migration `008_intent.sql` adds the reasons, `010_board.sql` the Backlog's board, `012_board_sides.sql` its side lines and text boxes, and `013_stacks.sql` its [stacks](#stacks) (see [Backlog](#backlog) and [The thread reader](#the-thread-reader)). 008 and 009 also kept a queue in two columns on `entries`; 011 drops them.
 
 ```sql
 ALTER TABLE clip_works ADD COLUMN is_reason INTEGER NOT NULL DEFAULT 0 CHECK (is_reason IN (0,1));
@@ -486,6 +488,17 @@ CREATE TABLE board_lines (                            -- a comes before b
 ALTER TABLE board_lines ADD COLUMN side INTEGER NOT NULL DEFAULT 0 CHECK (side IN (0, 1)); -- 1: a and b go together, in any order
 ALTER TABLE board_bits ADD COLUMN size REAL;          -- how big its words are; replaces `big`
 ALTER TABLE board_bits ADD COLUMN name_x REAL;        -- an area's name, from the area's top left (and name_y, name_w)
+
+-- 013_stacks.sql
+ALTER TABLE series ADD COLUMN stacked INTEGER NOT NULL DEFAULT 1 CHECK (stacked IN (0, 1));         -- 0: taken apart
+ALTER TABLE series_members ADD COLUMN by_hand INTEGER NOT NULL DEFAULT 0 CHECK (by_hand IN (0, 1)); -- yours wins over a source's
+ALTER TABLE series_members ADD COLUMN set_name TEXT;  -- the part of a long series it's in: "The Farseer Trilogy"
+ALTER TABLE works ADD COLUMN series_at TEXT;          -- when its source was asked which series it's in; NULL: not yet
+ALTER TABLE board_nodes ADD COLUMN name TEXT NOT NULL DEFAULT '';
+CREATE TABLE board_stacks (                           -- a stack's titles after the first, which is board_nodes.entry_id
+  entry_id TEXT PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE,
+  node_id TEXT NOT NULL REFERENCES board_nodes(id) ON DELETE CASCADE, position INTEGER NOT NULL
+);
 ```
 
 - **Order lives in the lines.** Nothing stores a rank or "next". A spot is ready when everything with a line into it is finished (side lines don't count), worked out by `Plan` in `src/shared/board.ts`, which the core and the window share. A work's own status says whether it's finished (Completed, Caught Up, On Hiatus and Dropped all let the plan move on), so finishing it anywhere moves the board along. Only an idea keeps its own `done`.
@@ -493,7 +506,7 @@ ALTER TABLE board_bits ADD COLUMN name_x REAL;        -- an area's name, from th
 - **The old queue is carried over once,** between 010 and 011 (`carryQueue` in `src/core/board.ts`, called by `migrate.ts`): each path becomes a tree running down, works that shared a rank sit side by side, and a path you had named becomes an area. Restoring a backup from schema 9 or earlier does the same. It's plain SQL with only 010's columns, since the later ones don't exist yet when it runs.
 - **A reason is a note with a role.** Nothing about the reason is stored on the entry: the note is a `clips` row like any other, and `is_reason` on its attachment says what it is. So it has a date, a place in the list and on the map, and relations. Editing the reason edits that note, and a second "This led me to…" to the same work adds a link without overwriting it.
 - **Direction is opt-in.** `origin` is set only by a reply or "This led me to…" (`changeIntent`), to whichever end the thread came from. A pair related any other way keeps NULL and reads both ways as before, and a link that would reverse a direction is refused.
-- **Backups carry all of it:** the reasons are columns on tables a backup already reads whole, and the three board tables are in both the JSON backup and Export Everything.
+- **Backups carry all of it:** the reasons are columns on tables a backup already reads whole, and the four board tables are in both the JSON backup and Export Everything.
 
 **Status meanings.** These map one-to-one to your COMPENDIUM sections.
 
@@ -748,6 +761,7 @@ AniList was the planned primary source and is dropped: its terms now ban list an
 - **IDs:** movie and TV IDs are separate number spaces, so `source_id` is stored as `movie:603` or `tv:1399`. The same rule applies to cache keys and in-library checks.
 - **Search:** `GET https://api.themoviedb.org/3/search/movie?query=&year=` and `GET /3/search/tv?query=&first_air_date_year=`.
 - **Details:** `GET /3/movie/{id}?append_to_response=credits` and `GET /3/tv/{id}?append_to_response=credits`.
+  - **Series:** a movie's `belongs_to_collection`, then `GET /3/collection/{id}`, by release date. Shows have none.
   - For shows, `seasons[].episode_count` (season 0, specials, excluded) goes into `works.season_episodes`. That's how the +1 button knows when S4 E10 rolls over to S5 E1.
 - **Browse:**
   - Trending: `GET /3/trending/{movie|tv}/week`.
@@ -781,6 +795,7 @@ where game_type = (0, 8, 9, 10, 11);   // main game, remake, remaster, expanded 
 limit 10;
 ```
 
+- **Series:** a game's `collections`, taking the one with the most games, then every game in it by release date. IGDB lists everything that ever carried a name, so a game rated by fewer than 1 in 50 of the best-known one's raters, or not out yet, is only shown if you have it. Remasters, expanded games and ports (types 9, 10 and 11) share a row with the game they're of; a remake is a game of its own.
 - **Browse:**
   - Popular: `where total_rating_count > 50; sort total_rating_count desc;`.
   - Top rated: `sort total_rating desc` with the same floor.
@@ -816,7 +831,7 @@ limit 10;
   - `cached_contributors` (drop narrators and translators)
   - `cached_featured_series`
   - `book_category_id`, which sets the kind (see "How a work gets its kind")
-- **Series:** reading order comes from `book_series` (with `position`), ordered by position and de-duplicated, excluding compilations and partial books. That fills `series_members`, giving Red Rising 1 to 4 in order. Series *search* returns only title strings, so it can't give an order.
+- **Series:** `books { book_series { series { book_series } } }`, four books a request. A book can be in several (a trilogy, the long series around it, a publisher's list, a split French edition), so the one used is the longest that numbers its books 1, 2, 3… with none missing, is mostly by the same people, and is actually read. Each number is the book most people have, which leaves out translations and compilations. When smaller series cover all of a long one, one after another, they become its parts: The Realm of the Elderlings is 16 books in five.
 - **Images:** served from `assets.hardcover.app`.
 
 **Open Library (fallback, no key)**
@@ -1033,6 +1048,19 @@ While Tiers or Roughly when? is open the sidebar keeps Stats highlighted, Settin
 - **Keys,** all on what's selected: arrows move, Enter opens, Tab adds what's next, Delete takes it off, `0` shows everything, Esc lets go.
 - **Elsewhere:** a Backlog work's page and its Quick Look have Add to plan or Take off your plan, Show on the board, Add reason and Follow thread. `save` and `queue` do it from the command bar (see [Command palette](#command-palette-cmdk-search-and-commands)); a title planned from there lands on its own, to the right of everything.
 - **How it works** (bottom left) is a small card with six moving pictures. It opens by itself the first time.
+- **See all ↗,** beside Saved's count, opens the [Library](#library) filtered to Backlog, what's on the board included. The Library is for looking through everything; this screen is for deciding what's next.
+
+#### Stacks
+
+A series is drawn as one **pile**: the next title to get to, up to two more peeking out behind it, and how many are left. It is only a way of drawing. Every title is its own entry and is counted as one everywhere. Code: `src/core/series.ts` and `src/ui/components/board/piles.ts` for Saved, `Plan` in `src/shared/board.ts` for the board.
+
+- **On their own.** Two or more titles of one series waiting in Saved are a pile. Which series a work is in comes from its source, asked once per work in the background (`fillSeries`, on launch and after adding). Books, games and movies have that; anything else is stacked by hand. A failed lookup is tried again on the next launch.
+- **Stack series,** a switch in Saved's header, turns the piles off. It only shows when there's something to stack.
+- **In Saved,** clicking a pile opens it in place: its titles in order, with the ones you've finished or started alongside, faded. The header becomes the pile's, with its name (click to change it), Put it on the board, Split into its parts (a long series its source divides up), Take apart and Close. Drag one title out to take it out of the pile, or up to plan it alone. Drag the pile to plan all of it.
+- **On the board** a stack is one spot, with one set of lines. Click it for its list: tick titles off, rename it, Split… it between any two titles, Take apart, Take off. A split leaves an empty spot between the halves for something else, and that spot offers to put the stack back together. Taken apart, the titles stand one after another. In a stack each title waits for the one before it, so Now and Pick only offer the next.
+- **By hand.** Nothing for this is on screen until you're doing it. A cover's menu has "Stack all 5 Metal Gear Solid games" when others from its series stand with it (in the same area, or outside any); a box dragged round several things has "Stack them"; and dropping one cover onto the middle of another stacks the two, on the board, in Saved, or from Saved up to the board. What followed moves up, and the area they were in shrinks to fit.
+- **Yours wins.** A stack you made beats what a source says, a name you gave stays, and a title you took out stays out.
+- **Undo** covers all of it, with the rest of the board.
 
 ### Quick Look
 
@@ -1141,6 +1169,7 @@ The bar has two jobs, kept apart: **plain text searches**, and **everything that
 - **Search:** a quiet "Search" chip on the right of the field (with the kind, when a prefix narrows it). Your library answers instantly (local), the sources after 250 ms, in groups: "In your library", then one per source. ↩ opens the picked row: your work, or a hit's catalogue page, whose Add to Backlog / Start Now / Mark Completed buttons add it. Nothing in a search adds or changes anything; when nothing is found, a quiet line says to start with `add`.
 - **Prefixes:** `m:` movie, `s:` show, `a:` anime, `mg:` manga, `mh:` manhwa, `mu:` manhua, `ln:` light novel, `wn:` web novel, `b:` book, `co:` comic, `g:` game, `al:` album (your Palette Prefixes setting). They narrow a search, or a command's title (`add b: blood meridian`). The longest matching prefix wins. With no prefix, a search fans out to every enabled primary source in parallel, 4 results per source, each through its limiter.
 - **Rows:** thumbnail, title, year, kind badge (marked when guessed), main creator, and where it stands (status and progress, or a tick if it's already in your library).
+- **A series:** a row whose title is in one ends in a small pile and a number. Click it, or press → with the caret at the end, and the series takes the bar's place: every title in order with a box to tick, the one you came from ticked already, the ones you have greyed out. A long series is listed by its parts, and a part's own box ticks all of it. Then Add 3, or Add all 16 ("Add the other 2" when you have some). The list itself stays at one row per title, and ↩ on a row still adds just that one. Code: `palette/SeriesPick.tsx`.
 - **Adding:** fetches details first (cached 30 days). If details can't be fetched, the work is added from the search hit's fields and refreshed later. When the sources have nothing, the last row of `add`, `start` or `finish` opens Add Manually with the typed title.
 
 **Commands.** The bar reads `action title amount`, typed with plain spaces, and shows it as up to three segments as you type. A settled segment becomes a chip: the action as a small accent pill (red for `delete`), then the title with its tiny cover (and its kind, when two titles in view are the same). The segment being typed is the field after them, and its placeholder says what belongs there: "title", then for the amount "250, +3 or s2e4" (logging), "stars, and when" (finish), "1 to 5" (rate), "when, if not today" (start). The chips are only ever turned back into text for the core (`planCommand`): once the title is a chip, the request also says where the title ends (`titleEnd`) and which work it is (`pick`), so the core reads exactly what the chips show.
@@ -1522,7 +1551,7 @@ The database file stays where it is. What leaves the app is a COMPENDIUM-format 
   - **File:** `compendium-backup-YYYY-MM-DD-HHmm.json` contains:
     - `{format_version, schema_version, app_version, exported_at}`
     - works (without `raw`, but with `cover_url` and `season_episodes`)
-    - `work_ids`, entries (with `tier_rank`), series, series members, links, link suggestions, events, notes (`clips`, `clip_works` with their stamps, and `clip_relations`), the board (`board_nodes`, `board_lines`, `board_bits`) and settings (custom kinds and the chosen preset included)
+    - `work_ids`, entries (with `tier_rank`), series, series members, links, link suggestions, events, notes (`clips`, `clip_works` with their stamps, and `clip_relations`), the board (`board_nodes`, `board_stacks`, `board_lines`, `board_bits`) and settings (custom kinds and the chosen preset included)
     - never secrets: any setting whose name looks like a token, secret, password or API key is left out
   - **When:** on the first launch of each day, after each import commit, on quit, and from "Back Up Now".
   - **Where:** a backup folder you choose, such as iCloud Drive; until then, `backups/` in the data folder.
@@ -1792,7 +1821,7 @@ compendium/
 │  ├─ core/                        # runs in Bun
 │  │  ├─ app.ts                    # createCore: implements CoreApi, registered as RPC handlers
 │  │  ├─ db/                       # open, transaction helper, migration runner (foreign-keys-off rebuilds), time, ULIDs
-│  │  │  └─ migrations/            # 001_init 002_defaults 003_work_details 004_open_kinds 005_tier_rank 006_commonplace 007_clip_relations 008_intent 009_paths 010_board 011_queue_to_board 012_board_sides
+│  │  │  └─ migrations/            # 001_init 002_defaults 003_work_details 004_open_kinds 005_tier_rank 006_commonplace 007_clip_relations 008_intent 009_paths 010_board 011_queue_to_board 012_board_sides 013_stacks
 │  │  ├─ works.ts entries.ts       # works and overrides; entries, events, automatic dates, tier ranks
 │  │  ├─ library.ts                # library cards, medium groups with "Other", tiers, moveInTier
 │  │  ├─ home.ts                   # Now's lists (Continue, Lately, Up Next) and the paged Diary
@@ -1800,6 +1829,7 @@ compendium/
 │  │  ├─ intent.ts                 # changeIntent: on or off the plan, reasons, replies and "This led me to…"
 │  │  ├─ stats.ts                  # Stats: getStats and the year part (statsSections.ts: the lists; statsOdds.ts: Odds and Ends)
 │  │  ├─ relations.ts              # series, links, link suggestions, "more from"
+│  │  ├─ series.ts                 # series as piles: which one a work is drawn with, and changing them
 │  │  ├─ roughlyWhen.ts            # undated finished entries and rough dates
 │  │  ├─ kinds.ts customKinds.ts   # zod vocabulary; custom kinds stored, saved, adopted
 │  │  ├─ settings.ts               # settings schemas and the Settings editors' checks
@@ -1874,6 +1904,8 @@ bumpProgress({ entryId, delta: 1 | 0.5 }) · startReread({ entryId }) · deleteE
 tiers({ lovedOnly }) · moveInTier({ entryId, beforeId })  // your order inside a tier row
 getBoard({}): BoardView
 changeBoard({ put, drop })                              // the Backlog's board: only what changed (src/core/board.ts)
+changeStack({ action: 'stack', workIds, into } | { action: 'rename', seriesId, name } | { action: 'leave', seriesId, workId }
+          | { action: 'apart' | 'sets', seriesId } | { action: 'undo', undo })   // the piles in Saved (src/core/series.ts)
 changeIntent({ action: 'plan', workId, on } | { action: 'reason', workId, body }
            | { action: 'lead', from, workId, body } | { action: 'reply', from, body, workId? })   // on or off the plan, and reasons; the thread reader's two directed links (src/core/intent.ts)
 getContents({ workId, season }): { n; title }[]          // named chapters or episodes for the bookmark; [] when there are none
@@ -1883,6 +1915,8 @@ pick({ from, pool?, group?, genre?, length?, yearFrom?, yearTo?, seen?, prefer? 
 searchPlan({ scope }) · searchLibrary({ q }) · searchSource({ source, q, kinds, requestId })
 cancel({ requestId })                                   // aborts fetches, drops queued limiter jobs
 cacheImage({ url }) · previewHit(hitRef) · addFromHit({ ...hitRef, status, rating? })
+seriesCounts({ hits, requestId }): Record<"source:id", number>   // how many are in each title's series; 0 for none
+openSeries(hitRef): { name, titles } · addFromSeries({ of, sourceIds })
 rematchWork({ workId, ...hitRef })                      // points the work at a source title; the entry stays
 browseOptions({ group }) · browse({ ...query, requestId })
 

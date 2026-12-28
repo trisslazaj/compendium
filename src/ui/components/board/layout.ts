@@ -40,6 +40,8 @@ export interface Measures {
 	/** How tall the words under a cover are. */
 	wordsHeight(id: string): number;
 	square(n: BoardNode): boolean;
+	/** How far the covers behind a stack's first one stick out on its right, as a share of its width. */
+	peek(n: BoardNode): number;
 	/** How much room some words on the board take up, or an area's name. */
 	textSize(id: string): { w: number; h: number };
 }
@@ -72,7 +74,7 @@ export class Layout {
 
 	/** Where a line leaves ("out", under the words) or arrives ("in", above the cover), or joins on at a side. */
 	port(n: BoardNode, side: Port, at: { x: number; y: number; w: number } = { x: n.x, y: n.y, w: this.width(n) }): Point {
-		if (isSide(side)) return [at.x + AWAY[side][0] * (at.w / 2 + DOT), at.y];
+		if (isSide(side)) return [at.x + AWAY[side][0] * (at.w / 2 + DOT + (side === "right" ? at.w * this.m.peek(n) : 0)), at.y];
 		const half = (at.w * this.shape(n)) / 2;
 		if (side === "in") return [at.x, at.y - half - DOT];
 		return [at.x, at.y + half + (n.entryId ? this.m.wordsHeight(n.id) + 8 : 0) + DOT + 1];
@@ -90,7 +92,7 @@ export class Layout {
 		const w = this.width(n);
 		const h = w * this.shape(n);
 		const half = Math.max(w, n.entryId ? WORDS[this.m.state(n)] * 0.94 : 0) / 2;
-		return { l: n.x - half, r: n.x + half, t: n.y - h / 2 - 14, b: n.y + h / 2 + (n.entryId ? this.m.wordsHeight(n.id) + 8 : 0) + 20 };
+		return { l: n.x - half, r: n.x + Math.max(half, w * (0.5 + this.m.peek(n))), t: n.y - h / 2 - 14, b: n.y + h / 2 + (n.entryId ? this.m.wordsHeight(n.id) + 8 : 0) + 20 };
 	}
 
 	bitBox(b: BoardBit): Rect {
@@ -196,6 +198,30 @@ export class Layout {
 		n.y += Math.max(0, this.port(above, "out")[1] + LINE - this.port(n, "in")[1]);
 	}
 
+	/** Call it before several become one at the first of them, and the answer after: what followed them moves up as near as it was. */
+	closing(ids: string[]): () => void {
+		const mine = new Set(ids);
+		const after = ids.flatMap((id) => this.plan.kids(id).filter((k) => !mine.has(k)).map((k) => ({ k, gap: this.port(this.node(k), "in")[1] - this.port(this.node(id), "out")[1] })));
+		return () => {
+			const [keep] = ids;
+			for (const { k, gap } of after) {
+				if (!this.plan.linked(keep!, k)) continue;
+				const over = this.port(this.node(k), "in")[1] - this.port(this.node(keep!), "out")[1] - Math.max(LINE, gap);
+				if (over > 0) for (const id of this.train(k, [keep!])) this.node(id).y -= over;
+			}
+		};
+	}
+
+	/** One under another from the first of them. What follows the last moves down to leave room. */
+	column(ids: string[]) {
+		for (let i = 1; i < ids.length; i++) this.dropBelow(Object.assign(this.node(ids[i]!), { x: this.node(ids[0]!).x }), this.node(ids[i - 1]!));
+		const last = ids.at(-1)!;
+		for (const kid of this.plan.kids(last)) {
+			const push = this.port(this.node(last), "out")[1] + LINE - this.port(this.node(kid), "in")[1];
+			if (push > 0) for (const id of this.train(kid, ids)) this.node(id).y += push;
+		}
+	}
+
 	/** Lines too short to see get some length, then anything overlapped steps aside by the shortest way out. */
 	makeRoom(fixed: ReadonlySet<string> = new Set()) {
 		const list = this.visible();
@@ -276,9 +302,10 @@ export class Layout {
 		n.area = this.areaAt(n.x, n.y)?.id ?? (shared && this.plan.bits.has(shared) ? shared : null);
 	}
 
-	/** An area grows to keep what's in it. It only shrinks to fit (`exact`) when you tidy. */
-	hug(exact = false) {
+	/** An area grows to keep what's in it. It only shrinks to fit (`fit`: all of them, or one) when you tidy, or stack what's in it. */
+	hug(fit: boolean | string = false) {
 		for (const a of this.plan.areas()) {
+			const exact = fit === true || fit === a.id;
 			const own = this.visible().filter((n) => n.area === a.id);
 			if (!own.length) continue;
 			const rest = exact ? this.within(a).map((b) => pad(this.bitBox(b), 14, 12, 12)) : [this.bitBox(a)];

@@ -303,8 +303,8 @@ export function addToSeries(db: Db, raw: z.input<typeof AddToSeriesZ>): { ok: tr
 			if (!mine) db.query("INSERT INTO series (id, name, source, source_id) VALUES (?, ?, NULL, NULL)").run(seriesId, series.name);
 		}
 		db.query(
-			`INSERT INTO series_members (series_id, work_id, position) VALUES (?, ?, ?)
-			 ON CONFLICT (series_id, work_id) DO UPDATE SET position = excluded.position`,
+			`INSERT INTO series_members (series_id, work_id, position, by_hand) VALUES (?, ?, ?, 1)
+			 ON CONFLICT (series_id, work_id) DO UPDATE SET position = excluded.position, by_hand = 1`,
 		).run(seriesId, workId, position);
 		return { ok: true as const, seriesId };
 	});

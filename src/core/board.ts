@@ -1,14 +1,14 @@
 // The Backlog's board, stored: reading it, changing it, and where each work on it stands. The rules of a
 // plan (what comes before what, what's up next) are in src/shared/board.ts, shared with the window.
 import { z } from "zod";
-import { defaultPath, diffBoard, Plan, stageOf, type BoardBit, type BoardChange, type BoardLine, type BoardNode, type BoardView, type PlanPlace } from "../shared/board";
+import { defaultPath, diffBoard, holding, Plan, stageOf, stageOfAll, titlesOf, type BoardBit, type BoardChange, type BoardLine, type BoardNode, type BoardView, type PlanPlace } from "../shared/board";
 import type { Status } from "../shared/rpc";
 import { transaction, type Db } from "./db/database";
 import { ulid } from "./db/ulid";
 
 const id = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 const at = z.number().finite();
-const NodeZ = z.object({ id, entryId: id.nullable(), idea: z.string().max(300), done: z.boolean(), area: id.nullable(), x: at, y: at });
+const NodeZ = z.object({ id, entryId: id.nullable(), rest: z.array(id).max(1000).optional(), name: z.string().max(200).optional(), idea: z.string().max(300), done: z.boolean(), area: id.nullable(), x: at, y: at });
 const LineZ = z.object({ a: id, b: id, words: z.string().max(200), side: z.boolean() });
 const BitZ = z.object({
 	id,
@@ -41,21 +41,25 @@ function strokeOf(json: string | null): [number, number][] | null {
 }
 
 export function readBoard(db: Db): BoardView {
-	const nodes = db.query("SELECT id, entry_id, idea, done, area_id, x, y FROM board_nodes ORDER BY rowid").all() as {
+	const nodes = db.query("SELECT id, entry_id, name, idea, done, area_id, x, y FROM board_nodes ORDER BY rowid").all() as {
 		id: string;
 		entry_id: string | null;
+		name: string;
 		idea: string;
 		done: number;
 		area_id: string | null;
 		x: number;
 		y: number;
 	}[];
+	const stacks = new Map<string, string[]>();
+	for (const s of db.query("SELECT node_id, entry_id FROM board_stacks ORDER BY position").all() as { node_id: string; entry_id: string }[])
+		stacks.set(s.node_id, [...(stacks.get(s.node_id) ?? []), s.entry_id]);
 	const bits = db.query("SELECT id, kind, x, y, w, h, text, size, name_x AS nameX, name_y AS nameY, name_w AS nameW, points FROM board_bits ORDER BY rowid").all() as (Omit<BoardBit, "points"> & {
 		points: string | null;
 	})[];
 	const lines = db.query("SELECT a, b, words, side FROM board_lines ORDER BY rowid").all() as (Omit<BoardLine, "side"> & { side: number })[];
 	return {
-		nodes: nodes.map((n) => ({ id: n.id, entryId: n.entry_id, idea: n.idea, done: n.done === 1, area: n.area_id, x: n.x, y: n.y })),
+		nodes: nodes.map((n) => ({ id: n.id, entryId: n.entry_id, ...(stacks.has(n.id) && { rest: stacks.get(n.id) }), ...(n.name && { name: n.name }), idea: n.idea, done: n.done === 1, area: n.area_id, x: n.x, y: n.y })),
 		lines: lines.map((l) => ({ ...l, side: l.side === 1 })),
 		bits: bits.map((b) => ({ ...b, points: strokeOf(b.points) })),
 	};
@@ -80,15 +84,22 @@ export function changeBoard(db: Db, raw: BoardChange): BoardChange {
 				   size = excluded.size, name_x = excluded.name_x, name_y = excluded.name_y, name_w = excluded.name_w, points = excluded.points`,
 			).run(b.id, b.kind, b.x, b.y, b.w, b.h, b.text, b.size, b.nameX, b.nameY, b.nameW, b.points && JSON.stringify(b.points));
 		// Two spots can trade works in one change, so both let go before either takes hold.
-		for (const n of put.nodes) db.query("UPDATE board_nodes SET entry_id = NULL WHERE id = ?").run(n.id);
 		for (const n of put.nodes) {
-			if (n.entryId && (!db.query("SELECT 1 FROM entries WHERE id = ?").get(n.entryId) || db.query("SELECT 1 FROM board_nodes WHERE entry_id = ?").get(n.entryId))) continue;
+			db.query("UPDATE board_nodes SET entry_id = NULL WHERE id = ?").run(n.id);
+			db.query("DELETE FROM board_stacks WHERE node_id = ?").run(n.id);
+		}
+		const exists = db.query("SELECT 1 FROM entries WHERE id = ?");
+		for (const n of put.nodes) {
+			const wanted = [...new Set(titlesOf(n))];
+			const { entryId, rest = [] } = holding(wanted.filter((t) => exists.get(t) && !onBoard(db, t)));
+			if (wanted.length && !entryId) continue;
 			const area = n.area && db.query("SELECT 1 FROM board_bits WHERE id = ? AND kind = 'area'").get(n.area) ? n.area : null;
 			db.query(
-				`INSERT INTO board_nodes (id, entry_id, idea, done, area_id, x, y) VALUES (?, ?, ?, ?, ?, ?, ?)
-				 ON CONFLICT(id) DO UPDATE SET entry_id = excluded.entry_id, idea = excluded.idea, done = excluded.done,
+				`INSERT INTO board_nodes (id, entry_id, name, idea, done, area_id, x, y) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+				 ON CONFLICT(id) DO UPDATE SET entry_id = excluded.entry_id, name = excluded.name, idea = excluded.idea, done = excluded.done,
 				   area_id = excluded.area_id, x = excluded.x, y = excluded.y`,
-			).run(n.id, n.entryId, n.idea, Number(n.done), area, n.x, n.y);
+			).run(n.id, entryId, n.name ?? "", n.idea, Number(n.done), area, n.x, n.y);
+			rest.forEach((t, i) => db.query("INSERT INTO board_stacks (entry_id, node_id, position) VALUES (?, ?, ?)").run(t, n.id, i));
 		}
 		for (const l of put.lines)
 			db.query(
@@ -115,7 +126,7 @@ const APART = 210;
 export function addToBoard(db: Db, entryId: string): BoardChange {
 	return edit(db, (plan) => {
 		const all = [...plan.nodes.values()];
-		if (all.some((n) => n.entryId === entryId)) return;
+		if (all.some((n) => titlesOf(n).includes(entryId))) return;
 		const edges = [...all.map((n) => n.x), ...[...plan.bits.values()].map((b) => b.x + (b.w ?? 160) - 90)];
 		const x = edges.length ? Math.max(...edges) + APART : 0;
 		const y = all.length ? Math.min(...all.map((n) => n.y)) : 0;
@@ -125,18 +136,25 @@ export function addToBoard(db: Db, entryId: string): BoardChange {
 }
 
 export function takeOffBoard(db: Db, entryId: string): BoardChange {
-	return edit(db, (plan) => plan.remove([...plan.nodes.values()].filter((n) => n.entryId === entryId).map((n) => n.id)));
+	return edit(db, (plan) => plan.drop(entryId));
 }
 
-export const onBoard = (db: Db, entryId: string) => db.query("SELECT 1 FROM board_nodes WHERE entry_id = ?").get(entryId) !== null;
+export const onBoard = (db: Db, entryId: string) =>
+	db.query("SELECT 1 FROM board_nodes WHERE entry_id = $id UNION ALL SELECT 1 FROM board_stacks WHERE entry_id = $id").get({ id: entryId }) !== null;
 
 /**
  * Where every work on the board stands, by entry id. The order is Now's: what something you finished has
- * just opened, then what could start any time, then the rest, each from left to right.
+ * just opened, then what could start any time, then the rest, each from left to right. In a stack, each title
+ * waits for the one before it.
  */
 export function planPlaces(db: Db): Map<string, PlanPlace> {
 	const places = new Map<string, PlanPlace>();
-	const works = db.query("SELECT e.id, e.status, w.title FROM board_nodes n JOIN entries e ON e.id = n.entry_id JOIN works w ON w.id = e.work_id").all() as {
+	const works = db
+		.query(
+			`SELECT e.id, e.status, w.title FROM entries e JOIN works w ON w.id = e.work_id
+			 WHERE e.id IN (SELECT entry_id FROM board_nodes UNION ALL SELECT entry_id FROM board_stacks)`,
+		)
+		.all() as {
 		id: string;
 		status: Status;
 		title: string;
@@ -144,18 +162,23 @@ export function planPlaces(db: Db): Map<string, PlanPlace> {
 	if (!works.length) return places;
 	const work = new Map(works.map((w) => [w.id, w]));
 	const plan = new Plan(readBoard(db));
-	const stage = (n: BoardNode) => (n.entryId ? stageOf(work.get(n.entryId)!.status) : n.done ? "done" : "plan");
+	const stage = (n: BoardNode) => stageOfAll(titlesOf(n).map((t) => work.get(t)!.status)) ?? (n.done ? "done" : "plan");
 	const turn = (n: BoardNode) => (plan.parents(n.id).length ? (plan.parents(n.id).every((p) => stage(plan.nodes.get(p)!) === "done") ? 0 : 2) : 1);
 	for (const n of [...plan.nodes.values()].sort((a, b) => turn(a) - turn(b) || a.x - b.x || a.y - b.y)) {
-		if (!n.entryId) continue;
 		const waiting = plan.parents(n.id).map((p) => plan.nodes.get(p)!).filter((p) => stage(p) !== "done");
 		const first = waiting[0];
-		places.set(n.entryId, {
+		const spot: PlanPlace = {
 			ready: !first,
 			soon: waiting.length > 0 && waiting.every((p) => stage(p) === "now"),
-			after: first ? (first.entryId ? work.get(first.entryId)!.title : first.idea || null) : null,
+			after: first ? (first.rest && first.name) || (first.entryId ? work.get(first.entryId)!.title : first.idea || null) : null,
 			area: (n.area && plan.bits.get(n.area)?.text) || null,
-		});
+		};
+		let before: { title: string; status: Status } | null = null;
+		for (const t of titlesOf(n)) {
+			const w = work.get(t)!;
+			places.set(t, before ? { ...spot, ready: false, soon: spot.ready && before.status === "in_progress", after: before.title } : spot);
+			if (stageOf(w.status) !== "done") before = w;
+		}
 	}
 	return places;
 }

@@ -11,6 +11,7 @@ import {
 	type SourceAdapter,
 	type SourceContext,
 	type SourceDetails,
+	type SourceSeries,
 } from "./types";
 
 const API = "https://api.hardcover.app/v1/graphql";
@@ -25,6 +26,27 @@ const DETAILS = `query Book($id: Int!) {
 	books_by_pk(id: $id) {
 		id title subtitle slug release_date release_year pages description book_category_id
 		cached_image cached_tags cached_contributors
+	}
+}`;
+
+/** Every series these books are in, with the books of each that have a number. Translations are books of their own here. */
+const SERIES = `query Series($ids: [Int!]!) {
+	books(where: { id: { _in: $ids } }) {
+		id contributions { author_id }
+		book_series(where: { compilation: { _eq: false } }) {
+			featured
+			series {
+				id name
+				book_series(where: { position: { _is_null: false }, book: { users_count: { _gt: 0 } } }, order_by: { position: asc }, limit: 1000) {
+					position
+					book {
+						id title release_date release_year users_count canonical_id compilation book_category_id cached_image cached_contributors
+						contributions { author_id }
+						book_series { position series { id name } }
+					}
+				}
+			}
+		}
 	}
 }`;
 
@@ -83,6 +105,19 @@ interface Book {
 	cached_image?: { url?: string | null; color?: string | null } | string | null;
 	cached_tags?: Record<string, Tag[]> | string | null;
 	cached_contributors?: Contributor[] | string | null;
+}
+
+interface SeriesBook extends Book {
+	users_count?: number;
+	canonical_id?: number | null;
+	compilation?: boolean;
+	contributions?: { author_id: number }[];
+	book_series?: { position: number | null; series: { id: number; name: string } }[];
+}
+
+interface InSeries {
+	featured?: boolean;
+	series: { id: number; name: string; book_series: { position: number; book: SeriesBook }[] };
 }
 
 /** Hasura returns jsonb columns as objects, but tolerate JSON strings too. */
@@ -158,6 +193,81 @@ function toDetails(b: Book, today: string): SourceDetails {
 	};
 }
 
+/** One book for each whole number: the one most people have, which leaves out translations and split editions. */
+function numbered(s: InSeries["series"]): Map<number, SeriesBook> {
+	const at = new Map<number, SeriesBook>();
+	const better = (a: SeriesBook, b: SeriesBook) => Number(!b.compilation) - Number(!a.compilation) || (b.users_count ?? 0) - (a.users_count ?? 0);
+	const ids = new Set(s.book_series.map((x) => x.book.id));
+	for (const { position, book } of s.book_series) {
+		if (!Number.isInteger(position) || position < 1) continue;
+		// A translation of something else on the list.
+		if (book.canonical_id && ids.has(book.canonical_id)) continue;
+		const there = at.get(position);
+		if (!there || better(there, book) > 0) at.set(position, book);
+	}
+	return at;
+}
+
+/** Not out yet, or nobody knows when. */
+function isExtra(b: SeriesBook) {
+	const today = new Date().toISOString().slice(0, 10);
+	return b.release_date ? b.release_date > today : !b.release_year || b.release_year > Number(today.slice(0, 4));
+}
+
+const readers = (books: SeriesBook[]) => books.map((b) => b.users_count ?? 0).sort((a, b) => a - b)[books.length >> 1] ?? 0;
+
+/** A book hardly anyone has, among ones many do: usually a mistake in the list. */
+const stray = (b: SeriesBook, among: SeriesBook[]) => !isExtra(b) && (b.users_count ?? 0) * 30 < readers(among);
+
+/**
+ * A book's series, of the several it can be in ("The Farseer Trilogy", "The Realm of the Elderlings", the
+ * French split edition): the longest that numbers its books 1, 2, 3… with none missing, is mostly by the
+ * same people, and is one people actually read.
+ */
+function seriesOf(book: { contributions?: { author_id: number }[]; book_series?: InSeries[] }): SourceSeries | null {
+	const by = new Set((book.contributions ?? []).map((c) => c.author_id));
+	const ours = (b: SeriesBook) => (b.contributions ?? []).some((c) => by.has(c.author_id));
+	const all = (book.book_series ?? []).map((s) => {
+		const list = [...numbered(s.series)].sort(([a], [b]) => a - b);
+		const books = list.map(([, b]) => b);
+		while (books.length && stray(books.at(-1)!, books)) books.pop();
+		return { ...s.series, featured: !!s.featured, last: list[books.length - 1]?.[0] ?? 0, books };
+	});
+	const known = Math.max(0, ...all.map((s) => readers(s.books)));
+	const best = all
+		.filter((s) => s.books.length > 1 && s.books.length === s.last && s.books.filter(ours).length * 3 >= s.books.length * 2 && readers(s.books) * 10 >= known && s.books.every((b) => !stray(b, s.books)))
+		.sort((a, b) => b.books.length - a.books.length || Number(b.featured) - Number(a.featured) || a.id - b.id)[0];
+	if (!best) return null;
+	const sets = setsWithin(best.id, best.books);
+	return {
+		id: String(best.id),
+		name: best.name,
+		titles: best.books.map((b, i) => ({
+			hit: toHit({ id: b.id, title: b.title, release_year: b.release_year, image: json(b.cached_image), book_category_id: b.book_category_id, author_names: contributors(json(b.cached_contributors)).map((c) => c.name) }, []),
+			...(sets && { set: sets[i] }),
+			extra: isExtra(b),
+		})),
+	};
+}
+
+/** The smaller series a long one is made of, by book, when they cover all of it one after another. */
+function setsWithin(id: number, books: SeriesBook[]): string[] | null {
+	const runs = new Map<number, { name: string; at: number[] }>();
+	books.forEach((b, i) => {
+		for (const s of b.book_series ?? []) {
+			if (s.series.id === id || !Number.isInteger(s.position)) continue;
+			const run = runs.get(s.series.id) ?? { name: s.series.name, at: [] };
+			// Only while it counts up along with the long one.
+			if (s.position === run.at.length + 1 && (!run.at.length || run.at.at(-1) === i - 1)) run.at.push(i);
+			runs.set(s.series.id, run);
+		}
+	});
+	const names: string[] = [];
+	for (const run of [...runs.values()].filter((r) => r.at.length > 1).sort((a, b) => b.at.length - a.at.length))
+		if (run.at.length < books.length && run.at.every((i) => !names[i])) for (const i of run.at) names[i] = run.name;
+	return new Set(names).size > 1 && books.every((_, i) => names[i]) ? names : null;
+}
+
 export function createHardcover(ctx: SourceContext): SourceAdapter {
 	async function gql<T>(query: string, variables: Record<string, unknown>, cache: CacheKind, o?: CallOpts): Promise<T> {
 		const raw = await ctx.secret("hardcover_token");
@@ -213,6 +323,20 @@ export function createHardcover(ctx: SourceContext): SourceAdapter {
 			const data = await gql<{ books_by_pk?: Book | null }>(DETAILS, { id: Number(sourceId) }, "details", o);
 			if (!data.books_by_pk) throw new SourceError("hardcover", "notfound", "Hardcover doesn't have that book.");
 			return toDetails(data.books_by_pk, new Date().toISOString().slice(0, 10));
+		},
+
+		async series(sourceIds, o) {
+			const found = new Map<string, SourceSeries>();
+			const ids = sourceIds.filter((id) => /^\d+$/.test(id)).map(Number);
+			// A few at a time: one answer holds every book of every series they're in.
+			for (let i = 0; i < ids.length; i += 4) {
+				const data = await gql<{ books?: (Book & { contributions?: { author_id: number }[]; book_series?: InSeries[] })[] }>(SERIES, { ids: ids.slice(i, i + 4) }, "details", o);
+				for (const b of data.books ?? []) {
+					const s = seriesOf(b);
+					if (s) found.set(String(b.id), s);
+				}
+			}
+			return found;
 		},
 
 		async test() {

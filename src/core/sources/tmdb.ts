@@ -13,6 +13,7 @@ import {
 	type SourceBrowseQuery,
 	type SourceContext,
 	type SourceDetails,
+	type SourceSeries,
 } from "./types";
 
 const API = "https://api.themoviedb.org/3";
@@ -73,6 +74,7 @@ interface TmdbDetails {
 	number_of_episodes?: number | null;
 	number_of_seasons?: number | null;
 	credits?: TmdbCredits;
+	belongs_to_collection?: { id: number; name?: string } | null;
 }
 
 const typeOf = (kind: BuiltinKind): MediaType => (kind === "show" ? "tv" : "movie");
@@ -311,6 +313,29 @@ export function createTmdb(ctx: SourceContext): SourceAdapter {
 			const d = await get<TmdbDetails>(`/${type}/${id}`, { append_to_response: append }, "details", o);
 			if (!d?.id) throw new SourceError("tmdb", "notfound", "TMDB doesn't have that title.");
 			return toDetails(d, type);
+		},
+
+		/** Movies only: TMDB has collections of them, and none of shows. */
+		async series(sourceIds, o) {
+			const found = new Map<string, SourceSeries>();
+			await Promise.all(
+				sourceIds.map(async (sourceId) => {
+					const { type, id } = parseTmdbId(sourceId, "movie");
+					if (type !== "movie") return;
+					const movie = await get<TmdbDetails>(`/movie/${id}`, { append_to_response: "credits" }, "details", o);
+					if (!movie.belongs_to_collection) return;
+					const c = await get<{ id: number; name?: string; parts?: TmdbListItem[] }>(`/collection/${movie.belongs_to_collection.id}`, {}, "details", o);
+					const parts = (c.parts ?? []).filter((p) => p.id && p.title);
+					// Something with no date yet comes last.
+					parts.sort((a, b) => (a.release_date || "9999").localeCompare(b.release_date || "9999"));
+					found.set(sourceId, {
+						id: String(c.id),
+						name: (c.name ?? "").replace(/ Collection$/i, ""),
+						titles: parts.map((p) => ({ hit: toHit(p, "movie"), extra: !p.release_date || p.release_date > today() })),
+					});
+				}),
+			);
+			return found;
 		},
 
 		async browse(q, o) {

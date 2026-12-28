@@ -39,7 +39,8 @@ export interface BackupService extends Pick<CoreApi, "exportCompendium" | "backu
  * app never reads (and it refuses a backup from a newer schema anyway), and older files restore here
  * with the tables they have. Clips (schema 6) added two tables and a clips/ folder, and their
  * relations (schema 7) one more table. The board (schema 10) added three, and took over from two
- * columns on entries; a file from before it has its Up next put on the board as it restores.
+ * columns on entries; a file from before it has its Up next put on the board as it restores. Stacks
+ * (schema 13) added one more.
  */
 export const FORMAT_VERSION = 1;
 const KEEP_DAYS = 30;
@@ -64,6 +65,7 @@ export const BACKUP_TABLES = [
 	"clip_relations",
 	"board_bits",
 	"board_nodes",
+	"board_stacks",
 	"board_lines",
 	"settings",
 ] as const;
@@ -110,6 +112,7 @@ export function snapshot(db: Db, appVersion: string, clock?: Clock): BackupFile 
 clip_relations: all("SELECT * FROM clip_relations ORDER BY rowid"),
 		board_bits: all("SELECT * FROM board_bits ORDER BY rowid"),
 		board_nodes: all("SELECT * FROM board_nodes ORDER BY rowid"),
+		board_stacks: all("SELECT * FROM board_stacks ORDER BY node_id, position"),
 		board_lines: all("SELECT * FROM board_lines ORDER BY rowid"),
 		settings: all("SELECT * FROM settings ORDER BY key").filter((s) => !PRIVATE_SETTING.test(String(s.key))),
 	};
@@ -295,6 +298,8 @@ export function restoreRows(db: Db, backup: BackupFile): void {
 				if (t === "settings" && row.key === "backup_dir") continue;
 				// Schema 10 and 11 had words in two sizes and big area names; now it's a number, as in migration 012.
 				if (t === "board_bits" && "big" in row && (row.big === 1 || row.kind === "area")) row.size ??= 34;
+				// Before schema 13, every series was one you made.
+				if (t === "series_members") row.by_hand ??= 1;
 				const cols = Object.keys(row).filter((c) => columns.has(c));
 				if (!cols.length) continue;
 				const sql = `INSERT INTO ${t} (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`;

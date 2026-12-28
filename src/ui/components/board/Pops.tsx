@@ -1,7 +1,8 @@
 // What opens beside something on the board: its menu, the title picker, and the two boxes to write in.
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { stageOf } from "../../../shared/board";
 import type { EntryCard } from "../../../shared/rpc";
-import { kindLabel } from "../../lib/kinds";
+import { countTitles, kindLabel } from "../../lib/kinds";
 import { Cover } from "../Cover";
 import { useIntent } from "../Intent";
 import type { BoardEngine, Choice, MenuItem, Pop } from "./engine";
@@ -9,6 +10,7 @@ import type { BoardEngine, Choice, MenuItem, Pop } from "./engine";
 export function PopView({ pop, engine }: { pop: Pop; engine: BoardEngine }) {
 	if (pop.kind === "menu") return <Menu note={pop.note} items={pop.items} engine={engine} />;
 	if (pop.kind === "pick") return <Picker id={pop.id} start={pop.text} engine={engine} />;
+	if (pop.kind === "stack") return <Stack id={pop.id} fresh={pop.fresh} engine={engine} />;
 	if (pop.kind === "why") return <Why card={pop.card} engine={engine} />;
 	return (
 		<Write
@@ -121,7 +123,120 @@ function Picker({ id, start, engine }: { id: string; start: string; engine: Boar
 					);
 				})}
 			</ul>
+			{engine.keepsApart(id) && (
+				<button type="button" className="btn" onClick={() => engine.rejoin(id)}>
+					Put the stack back together
+				</button>
+			)}
 			<p>↩ add &nbsp; ⇧↩ add, then another beside it</p>
+		</div>
+	);
+}
+
+/** A stack's name, wherever it's shown: type over it and it's changed. */
+export function StackName({ name, fresh, onSave }: { name: string; fresh?: boolean; onSave: (name: string) => void }) {
+	const field = useRef<HTMLInputElement>(null);
+	const [text, setText] = useState(name);
+	const [was, setWas] = useState(name);
+	if (was !== name) {
+		setWas(name);
+		setText(name);
+	}
+	useLayoutEffect(() => {
+		if (!fresh) return;
+		field.current?.focus({ preventScroll: true });
+		field.current?.select();
+	}, [fresh]);
+	return (
+		<input
+			ref={field}
+			className="bd-name"
+			value={text}
+			maxLength={200}
+			aria-label="Name of this stack"
+			title="Rename"
+			autoComplete="off"
+			spellCheck={false}
+			onChange={(e) => setText(e.target.value)}
+			onKeyDown={(e) => {
+				e.stopPropagation();
+				if (e.nativeEvent.isComposing) return;
+				if (e.key === "Escape") setText(name);
+				if (e.key === "Enter" || e.key === "Escape") setTimeout(() => field.current?.blur());
+			}}
+			onBlur={() => {
+				if (!text.trim()) setText(name);
+				else if (text.trim() !== name) onSave(text.trim());
+			}}
+		/>
+	);
+}
+
+/** "5 games, 2 finished" */
+export function tally(cards: EntryCard[]): string {
+	const done = cards.filter((c) => stageOf(c.status) === "done").length;
+	return countTitles(cards.map((c) => c.kind)) + (done ? `, ${done === cards.length ? "all" : done} finished` : "");
+}
+
+/** What's in a stack, in order: tick one off, open one, part it, or take it apart. */
+function Stack({ id, fresh, engine }: { id: string; fresh: boolean; engine: BoardEngine }) {
+	const [cutting, setCutting] = useState(false);
+	const list = useRef<HTMLOListElement>(null);
+	const stack = engine.stack(id);
+	useLayoutEffect(() => engine.placePop());
+	useLayoutEffect(() => {
+		list.current?.querySelector("li:not(.done)")?.scrollIntoView({ block: "nearest" });
+	}, []);
+	if (!stack) return null;
+	return (
+		<div className="bd-pop bd-stack">
+			<StackName name={stack.name} fresh={fresh} onSave={(name) => engine.renameStack(id, name)} />
+			<p>{cutting ? "Where should it part?" : tally(stack.cards)}</p>
+			<ol ref={list}>
+				{stack.cards.map((c, i) => {
+					const done = stageOf(c.status) === "done";
+					return (
+						<Fragment key={c.entryId}>
+							{cutting && i > 0 && (
+								<li className="cut">
+									<button type="button" onClick={() => engine.splitStack(id, i)}>
+										Split here
+									</button>
+								</li>
+							)}
+							<li className={done ? "done" : undefined}>
+								<small>{i + 1}</small>
+								<Cover title={c.title} kind={c.kind} src={c.thumb} creator={c.creator} width={20} />
+								<button type="button" className="t" title={`Open ${c.title}`} onClick={() => engine.openTitle(c)}>
+									{c.title}
+								</button>
+								<button type="button" className="tick" role="checkbox" aria-checked={done} aria-label={`${c.title}, finished`} title={done ? "Not finished yet" : "Mark finished"} onClick={() => engine.tickTitle(c)}>
+									✓
+								</button>
+							</li>
+						</Fragment>
+					);
+				})}
+			</ol>
+			<footer>
+				{cutting ? (
+					<button type="button" className="btn" onClick={() => setCutting(false)}>
+						Cancel
+					</button>
+				) : (
+					<>
+						<button type="button" className="btn" title="Put something in between" onClick={() => setCutting(true)}>
+							Split…
+						</button>
+						<button type="button" className="btn" onClick={() => engine.takeApart(id)}>
+							Take apart
+						</button>
+						<button type="button" className="btn" title="Take it off the plan" onClick={() => engine.takeOff(id)}>
+							Take off
+						</button>
+					</>
+				)}
+			</footer>
 		</div>
 	);
 }

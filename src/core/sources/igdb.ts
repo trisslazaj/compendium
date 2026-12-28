@@ -11,6 +11,7 @@ import {
 	type SourceAdapter,
 	type SourceContext,
 	type SourceDetails,
+	type SourceSeries,
 } from "./types";
 
 const TOKEN_URL = "https://id.twitch.tv/oauth2/token";
@@ -47,6 +48,39 @@ interface IgdbGame {
 	summary?: string;
 	url?: string;
 	alternative_names?: { name: string }[];
+	total_rating_count?: number;
+	parent_game?: number;
+	collections?: { id: number; name?: string; games?: number[] }[];
+}
+
+/** Remasters, expanded games and ports: the same game again. A remake is a game of its own. */
+const EDITIONS = new Set([9, 10, 11]);
+
+/**
+ * A series as its games in order. IGDB lists everything that ever carried the name, so spin-offs hardly
+ * anyone rated (fewer than 1 in 50 of the most-rated one's) and games that aren't out only count if you have them.
+ */
+function toSeries(id: number, name: string, games: IgdbGame[], now: number): SourceSeries {
+	const byId = new Map(games.map((g) => [g.id, g]));
+	const root = (g: IgdbGame): IgdbGame => {
+		let at = g;
+		for (let i = 0; i < 5 && EDITIONS.has(at.game_type ?? 0) && at.parent_game && byId.has(at.parent_game); i++) at = byId.get(at.parent_game)!;
+		return at;
+	};
+	const rated = (g: IgdbGame) => g.total_rating_count ?? 0;
+	const floor = Math.max(5, Math.max(0, ...games.map(rated)) / 50);
+	const out = (g: IgdbGame) => !!g.first_release_date && g.first_release_date * 1000 <= now;
+	const when = (g: IgdbGame) => root(g).first_release_date ?? Infinity;
+	return {
+		id: String(id),
+		name,
+		titles: [...games]
+			.sort((a, b) => when(a) - when(b) || a.id - b.id)
+			.map((g) => {
+				const of = root(g);
+				return { hit: toHit(g), extra: EDITIONS.has(g.game_type ?? 0) || !out(g) || rated(g) < floor, ...(of !== g && { editionOf: String(of.id) }) };
+			}),
+	};
 }
 
 /** Strips characters that would break out of an Apicalypse string. */
@@ -302,6 +336,23 @@ export function createIgdb(ctx: SourceContext, opts: IgdbOptions = {}): SourceAd
 			const [g] = await query<IgdbGame[]>("games", `fields ${DETAIL_FIELDS}; where id = ${sourceId}; limit 1;`, "details", o);
 			if (!g) throw new SourceError("igdb", "notfound", "IGDB doesn't have that game.");
 			return toDetails(remember(g), now());
+		},
+
+		async series(sourceIds, o) {
+			const ids = sourceIds.filter((id) => /^\d+$/.test(id));
+			if (!ids.length) return new Map();
+			const games = await query<IgdbGame[]>("games", `fields collections.name, collections.games; where id = (${ids.join(",")}) & collections != null; limit 500;`, "details", o);
+			// A game can be in several ("Metal Gear" and "Metal Gear Solid"): the one that holds the most.
+			const mine = new Map(games.map((g) => [String(g.id), [...(g.collections ?? [])].sort((a, b) => (b.games?.length ?? 0) - (a.games?.length ?? 0) || a.id - b.id)[0]!]));
+			const wanted = new Map([...mine.values()].filter((c) => (c.games?.length ?? 0) > 1).map((c) => [c.id, c]));
+			const made = new Map<number, SourceSeries>();
+			await Promise.all(
+				[...wanted.values()].map(async (c) => {
+					const body = `fields ${HIT_FIELDS}, total_rating_count, parent_game; where collections = (${c.id}) & ${BASE_GAMES}; limit 500;`;
+					made.set(c.id, toSeries(c.id, c.name ?? "", (await query<IgdbGame[]>("games", body, "details", o)).map(remember), now()));
+				}),
+			);
+			return new Map([...mine].flatMap(([id, c]) => (made.has(c.id) ? [[id, made.get(c.id)!] as const] : [])));
 		},
 
 		async browse(q, o) {

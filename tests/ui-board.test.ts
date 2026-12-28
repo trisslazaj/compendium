@@ -6,7 +6,7 @@ const node = (id: string, x = 0, y = 0): BoardNode => ({ id, entryId: id, idea: 
 /** "ab": a, then b. "a-b": they go together. */
 function layout(nodes: BoardNode[], lines: string[], states: Record<string, NodeState> = {}) {
 	const plan = new Plan({ nodes, lines: lines.map((l) => ({ a: l[0]!, b: l.at(-1)!, words: "", side: l.includes("-") })), bits: [] });
-	return new Layout(plan, { state: (n) => states[n.id] ?? "later", shown: () => true, wordsHeight: () => 34, square: () => false, textSize: () => ({ w: 120, h: 26 }) });
+	return new Layout(plan, { state: (n) => states[n.id] ?? "later", shown: () => true, wordsHeight: () => 34, square: () => false, peek: () => 0, textSize: () => ({ w: 120, h: 26 }) });
 }
 const PLAIN = { size: null, nameX: null, nameY: null, nameW: null, points: null };
 const overlap = (p: Rect, q: Rect) => Math.min(p.r, q.r) > Math.max(p.l, q.l) + 0.5 && Math.min(p.b, q.b) > Math.max(p.t, q.t) + 0.5;
@@ -16,6 +16,25 @@ const clear = (l: Layout) => {
 };
 
 describe("the board's layout", () => {
+	test("taking a stack apart stands its titles in a column, and what follows makes way", () => {
+		const l = layout([node("a", 0, 0), node("b", 0, 0), node("c", 0, 0), node("d", 0, 150)], ["ab", "bc", "cd"]);
+		l.column(["a", "b", "c"]);
+		expect(new Set(["a", "b", "c"].map((id) => l.node(id).x))).toEqual(new Set([0]));
+		for (const [p, q] of ["ab", "bc", "cd"].map((s) => [s[0]!, s[1]!] as const)) expect(l.port(l.node(q), "in")[1]).toBeGreaterThan(l.port(l.node(p), "out")[1]);
+		expect(clear(l)).toBe(true);
+	});
+
+	test("stacking several closes the gap they leave, and only what followed moves", () => {
+		const l = layout([node("a", 0, 0), node("b", 0, 200), node("c", 0, 400), node("d", 0, 640), node("z", 500, 600)], ["ab", "bc", "cd"]);
+		const gap = l.port(l.node("d"), "in")[1] - l.port(l.node("c"), "out")[1];
+		const closeUp = l.closing(["a", "b", "c"]);
+		l.plan.stack(["a", "b", "c"], "a", ["a", "b", "c"], "Three");
+		closeUp();
+		expect(l.node("a")).toMatchObject({ x: 0, y: 0 });
+		expect(l.port(l.node("d"), "in")[1] - l.port(l.node("a"), "out")[1]).toBeCloseTo(gap, 5);
+		expect(l.node("z")).toMatchObject({ x: 500, y: 600 });
+	});
+
 	test("Tidy puts a split in one row, centred between where it splits and joins", () => {
 		const l = layout([node("a", 5, 0), node("b", 300, 20), node("c", 10, 90), node("d", -200, 40), node("e", 80, 10)], ["ab", "ac", "ad", "be", "ce", "de"]);
 		l.tidy();

@@ -129,10 +129,25 @@ export interface Progress {
 	text: string | null;
 }
 
+/** The series a card is drawn with, when several of its titles are together. */
+export interface CardSeries {
+	id: string;
+	name: string;
+	/** Its place in the order. */
+	position: number | null;
+	/** The part of the series it's in, for a long one that comes in parts: "The Farseer Trilogy". */
+	set: string | null;
+	/** Drawn as one pile. Off once you've taken it apart. */
+	stacked: boolean;
+}
+
 /** Everything a cover card, the list view and Quick Look need. */
 export interface EntryCard {
 	/** Where it stands on the Backlog's board; null when it isn't on it. */
 	plan?: PlanPlace | null;
+	series?: CardSeries | null;
+	/** The title as its source knows it. Null for something you made by hand. */
+	ref?: HitRef | null;
 	reasonId?: string | null;
 	reason?: string | null;
 	entryId: string;
@@ -702,6 +717,29 @@ export interface WorkRelations {
 	suggestions: LinkSuggestionView[];
 }
 
+/** A title in the list a series opens as in Search or Add. */
+export interface SeriesPickTitle extends CatalogHit {
+	/** The smaller series it's in within this one. */
+	set: string | null;
+	/** Your entry's status, when you have it. */
+	status: Status | null;
+}
+
+export interface SeriesPick {
+	name: string;
+	titles: SeriesPickTitle[];
+}
+
+/** Changes to the piles in Saved. `into` null makes a new one. `undo` is what an earlier change answered. */
+export type StackChange =
+	| { action: "stack"; workIds: string[]; into: string | null }
+	| { action: "rename"; seriesId: string; name: string }
+	| { action: "apart"; seriesId: string }
+	/** One pile for each part of the series instead. */
+	| { action: "sets"; seriesId: string }
+	| { action: "leave"; seriesId: string; workId: string }
+	| { action: "undo"; undo: string };
+
 export interface SeriesSummary {
 	id: string;
 	name: string;
@@ -1039,6 +1077,12 @@ export interface CoreApi {
 	/** Full details for a hit, as a WorkView, without adding it. */
 	previewHit(p: HitRef): Promise<{ work: WorkView; inLibrary: { workId: string } | null } | { error: string }>;
 	addFromHit(p: HitRef & { status: Status; rating?: number | null }): Promise<{ ok: true; workId: string; entryId: string } | { ok: false; error: string }>;
+	/** How many titles are in each hit's series, by "source:id". 0 is none; one whose source didn't answer is left out. */
+	seriesCounts(p: { hits: HitRef[]; requestId: string }): Promise<Record<string, number>>;
+	/** Everything in a hit's series, in order. */
+	openSeries(p: HitRef): Promise<{ ok: true; series: SeriesPick } | { ok: false; error: string }>;
+	/** Adds some of a hit's series to the Backlog. Answers the entries it made, and how many it couldn't. */
+	addFromSeries(p: { of: HitRef; sourceIds: string[] }): Promise<{ ok: true; entryIds: string[]; failed: number } | { ok: false; error: string }>;
 	/** Points a work (usually hand-made) at a source title: metadata and cover come from it, your entry stays. */
 	rematchWork(p: { workId: string } & HitRef): Promise<Result>;
 	browseOptions(p: { group: string }): Promise<BrowseOptions>;
@@ -1065,6 +1109,8 @@ export interface CoreApi {
 		series: { id: string } | { name: string };
 		position: number | null;
 	}): Promise<{ ok: true; seriesId: string } | { ok: false; error: string }>;
+	/** Stacks, names and takes apart the piles in Saved. */
+	changeStack(p: StackChange): Promise<{ ok: true; seriesId: string; undo?: string } | { ok: false; error: string }>;
 	/** Takes a work out of a series. A series you made that ends up empty is deleted. */
 	removeFromSeries(p: { workId: string; seriesId: string }): Promise<Result>;
 	/** Adds a stored work (a linked work you opened) to the library, or changes its status if it's already there. */

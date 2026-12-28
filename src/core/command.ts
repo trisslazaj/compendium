@@ -116,7 +116,7 @@ type LibRow = CardRow & { alt_titles: string; work_unit: Unit | null; season_epi
 
 /** The card query (library.ts), plus what matching and progress need: alt titles, unit, seasons. */
 const LIB_SELECT = `
-	SELECT e.*, ${REASON_COLUMNS}, w.kind, w.title, w.year, w.creators, w.cover_file, w.cover_color, w.updated_at AS work_updated_at,
+	SELECT e.*, ${REASON_COLUMNS}, w.kind, w.title, w.year, w.creators, w.cover_file, w.cover_color, w.updated_at AS work_updated_at, w.source AS work_source, w.source_id AS work_source_id,
 	       w.total_units AS total_units, w.alt_titles AS alt_titles, w.unit AS work_unit, w.season_episodes AS season_episodes
 	FROM entries e JOIN works w ON w.id = e.work_id`;
 

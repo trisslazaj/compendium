@@ -186,6 +186,109 @@ describe("TMDB", () => {
 	});
 });
 
+describe("a source's series", () => {
+	test("TMDB: a movie's collection by release, with what's not out marked extra; shows have none", async () => {
+		const { ctx } = fakeCtx(
+			(r) => {
+				const path = new URL(r.url).pathname;
+				if (path === "/3/movie/603") return { id: 603, title: "The Matrix", belongs_to_collection: { id: 2344, name: "The Matrix Collection" } };
+				if (path === "/3/movie/13") return { id: 13, title: "Forrest Gump", belongs_to_collection: null };
+				if (path === "/3/collection/2344")
+					return { id: 2344, name: "The Matrix Collection", parts: [{ id: 9, title: "The Matrix 5" }, { id: 604, title: "The Matrix Reloaded", release_date: "2003-05-15" }, { id: 603, title: "The Matrix", release_date: "1999-03-31" }] };
+				return notFound(r);
+			},
+			{ tmdb_token: "t" },
+		);
+		const found = await createTmdb(ctx).series!(["movie:603", "movie:13", "tv:1399"]);
+		expect([...found.keys()]).toEqual(["movie:603"]);
+		const s = found.get("movie:603")!;
+		expect(s).toMatchObject({ id: "2344", name: "The Matrix" });
+		expect(s.titles.map((t) => [t.hit.title, t.extra])).toEqual([["The Matrix", false], ["The Matrix Reloaded", false], ["The Matrix 5", true]]);
+	});
+
+	test("IGDB: the biggest collection in order, editions with their game, and hardly rated spin-offs as extras", async () => {
+		const at = (year: number) => Date.UTC(year, 0, 1) / 1000;
+		const { ctx } = fakeCtx(
+			(r) => {
+				if (r.url.startsWith("https://id.twitch.tv/")) return fixture("igdb/token.json");
+				if (r.body?.includes("where id = (1,7)"))
+					return [
+						{ id: 1, collections: [{ id: 50, name: "Small", games: [1, 2] }, { id: 40, name: "Metal", games: [1, 2, 3, 4, 5] }] },
+						{ id: 7, collections: [{ id: 60, name: "Alone", games: [7] }] },
+					];
+				if (r.body?.includes("where collections = (40)"))
+					return [
+						{ id: 3, name: "Metal 2 HD", game_type: 9, parent_game: 2, first_release_date: at(2011), total_rating_count: 300 },
+						{ id: 2, name: "Metal 2", game_type: 0, first_release_date: at(2001), total_rating_count: 900 },
+						{ id: 1, name: "Metal", game_type: 0, first_release_date: at(1998), total_rating_count: 1000 },
+						{ id: 4, name: "Metal Pinball", game_type: 0, first_release_date: at(1999), total_rating_count: 3 },
+						{ id: 5, name: "Metal 3", game_type: 0, first_release_date: at(2030), total_rating_count: 0 },
+					];
+				return notFound(r);
+			},
+			{ igdb_client_id: "cid", igdb_client_secret: "csecret" },
+		);
+		const found = await createIgdb(ctx, { now: () => Date.UTC(2026, 10, 6) }).series!(["1", "7"]);
+		expect([...found.keys()]).toEqual(["1"]);
+		expect(found.get("1")!.name).toBe("Metal");
+		expect(found.get("1")!.titles.map((t) => [t.hit.title, !!t.extra, t.editionOf])).toEqual([
+			["Metal", false, undefined],
+			["Metal Pinball", true, undefined],
+			["Metal 2", false, undefined],
+			["Metal 2 HD", true, "2"],
+			["Metal 3", true, undefined],
+		]);
+	});
+
+	test("Hardcover: the longest whole series by the same author, with the trilogies it's made of", async () => {
+		const series = (id: number, name: string, books: unknown[]) => ({ featured: false, series: { id, name, book_series: books.map((book, i) => ({ position: i + 1, book })) } });
+		const book = (id: number, users = 1000, by = 1) => ({
+			id,
+			title: `Book ${id}`,
+			release_date: "1995-01-01",
+			release_year: 1995,
+			users_count: users,
+			canonical_id: null,
+			compilation: false,
+			book_category_id: 1,
+			cached_image: null,
+			cached_contributors: [],
+			contributions: [{ author_id: by }],
+			book_series: [
+				{ position: id, series: { id: 1, name: "Everything" } },
+				{ position: id <= 3 ? id : id - 3, series: id <= 3 ? { id: 2, name: "First Trilogy" } : { id: 3, name: "Second Trilogy" } },
+			],
+		});
+		const six = [1, 2, 3, 4, 5, 6].map((n) => book(n));
+		const { ctx, requests } = fakeCtx(
+			() => ({
+				data: {
+					books: [
+						{
+							id: 1,
+							contributions: [{ author_id: 1 }],
+							book_series: [
+								series(2, "First Trilogy", six.slice(0, 3)),
+								// With a stray at the end that hardly anyone has.
+								series(1, "Everything", [...six, book(99, 2)]),
+								// Longer, but a publisher's list of other people's books.
+								series(9, "Classics", [book(1), ...[21, 22, 23, 24, 25, 26, 27].map((n) => book(n, 1000, n))]),
+							],
+						},
+						{ id: 8, contributions: [{ author_id: 1 }], book_series: [] },
+					],
+				},
+			}),
+			{ hardcover_token: "t" },
+		);
+		const found = await createHardcover(ctx).series!(["1", "8", "not-a-number"]);
+		expect(JSON.parse(requests[0]!.body!).variables).toEqual({ ids: [1, 8] });
+		expect([...found.keys()]).toEqual(["1"]);
+		expect(found.get("1")!.name).toBe("Everything");
+		expect(found.get("1")!.titles.map((t) => [t.hit.sourceId, t.set])).toEqual([1, 2, 3, 4, 5, 6].map((n) => [String(n), n <= 3 ? "First Trilogy" : "Second Trilogy"]));
+	});
+});
+
 describe("IGDB", () => {
 	const DAY = 24 * 60 * 60 * 1000;
 	const T0 = Date.UTC(2026, 10, 6);

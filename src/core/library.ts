@@ -2,9 +2,10 @@ import { titleSortKey } from "../shared/title";
 export { titleSortKey } from "../shared/title";
 import { z } from "zod";
 import type { PlanPlace } from "../shared/board";
-import type { KindRegistry } from "../shared/kinds";
-import type { EntryCard, Kind, LibraryQuery, MediumGroup, Status as StatusT, TierCard, TierChange, TierGroup, TierSection } from "../shared/rpc";
+import { isBuiltinKind, type KindRegistry } from "../shared/kinds";
+import type { CardSeries, EntryCard, Kind, LibraryQuery, MediumGroup, SourceId, Status as StatusT, TierCard, TierChange, TierGroup, TierSection } from "../shared/rpc";
 import { planPlaces } from "./board";
+import { cardSeries } from "./series";
 import { getKinds } from "./customKinds";
 import { transaction, type Db } from "./db/database";
 import { EntryError, formatProgress, planTierMove, setTierRank, type EntryRow } from "./entries";
@@ -24,6 +25,8 @@ export const LibraryQueryZ = z.object({
 export type CardRow = EntryRow & {
 	reason_id?: string | null;
 	reason?: string | null;
+	work_source?: string;
+	work_source_id?: string | null;
 	kind: Kind;
 	title: string;
 	year: number | null;
@@ -41,6 +44,7 @@ export const REASON_COLUMNS = `
 
 export const CARD_SELECT = `
 	SELECT e.*, ${REASON_COLUMNS}, w.kind, w.title, w.year, w.creators, w.cover_file, w.cover_color, w.updated_at AS work_updated_at,
+	       w.source AS work_source, w.source_id AS work_source_id,
 	       w.total_units AS total_units
 	FROM entries e JOIN works w ON w.id = e.work_id`;
 
@@ -69,6 +73,8 @@ export interface CardContext {
 	groupOf: Map<string, string>;
 	/** Where the works on the board stand. */
 	places: Map<string, PlanPlace>;
+	/** The series each work is drawn with. */
+	series: Map<string, CardSeries>;
 }
 
 export function cardContext(db: Db): CardContext {
@@ -76,7 +82,7 @@ export function cardContext(db: Db): CardContext {
 	const groups = mediumGroups(db, kinds);
 	const groupOf = new Map<string, string>();
 	for (const g of groups) for (const k of g.kinds) groupOf.set(k, g.id);
-	return { kinds, groups, groupOf, places: planPlaces(db) };
+	return { kinds, groups, groupOf, places: planPlaces(db), series: cardSeries(db) };
 }
 
 export function toCard(r: CardRow, ctx: CardContext): EntryCard {
@@ -84,6 +90,8 @@ export function toCard(r: CardRow, ctx: CardContext): EntryCard {
 	return {
 		entryId: r.id,
 		plan: ctx.places.get(r.id) ?? null,
+		series: ctx.series.get(r.work_id) ?? null,
+		ref: r.work_source_id && isBuiltinKind(r.kind) ? { source: r.work_source as SourceId, sourceId: r.work_source_id, kind: r.kind } : null,
 		reasonId: r.reason_id ?? null,
 		reason: r.reason ?? null,
 		workId: r.work_id,

@@ -1,7 +1,7 @@
 // The sources service: search fan-out, the image cache, previews, adding from hits, rematching and
 // browse. Everything the UI asks of a source comes through here; adapters never see the database.
 import { z } from "zod";
-import type { BrowseOptions, BrowseSort, BuiltinKind, CatalogHit, CoreApi, HitRef, Kind, SearchPlanItem, WorkView } from "../../shared/rpc";
+import type { BrowseOptions, BrowseSort, BuiltinKind, CatalogHit, CoreApi, HitRef, Kind, SearchPlanItem, SeriesPickTitle, Status, WorkView } from "../../shared/rpc";
 import { setCover } from "../covers";
 import { transaction, type Db } from "../db/database";
 import { nowIso, type Clock } from "../db/time";
@@ -14,12 +14,13 @@ import { isAllowedUrl } from "../net/allowlist";
 import type { FetchFn } from "../net/http";
 import { createImageCache } from "../net/images";
 import { pruneApiCache } from "../net/sourceFetch";
+import { storeSeries } from "../series";
 import { confirmSuggestionLink, findSuggestion, suggestionKind, SuggestionKeyZ } from "../relations";
 import type { SecretStore } from "../secrets";
 import { getWorkRow } from "../works";
 import { createSourceRegistry, searchOrder, type AdapterFactory, type QueueStatus } from "./registry";
 import { cleanDetails, findWorkBySource, upsertWorkFromDetails } from "./store";
-import { SourceError, type SourceAdapter, type SourceDetails } from "./types";
+import { SourceError, type SourceAdapter, type SourceDetails, type SourceSeries } from "./types";
 
 export interface SourceServiceDeps {
 	db: Db;
@@ -31,6 +32,8 @@ export interface SourceServiceDeps {
 	/** Called when a source's queue backs up or recovers, for the window's rate-limit line ("Kitsu is rate-limiting, 4 lookups queued"). */
 	onQueue?: (status: QueueStatus) => void;
 	onCoverMiss?: () => void;
+	/** Called every couple of seconds while a series is being added, so its covers show up as they land. */
+	onAdding?: () => void;
 	/** Tests: replace the 9 real adapters. */
 	factories?: AdapterFactory[];
 	/** Tests: so throttle retries don't really wait. */
@@ -53,6 +56,9 @@ type Api = Pick<
 	| "testSource"
 	| "confirmLinkSuggestion"
 	| "addWorkToLibrary"
+	| "seriesCounts"
+	| "openSeries"
+	| "addFromSeries"
 >;
 
 export interface SourceService extends Api {
@@ -62,6 +68,8 @@ export interface SourceService extends Api {
 	upsertWorkFromHit(ref: HitRef): Promise<string>;
 	/** Downloads and stores a work's cover from its URL through the image cache and rate limiters. Never throws. Used after a restore. */
 	storeCover(workId: string, coverUrl: string | null, refill?: boolean): Promise<void>;
+	/** Asks the sources which series your works are in, for the ones never asked about, in the background. Answers how many are in one. */
+	fillSeries(): Promise<number>;
 }
 
 const SEARCH_LIMIT = 8;
@@ -258,6 +266,57 @@ export function createSourceService(deps: SourceServiceDeps): SourceService {
 		});
 	}
 
+	// --- series --------------------------------------------------------------------
+
+	/** What each title's series holds, kept while the app is open so opening one is instant. */
+	const seriesSeen = new Map<string, SourceSeries | null>();
+	const refKey = (h: { source: string; sourceId: string }) => `${h.source}:${h.sourceId}`;
+
+	async function findSeries(adapter: SourceAdapter, sourceIds: string[], o: { signal?: AbortSignal; priority: "interactive" | "background" }) {
+		const unseen = sourceIds.filter((sourceId) => !seriesSeen.has(refKey({ source: adapter.id, sourceId })));
+		if (unseen.length && adapter.series && (await registry.isEnabled(adapter.id))) {
+			const found = await adapter.series(unseen, o);
+			if (seriesSeen.size > 3000) seriesSeen.clear();
+			for (const sourceId of unseen) seriesSeen.set(refKey({ source: adapter.id, sourceId }), found.get(sourceId) ?? null);
+		}
+		return new Map(sourceIds.map((sourceId) => [sourceId, seriesSeen.get(refKey({ source: adapter.id, sourceId })) ?? null]));
+	}
+
+	/**
+	 * What a series offers: its titles in order, minus what's not out or hardly known unless you have it.
+	 * Of several editions of one game there's a single row: the one you have, else the one you came from.
+	 */
+	function offered(series: SourceSeries, from: string): SeriesPickTitle[] {
+		const status = db.query("SELECT status FROM entries WHERE id = ?");
+		const marked = markInLibrary(series.titles.map((t) => t.hit));
+		const all = series.titles.map((t, i) => ({ ...t, hit: marked[i]!, have: !!marked[i]!.inLibrary?.entryId }));
+		const same = new Map<string, typeof all>();
+		for (const t of all) {
+			const key = t.editionOf ?? t.hit.sourceId;
+			same.set(key, [...(same.get(key) ?? []), t]);
+		}
+		return [...same.values()].flatMap((editions) => {
+			const yours = editions.filter((t) => t.have || t.hit.sourceId === from);
+			return (yours.length ? yours : editions.filter((t) => !t.extra)).map((t) => ({
+				...t.hit,
+				set: t.set ?? null,
+				status: t.have ? (status.get(t.hit.inLibrary!.entryId) as { status: Status }).status : null,
+			}));
+		});
+	}
+
+	/** Stores the series for these works, and for any others of yours in it that were never looked up. */
+	function keepSeries(source: string, series: SourceSeries, workIds: Set<string>) {
+		const marked = markInLibrary(series.titles.map((t) => t.hit));
+		const unasked = db.query("SELECT 1 FROM works WHERE id = ? AND series_at IS NULL");
+		const members = marked.flatMap((h, i) => {
+			const workId = h.inLibrary?.workId;
+			return workId && (workIds.has(workId) || unasked.get(workId)) ? [{ workId, position: i + 1, set: series.titles[i]!.set ?? null }] : [];
+		});
+		storeSeries(db, source, series, members);
+		for (const m of members) db.query("UPDATE works SET series_at = ? WHERE id = ?").run(nowIso(clock), m.workId);
+	}
+
 	type BrowsePlan = { adapter: SourceAdapter | null; kinds: BuiltinKind[]; missing: SourceAdapter[] };
 
 	async function planBrowse(group: string): Promise<BrowsePlan> {
@@ -448,6 +507,124 @@ export function createSourceService(deps: SourceServiceDeps): SourceService {
 			} catch (e) {
 				return { ok: false, error: sourceMessage(e, adapter.name) };
 			}
+		},
+
+		async seriesCounts(p) {
+			const { hits, requestId } = z.object({ hits: z.array(HitRefZ).max(60), requestId: z.string() }).parse(p);
+			const t = track(requestId);
+			const counts: Record<string, number> = {};
+			try {
+				await Promise.all(
+					[...new Set(hits.map((h) => h.source))].map(async (source) => {
+						const adapter = registry.get(source);
+						const list = hits.filter((h) => h.source === source);
+						if (!adapter?.series) {
+							for (const h of list) counts[refKey(h)] = 0;
+							return;
+						}
+						if (!(await registry.isEnabled(adapter.id))) return;
+						// Extra, so a source that's slow or down just leaves the number out.
+						const found = await findSeries(adapter, list.map((h) => h.sourceId), { signal: t.signal, priority: "interactive" }).catch(() => null);
+						for (const [sourceId, series] of found ?? []) counts[refKey({ source, sourceId })] = series ? offered(series, sourceId).length : 0;
+					}),
+				);
+				return counts;
+			} finally {
+				t.done();
+			}
+		},
+
+		async openSeries(p) {
+			const ref = HitRefZ.safeParse(p);
+			const adapter = ref.success ? registry.get(ref.data.source) : undefined;
+			if (!ref.success || !adapter) return { ok: false, error: "That isn't a title Compendium can look up." };
+			try {
+				const series = (await findSeries(adapter, [ref.data.sourceId], { priority: "interactive" })).get(ref.data.sourceId);
+				if (!series) return { ok: false, error: `${adapter.name} doesn't list a series for that.` };
+				return { ok: true, series: { name: series.name, titles: offered(series, ref.data.sourceId) } };
+			} catch (e) {
+				return { ok: false, error: sourceMessage(e, adapter.name) };
+			}
+		},
+
+		async addFromSeries(p) {
+			const parsed = z.object({ of: HitRefZ, sourceIds: z.array(z.string().min(1).max(300)).min(1).max(500) }).safeParse(p);
+			const adapter = parsed.success ? registry.get(parsed.data.of.source) : undefined;
+			if (!parsed.success || !adapter) return { ok: false, error: "That isn't a series Compendium can look up." };
+			const { of, sourceIds } = parsed.data;
+			try {
+				const series = (await findSeries(adapter, [of.sourceId], { priority: "interactive" })).get(of.sourceId);
+				if (!series) return { ok: false, error: `${adapter.name} doesn't list a series for that.` };
+				const wanted = new Set(sourceIds);
+				const queue = offered(series, of.sourceId).filter((t) => wanted.has(t.sourceId) && !t.status);
+				const added: { workId: string; entryId: string; n: number }[] = [];
+				let [failed, told, n] = [0, Date.now(), 0];
+				let error = "";
+				const worker = async () => {
+					for (let t = queue.shift(); t; t = queue.shift()) {
+						const at = n++;
+						const r = await this.addFromHit({ source: t.source, sourceId: t.sourceId, kind: t.kind, status: "backlog" });
+						if (r.ok) added.push({ ...r, n: at });
+						else [failed, error] = [failed + 1, r.error];
+						if (Date.now() - told < 1500) continue;
+						told = Date.now();
+						deps.onAdding?.();
+					}
+				};
+				await Promise.all(Array.from({ length: 5 }, worker));
+				if (!added.length) return { ok: false, error: error || "You have all of these." };
+				transaction(db, () => {
+					keepSeries(adapter.id, series, new Set(added.map((a) => a.workId)));
+					// They landed in whatever order the source answered. Saved is newest first, so the first of them is the newest.
+					const now = Date.parse(nowIso(clock));
+					for (const a of added) {
+						const at = new Date(now - a.n).toISOString();
+						db.query("UPDATE entries SET created_at = ?, updated_at = ? WHERE id = ?").run(at, at, a.entryId);
+					}
+					const seriesRow = db.query("SELECT id FROM series WHERE source = ? AND source_id = ?").get(adapter.id, series.id) as { id: string } | null;
+					if (seriesRow && added.length > 1) db.query("UPDATE series SET stacked = 1 WHERE id = ?").run(seriesRow.id);
+				});
+				return { ok: true, entryIds: added.sort((a, b) => a.n - b.n).map((a) => a.entryId), failed };
+			} catch (e) {
+				return { ok: false, error: sourceMessage(e, adapter.name) };
+			}
+		},
+
+		async fillSeries() {
+			let found = 0;
+			for (const adapter of registry.all().filter((a) => a.series)) {
+				if (!(await registry.isEnabled(adapter.id))) continue;
+				const todo = db
+					.query("SELECT w.id, w.source_id FROM works w JOIN entries e ON e.work_id = w.id WHERE w.source = ? AND w.source_id IS NOT NULL AND w.series_at IS NULL ORDER BY w.rowid")
+					.all(adapter.id) as { id: string; source_id: string }[];
+				const look = async (batch: typeof todo): Promise<boolean> => {
+					try {
+						const series = await findSeries(adapter, batch.map((w) => w.source_id), { priority: "background" });
+						transaction(db, () => {
+							for (const w of batch) {
+								const s = series.get(w.source_id);
+								if (s && s.titles.length > 1) {
+									keepSeries(adapter.id, s, new Set([w.id]));
+									found++;
+								}
+								db.query("UPDATE works SET series_at = ? WHERE id = ?").run(nowIso(clock), w.id);
+							}
+						});
+						return true;
+					} catch (e) {
+						// One title the source has dropped mustn't hold up the others. Offline or refused, try again next launch.
+						if (!(e instanceof SourceError) || !["notfound", "bad_response"].includes(e.kind)) return false;
+						if (batch.length === 1) {
+							db.query("UPDATE works SET series_at = ? WHERE id = ?").run(nowIso(clock), batch[0]!.id);
+							return true;
+						}
+						for (const w of batch) if (!(await look([w]))) return false;
+						return true;
+					}
+				};
+				for (let i = 0; i < todo.length; i += 20) if (!(await look(todo.slice(i, i + 20)))) break;
+			}
+			return found;
 		},
 
 		async rematchWork(p) {

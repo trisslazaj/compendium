@@ -5,11 +5,11 @@
 //
 // An edit goes: commit() keeps a snapshot for Undo, the plan changes, sync() brings the screen up to
 // date and saves what's different.
-import { changesNothing, diffBoard, lineKey, Plan, stageOf, textSize, type BoardBit, type BoardChange, type BoardNode, type BoardView } from "../../../shared/board";
+import { changesNothing, diffBoard, holding, lineKey, Plan, stageOf, stageOfAll, textSize, titlesOf, type BoardBit, type BoardChange, type BoardNode, type BoardView } from "../../../shared/board";
 import type { EntryCard } from "../../../shared/rpc";
 import { kindYear } from "../../lib/format";
 import { dialogOpen, isTyping } from "../../lib/keys";
-import { isSquare } from "../../lib/kinds";
+import { countTitles, isSquare } from "../../lib/kinds";
 import { reducedMotion, setMorphTarget } from "../../lib/motion";
 import { placeholderColor, previewSrc } from "../Cover";
 import { curve, SEG, strand, stroke } from "./ink";
@@ -39,7 +39,20 @@ export type Pop =
 	| { kind: "menu"; note?: string; items: (MenuItem | null)[] }
 	| { kind: "pick"; id: string; text: string }
 	| { kind: "line"; key: string; text: string }
-	| { kind: "why"; card: EntryCard };
+	| { kind: "why"; card: EntryCard }
+	/** A stack, opened. `fresh`: it was just made, so its name is ready to type over. */
+	| { kind: "stack"; id: string; fresh: boolean };
+
+/** Covers on their way up from Saved: one, or a whole pile. */
+export interface Load {
+	cards: EntryCard[];
+	name: string;
+}
+/** What dropping them back in Saved would do, if anything. */
+export interface Landing {
+	over(x: number, y: number): string | null;
+	drop(): void;
+}
 
 /** One row of the title picker. */
 export type Choice = { type: "placed"; node: BoardNode; title: string } | { type: "work"; card: EntryCard } | { type: "idea"; text: string };
@@ -170,7 +183,7 @@ interface Pull {
 	spot: Point;
 }
 /** What letting go of a cover here would do. */
-type Offer = { type: "slot" | "after" | "wire"; id: string } | { type: "beside"; id: string; side: Side };
+type Offer = { type: "slot" | "after" | "wire" | "stack"; id: string } | { type: "beside"; id: string; side: Side };
 interface Camera {
 	x: number;
 	y: number;
@@ -187,6 +200,8 @@ const OTHER = { left: "right", right: "left" } as const;
 /** How small and how big words can be made. */
 const SMALLEST = 9;
 const BIGGEST = 240;
+/** However small its area, a name gets this much room before it wraps. */
+const NAME_LEAST = 220;
 const PLUS = '<svg viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M5 1.2v7.6M1.2 5h7.6"/></svg>';
 /** With nothing happening, the lines from what you're in the middle of stop swaying after this long (seconds). */
 const SWAY_FOR = 12;
@@ -198,6 +213,11 @@ const MAX_UNDO = 120;
 
 const HIDE_KEY = "compendium-board-hide-finished";
 const KNOWS_KEY = "compendium-board-knows";
+/** What a stack is called until you name it (the core's NEW_STACK). */
+export const NEW_STACK = "New stack";
+/** How far each cover behind a stack's first one sticks out, and how many do. */
+const PEEK = 0.12;
+const BEHIND = 2;
 /** Where you were looking, kept while the app is open. */
 const remembered = { cam: null as Camera | null, opened: null as string | null };
 
@@ -209,7 +229,7 @@ const div = (className: string, text = "") => {
 };
 /** A plain copy with its keys in the core's order and tidy numbers, so two boards can be compared. */
 const copyOf = (v: BoardView): BoardView => ({
-	nodes: v.nodes.map((n) => ({ id: n.id, entryId: n.entryId, idea: n.idea, done: n.done, area: n.area, x: round(n.x), y: round(n.y) })),
+	nodes: v.nodes.map((n) => ({ id: n.id, entryId: n.entryId, ...(n.rest?.length && { rest: n.rest }), ...(n.name && { name: n.name }), idea: n.idea, done: n.done, area: n.area, x: round(n.x), y: round(n.y) })),
 	lines: v.lines.map((l) => ({ a: l.a, b: l.b, words: l.words, side: l.side })),
 	bits: v.bits.map((b) => ({ id: b.id, kind: b.kind, x: round(b.x), y: round(b.y), w: tidied(b.w), h: tidied(b.h), text: b.text, size: tidied(b.size), nameX: tidied(b.nameX), nameY: tidied(b.nameY), nameW: tidied(b.nameW), points: b.points })),
 });
@@ -293,6 +313,7 @@ export class BoardEngine {
 			shown: this.shown,
 			wordsHeight: (id) => this.bodies.get(id)?.wordsHeight ?? 34,
 			square: (n) => Boolean(n.entryId && isSquare(this.card(n)!.kind)),
+			peek: (n) => this.behind(n).length * PEEK,
 			textSize: (id) => this.bitBodies.get(id) ?? { w: 120, h: 26 },
 		});
 		try {
@@ -321,9 +342,10 @@ export class BoardEngine {
 		for (const w of this.wires.values()) w.grow = 1;
 		this.frame(performance.now());
 		// Back from a work's page: its cover lands where it is on the board.
-		const from = remembered.opened && this.findWork(remembered.opened);
+		const was = remembered.opened;
+		const from = was && this.findWork(was);
 		remembered.opened = null;
-		if (from) setMorphTarget(this.bodies.get(from.id)!.cover);
+		if (from && this.card(from)!.workId === was) setMorphTarget(this.bodies.get(from.id)!.cover);
 	}
 
 	/** Looks at one title ("Show on the board" on its page), even if it's finished and out of sight. */
@@ -351,8 +373,8 @@ export class BoardEngine {
 		const tall = () => [...this.bodies.values()].map((b) => b.wordsHeight).join();
 		const was = tall();
 		this.cards = new Map(cards.map((c) => [c.entryId, c]));
-		const gone = [...this.plan.nodes.values()].filter((n) => n.entryId && !this.cards.has(n.entryId));
-		this.plan.remove(gone.map((n) => n.id));
+		const gone = [...this.placed()].filter((t) => !this.cards.has(t));
+		for (const t of gone) this.plan.drop(t);
 		const fixed = new Set<string>();
 		for (const n of this.plan.nodes.values()) {
 			if (before.get(n.id) === this.state(n)) continue;
@@ -379,15 +401,29 @@ export class BoardEngine {
 
 	// --- the plan ------------------------------------------------------------------------------
 
-	private card = (n: BoardNode): EntryCard | null => (n.entryId ? (this.cards.get(n.entryId) ?? null) : null);
+	/** Everything at a spot: a stack's titles in order, or just the one. */
+	private titles = (n: BoardNode): EntryCard[] => titlesOf(n).flatMap((t) => this.cards.get(t) ?? []);
+	private stacked = (n: BoardNode) => Boolean(n.rest?.length);
+	/** What a spot shows. For a stack, that's whichever of its titles is next. */
+	private card = (n: BoardNode): EntryCard | null => {
+		const all = this.titles(n);
+		return all.find((c) => stageOf(c.status) !== "done") ?? all[0] ?? null;
+	};
+	/** The ones that peek out from behind it. */
+	private behind = (n: BoardNode): EntryCard[] => {
+		if (!this.stacked(n)) return [];
+		const all = this.titles(n);
+		const at = all.indexOf(this.card(n)!);
+		return all.slice(at + 1, at + 1 + BEHIND);
+	};
 	private node = (id: string) => this.plan.nodes.get(id)!;
-	private findWork = (workId: string) => [...this.plan.nodes.values()].find((n) => this.card(n)?.workId === workId) ?? null;
-	private title = (n: BoardNode) => this.card(n)?.title ?? (n.idea || "Empty spot");
+	private findWork = (workId: string) => [...this.plan.nodes.values()].find((n) => this.titles(n).some((c) => c.workId === workId)) ?? null;
+	private title = (n: BoardNode) => (this.stacked(n) && n.name) || this.card(n)?.title || (n.idea || "Empty spot");
 	private short = (n: BoardNode) => {
 		const t = this.title(n);
 		return t.length > 26 ? t.slice(0, 24).trimEnd() + "…" : t;
 	};
-	private stage = (n: BoardNode) => (n.entryId ? stageOf(this.card(n)?.status ?? "backlog") : n.done ? "done" : "plan");
+	private stage = (n: BoardNode) => stageOfAll(this.titles(n).map((c) => c.status)) ?? (n.done ? "done" : "plan");
 	private state = (n: BoardNode): NodeState => {
 		const stage = this.stage(n);
 		if (stage !== "plan") return stage;
@@ -397,7 +433,15 @@ export class BoardEngine {
 	private shown = (n: BoardNode) => !this.hideDone || this.stage(n) !== "done" || (this.bodies.get(n.id)?.lingerUntil ?? 0) > this.clock;
 
 	/** Without titles the library doesn't have (yet): they stay stored, and turn up when it does. */
-	private known = (view: BoardView) => new Plan({ ...copyOf(view), nodes: copyOf(view).nodes.filter((n) => !n.entryId || this.cards.has(n.entryId)) });
+	private known = (view: BoardView) => {
+		const copy = copyOf(view);
+		const nodes = copy.nodes.flatMap((n) => {
+			const all = titlesOf(n);
+			const here = all.filter((t) => this.cards.has(t));
+			return here.length === all.length ? [n] : here.length ? [{ ...n, ...holding(here) }] : [];
+		});
+		return new Plan(copyOf({ ...copy, nodes }));
+	};
 	private load(view: BoardView) {
 		this.plan = this.known(view);
 		this.layout.plan = this.plan;
@@ -637,7 +681,7 @@ export class BoardEngine {
 		this.room(new Set([l.a]));
 	}
 
-	private placed = () => new Set([...this.plan.nodes.values()].flatMap((n) => n.entryId ?? []));
+	private placed = () => new Set([...this.plan.nodes.values()].flatMap(titlesOf));
 
 	private cutLine(key: string) {
 		this.commit();
@@ -659,6 +703,116 @@ export class BoardEngine {
 		this.sync();
 		const n = ids.length + bits.length;
 		this.say(bits.length ? (n > 1 ? `${n} removed` : "Removed") : n > 1 ? `${n} taken off the plan` : "Taken off the plan");
+	}
+
+	// --- stacks -----------------------------------------------------------------------------------
+
+	/** The series all of these are in, if they're all in the same one. */
+	private seriesOf(cards: EntryCard[]) {
+		const s = cards[0]?.series;
+		return s && cards.every((c) => c.series?.id === s.id) ? s : null;
+	}
+	/**
+	 * Several spots become one, at `keep`. A series goes in its own order under its own name; anything else in the
+	 * order it's given, under a name you choose.
+	 */
+	private stackUp(nodes: BoardNode[], keep: string) {
+		const cards = nodes.flatMap(this.titles);
+		const series = this.seriesOf(cards);
+		if (series) cards.sort((a, b) => (a.series!.position ?? Infinity) - (b.series!.position ?? Infinity));
+		const name = series?.name ?? nodes.find((n) => this.stacked(n) && n.name)?.name;
+		const ids = nodes.map((n) => n.id);
+		this.plan.stack(ids, keep, cards.map((c) => c.entryId), name ?? NEW_STACK);
+		this.bitSel.clear();
+		this.sel = new Set([keep]);
+		this.layout.column([keep]); // what follows any of them stays below
+		this.room(new Set([keep]));
+		this.bodies.get(keep)!.vs += 2.6;
+		this.say(`${countTitles(cards.map((c) => c.kind))} in one stack`);
+		if (!name) this.openStack(keep, true);
+	}
+	/** This one and the others from its series that stand with it: in the same area, or outside any. */
+	private relatives(n: BoardNode): BoardNode[] {
+		const series = this.seriesOf(this.titles(n));
+		return series ? this.plan.inOrder([...this.plan.nodes.values()].filter((m) => m.area === n.area && this.seriesOf(this.titles(m))?.id === series.id).map((m) => m.id)) : [];
+	}
+	/** What a stack's card shows. Null once it isn't one any more. */
+	stack(id: string): { name: string; cards: EntryCard[] } | null {
+		const n = this.plan.nodes.get(id);
+		return n && this.stacked(n) ? { name: n.name ?? "", cards: this.titles(n) } : null;
+	}
+	renameStack(id: string, name: string) {
+		const n = this.plan.nodes.get(id);
+		if (!n || !name.trim() || name.trim() === n.name) return;
+		this.commit();
+		n.name = name.trim();
+		this.room(new Set([id]));
+	}
+	/** Ticks one of a stack's titles off, or back on. */
+	tickTitle(card: EntryCard) {
+		void this.setStatus(card, stageOf(card.status) === "done" ? "in_progress" : "completed");
+	}
+	openTitle(card: EntryCard) {
+		const n = this.findWork(card.workId);
+		if (n) this.open(n, card);
+	}
+	takeApart(id: string) {
+		this.closePop();
+		this.commit();
+		const was = this.node(id);
+		const from = { x: was.x, y: was.y, w: this.layout.width(was) };
+		const made = this.plan.unstack(id, newId);
+		for (const n of made) this.arrivals.set(n.id, from);
+		this.sync(); // so each one's words are measured
+		this.layout.column([id, ...made.map((n) => n.id)]);
+		this.select([id, ...made.map((n) => n.id)]);
+		this.room(new Set([id]));
+		this.say("Stack taken apart");
+	}
+	/** Parts a stack before its title number `at`, with a spot in the middle for something else. */
+	splitStack(id: string, at: number) {
+		this.closePop();
+		this.commit();
+		const was = this.node(id);
+		const from = { x: was.x, y: was.y, w: this.layout.width(was) };
+		const made = this.plan.split(id, at, newId);
+		for (const n of made) this.arrivals.set(n.id, from);
+		this.sync();
+		this.layout.column([id, ...made.map((n) => n.id)]);
+		this.select([made[0].id]);
+		this.room(new Set([id]));
+		this.openPicker(made[0]);
+	}
+	takeOff(id: string) {
+		this.closePop();
+		this.remove([id]);
+	}
+	/** Whether an empty spot is what keeps two halves of a stack apart. */
+	keepsApart = (id: string) => this.plan.halves(id) !== null;
+	rejoin(id: string) {
+		const parts = this.plan.halves(id);
+		this.closePop();
+		if (!parts) return;
+		this.commit();
+		const [a, b] = parts;
+		const closeUp = this.layout.closing([a.id, id, b.id]);
+		this.plan.remove([id]);
+		this.plan.stack([a.id, b.id], a.id, [...titlesOf(a), ...titlesOf(b)], a.name!);
+		this.select([a.id]);
+		this.sync();
+		closeUp();
+		this.layout.hug(a.area ?? false);
+		this.room(new Set([a.id]));
+		this.focus();
+	}
+	private openStack = (id: string, fresh = false) => this.showPop({ kind: "stack", id, fresh }, this.beside([id]));
+	/** Something done outside the board, like stacking in Saved: ⌘Z takes it back in turn. */
+	did(text: string, undo: () => void) {
+		this.unsay();
+		this.past.push(undo);
+		this.future.length = 0;
+		this.report();
+		this.say(text);
 	}
 
 	/** An area around what's selected. */
@@ -824,7 +978,9 @@ export class BoardEngine {
 		const state = this.state(n);
 		b.el.className = ["bd-node", state, card ? "" : "slot", this.sel.has(n.id) ? "sel" : "", b.held ? "held" : "", this.shown(n) ? "" : "gone"].filter(Boolean).join(" ");
 		const wired = this.layout.parents(n.id).length > 0;
-		const key = JSON.stringify([state, n.idea, wired, card && [card.entryId, card.title, card.thumb, card.reason]]);
+		const behind = this.behind(n);
+		const left = this.titles(n).filter((c) => stageOf(c.status) !== "done");
+		const key = JSON.stringify([state, n.idea, wired, card && [card.entryId, card.title, card.thumb, card.reason], this.stacked(n) && [n.name, left.length, behind.map((c) => c.thumb ?? c.title)]]);
 		if (key === b.key) return;
 		b.key = key;
 		b.sized = 0;
@@ -835,17 +991,20 @@ export class BoardEngine {
 		b.words = null;
 		if (card) {
 			b.cover.append(coverFace(card));
+			if (this.stacked(n)) pileUp(b.cover, behind, left.length);
 			b.cover.dataset.vt = "cv-" + card.workId;
 			b.words = div("bd-words");
 			b.words.style.width = WORDS[state] + "px";
 			const strong = document.createElement("strong");
-			strong.textContent = card.title;
+			strong.textContent = this.title(n);
 			b.words.append(strong);
-			const under = card.reason || (state === "now" ? (DOING[card.kind] ?? "Reading now") : state === "next" ? kindYear(card.kind, card.year) : "");
+			const several = this.stacked(n) && countTitles((left.length ? left : this.titles(n)).map((c) => c.kind));
+			const reason = several ? null : card.reason;
+			const under = several && state !== "now" ? several : reason || (state === "now" ? (DOING[card.kind] ?? "Reading now") : state === "next" ? kindYear(card.kind, card.year) : "");
 			if (under) {
 				const span = document.createElement("span");
 				span.textContent = under;
-				if (card.reason) span.className = "why";
+				if (reason) span.className = "why";
 				b.words.append(span);
 			}
 		} else {
@@ -892,7 +1051,7 @@ export class BoardEngine {
 				Object.assign(q.box.style, { left: b.x + "px", top: b.y + "px", width: b.w + "px", height: b.h + "px" });
 			}
 			const size = textSize(b);
-			const wide = q.box ? (b.nameW ?? b.w) : b.w;
+			const wide = q.box ? (b.nameW ?? Math.max(b.w!, NAME_LEAST)) : b.w;
 			const writing = this.editing === b.id;
 			q.el.className = "bd-text" + (q.box ? " name" : "") + (size >= 24 ? " big" : "") + (on ? " sel" : "") + (live ? " live" : "") + (writing ? " writing" : "") + (q.box && !b.text && !writing ? " none" : "");
 			const key = `${size}|${wide}|${b.nameW === null}|${b.text}`;
@@ -1467,6 +1626,14 @@ export class BoardEngine {
 		return this.plan.areas().filter(on).sort((a, b) => a.w! * a.h! - b.w! * b.h!)[0]?.id ?? null;
 	}
 
+	/** The cover something is held right on top of: letting go there stacks the two. */
+	private stackAt(x: number, y: number, mine: ReadonlySet<string> = new Set()): Offer | null {
+		const under = this.layout.visible().find((n) => {
+			const w = this.layout.width(n);
+			return !mine.has(n.id) && n.entryId && Math.abs(n.x - x) < w * 0.36 && Math.abs(n.y - y) < w * this.layout.shape(n) * 0.34;
+		});
+		return under ? { type: "stack", id: under.id } : null;
+	}
 	/** What a cover carried to (x, y) would do if you let go: fill a spot, slot into a line, follow something, or go with it. */
 	private suggest(x: number, y: number, tall: number, mine: ReadonlySet<string> = new Set()): Offer | null {
 		const free = this.layout.visible().filter((n) => !mine.has(n.id));
@@ -1496,8 +1663,8 @@ export class BoardEngine {
 		return best && { type: "after", id: best.id };
 	}
 	/** Offers for something still on its way in, with the line it'd get. */
-	private offerSpot(at: Point | null) {
-		const o = at && this.suggest(...at, 96);
+	private offerSpot(at: Point | null, holding = false) {
+		const o = at && ((holding && this.stackAt(...at)) || this.suggest(...at, 96));
 		const [dx, dy] = AWAY[o?.type === "beside" ? OTHER[o.side] : "in"];
 		this.showOffer(o, at && [at[0] + dx * 43, at[1] + dy * 58]);
 	}
@@ -1505,7 +1672,7 @@ export class BoardEngine {
 		if (this.offer?.id !== o?.id || this.offer?.type !== o?.type) {
 			const mark = (offer: Offer | null, on: boolean) => {
 				if (offer?.type === "wire" && this.wires.has(offer.id)) this.wires.get(offer.id)!.target = on;
-				if (offer?.type === "slot") this.bodies.get(offer.id)?.el.classList.toggle("catch", on);
+				if (offer?.type === "slot" || offer?.type === "stack") this.bodies.get(offer.id)?.el.classList.toggle("catch", on);
 			};
 			mark(this.offer, false);
 			mark(o, true);
@@ -1531,13 +1698,14 @@ export class BoardEngine {
 		}
 		if (o?.type !== "slot") return n;
 		const slot = this.node(o.id);
-		Object.assign(slot, { entryId: n.entryId, idea: n.idea, done: n.done });
+		Object.assign(slot, { entryId: n.entryId, rest: n.rest, name: n.name, idea: n.idea, done: n.done });
 		this.plan.nodes.delete(n.id);
 		this.bodies.get(slot.id)!.vs += 3;
 		return slot;
 	}
 	private lands(o: Offer | null, x: number, y: number): string {
 		if (o?.type === "slot") return "Fill this spot";
+		if (o?.type === "stack") return (this.stacked(this.node(o.id)) ? "Add to " : "Stack with ") + this.short(this.node(o.id));
 		if (o?.type === "after") return "After " + this.short(this.node(o.id));
 		if (o?.type === "beside") return "Goes with " + this.short(this.node(o.id));
 		if (o?.type === "wire") {
@@ -1908,7 +2076,7 @@ export class BoardEngine {
 			press.home = home;
 			this.parts.root.classList.toggle("bd-taking", home);
 			for (const id of press.nodes.keys()) this.bodies.get(id)!.el.classList.toggle("away", home);
-			if (home) this.showCarry(this.card(me));
+			if (home) this.showCarry(this.card(me), this.stacked(me) ? [this.card(me)!, ...this.behind(me)] : []);
 			else this.hideCarry();
 		}
 		if (home) {
@@ -1916,11 +2084,15 @@ export class BoardEngine {
 			this.moveCarry(x + r.left, y + r.top);
 			this.showOffer(null);
 			this.tell(press.nodes.size > 1 ? "Take these off the plan" : "Take it off the plan", [x, y], true);
-		} else if (press.loose) {
-			const offer = this.suggest(me.x, me.y, this.layout.width(me) * this.layout.shape(me), new Set([me.id]));
+		} else if (press.loose || (press.nodes.size === 1 && this.stackAt(me.x, me.y, new Set([me.id])))) {
+			const mine = new Set([me.id]);
+			const offer = (me.entryId && this.stackAt(me.x, me.y, mine)) || (press.loose ? this.suggest(me.x, me.y, this.layout.width(me) * this.layout.shape(me), mine) : null);
 			this.showOffer(offer, this.live(me.id, offer?.type === "beside" ? OTHER[offer.side] : "in"));
 			this.tell(this.lands(offer, me.x, me.y), [x, y], true);
-		} else this.hush();
+		} else {
+			this.showOffer(null);
+			this.hush();
+		}
 		if (!home && !this.offer) this.lineUp(press, me);
 		const over = home ? null : (this.layout.areaAt(me.x, me.y)?.id ?? null);
 		if (over === press.over && !press.bits.size) return;
@@ -1996,6 +2168,11 @@ export class BoardEngine {
 			this.plan.remove(ids);
 			this.sync();
 			return this.say(ids.length > 1 ? `${ids.length} taken off the plan` : "Taken off the plan");
+		}
+		if (this.offer?.type === "stack") {
+			const [me, under] = [this.node(press.id), this.node(this.offer.id)];
+			this.showOffer(null);
+			return this.stackUp([under, me], under.id);
 		}
 		const hooked = press.loose && this.offer !== null;
 		const n = press.loose ? this.takeOffer(this.node(press.id)) : this.node(press.id);
@@ -2079,7 +2256,7 @@ export class BoardEngine {
 					this.marks();
 					return this.sel.size > 1 ? this.openMenu() : undefined;
 				}
-				if (twice && n.entryId) return this.open(n);
+				if (twice && n.entryId && !this.stacked(n)) return this.open(n);
 				const again = this.sel.has(n.id) && this.sel.size === 1 && press.had;
 				this.select([n.id]);
 				if (!n.entryId && !n.idea) return this.openPicker(n);
@@ -2093,12 +2270,11 @@ export class BoardEngine {
 			}
 		}
 	}
-	private open(n: BoardNode) {
-		const card = this.card(n);
+	private open(n: BoardNode, card = this.card(n)) {
 		if (!card) return;
 		this.closePop();
 		remembered.opened = card.workId;
-		setMorphTarget(this.bodies.get(n.id)!.cover);
+		if (card === this.card(n)) setMorphTarget(this.bodies.get(n.id)!.cover);
 		this.hooks.open(card.workId);
 	}
 
@@ -2155,7 +2331,7 @@ export class BoardEngine {
 		if (e.key === "Enter") {
 			const focused = (e.target as HTMLElement).closest?.<HTMLElement>(".bd-node")?.dataset.id;
 			if (focused && focused !== one?.id) return go(() => this.pickUp(focused));
-			if (one && !(e.target as HTMLElement).closest?.("button")) return go(() => (one.entryId ? this.open(one) : one.idea ? this.openMenu() : this.openPicker(one)));
+			if (one && !(e.target as HTMLElement).closest?.("button")) return go(() => (one.entryId && !this.stacked(one) ? this.open(one) : one.entryId || one.idea ? this.openMenu() : this.openPicker(one)));
 			return;
 		}
 		const dir = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, Point>)[e.key];
@@ -2413,10 +2589,11 @@ export class BoardEngine {
 		const bits = [...this.bitSel].map((id) => this.plan.bits.get(id)!);
 		if (bits.length) return this.openBitMenu(ids, bits);
 		if (!ids.length) return this.closePop();
+		if (ids.length === 1 && this.stacked(this.node(ids[0]!))) return this.openStack(ids[0]!);
 		const off: MenuItem = { label: "Take off the plan", keys: "⌫", run: () => this.remove(ids) };
 		if (ids.length > 1) {
 			const ends = this.plan.tips(ids);
-			const items = [{ label: ends.length > 1 ? "Join into one" : "Add next", run: () => this.addAfter(ends) }, { label: "Put in an area", run: this.wrap }, null, off];
+			const items = [{ label: ends.length > 1 ? "Join into one" : "Add next", run: () => this.addAfter(ends) }, ...this.stackThem(ids), { label: "Put in an area", run: this.wrap }, null, off];
 			return this.showPop({ kind: "menu", note: `${ids.length} selected`, items }, this.beside(ids));
 		}
 		const n = this.node(ids[0]!);
@@ -2428,10 +2605,17 @@ export class BoardEngine {
 			if (stage === "plan") items.push({ label: "Start", run: () => void this.setStatus(card, "in_progress") });
 			items.push(stage === "done" ? { label: "Not finished yet", run: () => void this.setStatus(card, "in_progress") } : { label: "Mark finished", run: () => void this.setStatus(card, "completed") });
 		} else {
+			if (this.keepsApart(n.id)) items.push({ label: "Put the stack back together", run: () => this.rejoin(n.id) }, null);
 			items.push({ label: "Choose a title", run: () => this.openPicker(n) });
 			if (n.idea) items.push({ label: n.done ? "Not finished yet" : "Mark finished", run: () => this.tick(n, !n.done) });
 		}
 		items.push(null, { label: "Add next", keys: "Tab", run: () => this.addAfter([n.id]) }, { label: "Add beside it", run: () => this.addToSide(n.id, this.freeSide(n.id)) });
+		const family = this.relatives(n);
+		if (family.length > 1) {
+			const cards = family.flatMap(this.titles);
+			const all = cards.length > 2 ? `all ${cards.length}` : "both";
+			items.push({ label: `Stack ${all} ${card!.series!.name} ${countTitles(cards.map((c) => c.kind)).replace(/^\d+ /, "")}`, run: () => this.gather(family) });
+		}
 		if (this.plan.kids(n.id).length)
 			items.push({
 				label: "Select what follows",
@@ -2448,6 +2632,28 @@ export class BoardEngine {
 		const note = stage === "plan" && waiting > 0 ? `${waiting} ${waiting === 1 ? "thing comes" : "things come"} before this` : undefined;
 		this.showPop({ kind: "menu", note, items }, this.beside(ids));
 	};
+
+	/** Stacks several where the first of them stands. What followed them moves up after it, and their area shrinks to fit. */
+	private gather(nodes: BoardNode[]) {
+		this.commit();
+		const keep = nodes[0]!;
+		const closeUp = this.layout.closing(nodes.map((n) => n.id));
+		const area = nodes.every((n) => n.area === keep.area) ? keep.area : null;
+		this.stackUp(nodes, keep.id);
+		closeUp();
+		this.layout.hug(area ?? false);
+		this.room(new Set([keep.id]));
+	}
+	/** "Stack them", when everything selected is a title. */
+	private stackThem = (ids: string[]): MenuItem[] =>
+		ids.length > 1 && ids.every((id) => this.node(id).entryId)
+			? [
+					{
+						label: "Stack them",
+						run: () => this.gather(this.plan.inOrder(ids)),
+					},
+				]
+			: [];
 
 	private openBitMenu(ids: string[], bits: BoardBit[]) {
 		const b = bits[0]!;
@@ -2466,7 +2672,7 @@ export class BoardEngine {
 		};
 		const remove: MenuItem = { label: alone && b.kind === "area" ? "Remove, keep what's in it" : "Remove", keys: "⌫", run: () => this.remove(ids) };
 		const items: (MenuItem | null)[] = [];
-		if (!alone) items.push({ label: "Put in an area", run: this.wrap }, null);
+		if (!alone) items.push(...this.stackThem(ids), { label: "Put in an area", run: this.wrap }, null);
 		else if (b.kind === "text") items.push({ label: "Edit", run: () => this.write(b.id) }, null);
 		else if (b.kind === "area")
 			items.push(
@@ -2518,12 +2724,13 @@ export class BoardEngine {
 
 	// --- from Saved ----------------------------------------------------------------------------------------
 
-	/** A cover picked up from Saved: it follows the pointer, and the board says where it'll land. */
-	dragIn(card: EntryCard, start: PointerEvent, el: HTMLElement) {
+	/** Covers picked up from Saved: they follow the pointer, and the board or the shelf says where they'll land. */
+	dragIn(load: Load, start: PointerEvent, el: HTMLElement, shelf: Landing) {
 		if (start.button) return;
 		this.closePop();
 		let on = false;
 		let spot: Point | null = null;
+		let back = false;
 		const move = (e: PointerEvent) => {
 			if (!on) {
 				if (Math.hypot(e.clientX - start.clientX, e.clientY - start.clientY) < 5) return;
@@ -2531,12 +2738,15 @@ export class BoardEngine {
 				el.setPointerCapture?.(e.pointerId);
 				el.classList.add("lifted");
 				this.parts.stage.classList.add("busy");
-				this.showCarry(card);
+				this.showCarry(load.cards[0]!, load.cards);
 			}
 			this.moveCarry(e.clientX, e.clientY);
+			const says = shelf.over(e.clientX, e.clientY);
+			back = says !== null;
+			this.sayCarry(says);
 			const [x, y] = this.local(e);
 			spot = y > 0 && y < this.H && x > 0 && x < this.W ? this.world(x, y) : null;
-			this.offerSpot(spot);
+			this.offerSpot(spot, true);
 			if (spot) this.tell(this.lands(this.offer, ...spot), [x + 22, y + 22], true);
 			else this.hush();
 			this.wake();
@@ -2551,11 +2761,21 @@ export class BoardEngine {
 			this.parts.stage.classList.remove("busy");
 			if (!on) return; // a plain click: the button's own (addSaved)
 			this.dragged = performance.now();
+			const drops = back && e.type !== "pointercancel";
+			if (drops) shelf.drop();
+			shelf.over(-1, -1); // nothing's over it any more
+			if (drops) return;
 			if (e.type === "pointercancel" || !spot) return this.showOffer(null);
 			this.commit();
 			const [x, y] = spot;
 			const hooked = this.offer !== null;
-			const n = this.takeOffer(this.addNode({ x, y }, { entryId: card.entryId }, { x, y, w: 64 / this.cam.k }));
+			const made = this.addNode({ x, y }, loaded(load), { x, y, w: 64 / this.cam.k });
+			if (this.offer?.type === "stack") {
+				const under = this.node(this.offer.id);
+				this.showOffer(null);
+				return this.stackUp([under, made], under.id);
+			}
+			const n = this.takeOffer(made);
 			this.layout.seat(n, hooked);
 			this.bitSel.clear();
 			this.sel = new Set([n.id]);
@@ -2567,9 +2787,11 @@ export class BoardEngine {
 		window.addEventListener("pointercancel", end);
 	}
 	private dragged = -1000;
+	/** Is this click only the end of a drag? */
+	justDragged = () => performance.now() - this.dragged < 80;
 	/** A click in Saved: it fills the selected empty spot, follows the selected cover, or lands in the middle. */
-	addSaved(card: EntryCard) {
-		if (performance.now() - this.dragged < 80) return; // the click a drag ends with
+	addSaved(load: Load) {
+		if (this.justDragged()) return;
 		this.closePop();
 		this.commit();
 		const one = this.sel.size === 1 ? this.node([...this.sel][0]!) : null;
@@ -2577,10 +2799,10 @@ export class BoardEngine {
 		let n: BoardNode;
 		if (one && !one.entryId) {
 			n = one;
-			Object.assign(one, { entryId: card.entryId, idea: "", done: false });
+			Object.assign(one, loaded(load), { idea: "", done: false });
 		} else {
 			const [x, y] = this.world(this.W / 2, this.H / 2);
-			n = this.addNode(one ? this.layout.spotAfter(one) : { x, y }, { entryId: card.entryId });
+			n = this.addNode(one ? this.layout.spotAfter(one) : { x, y }, loaded(load));
 			if (one) this.plan.link(one.id, n.id);
 		}
 		this.layout.seat(n, true);
@@ -2591,11 +2813,12 @@ export class BoardEngine {
 	}
 
 	private carried: { el: HTMLElement; x: number | null; tilt: number } | null = null;
-	private showCarry(card: EntryCard | null) {
+	private showCarry(card: EntryCard | null, all: EntryCard[] = []) {
 		this.hideCarry();
 		const el = div("bd-carry");
 		const cover = div("bd-cover");
 		if (card) cover.append(coverFace(card));
+		if (all.length > 1) pileUp(cover, all.slice(1, 1 + BEHIND), all.length);
 		el.append(cover);
 		document.body.append(el);
 		this.carried = { el, x: null, tilt: 0 };
@@ -2607,6 +2830,13 @@ export class BoardEngine {
 		c.x = x;
 		c.el.style.transform = `translate(${x}px,${y}px) rotate(${this.still ? 0 : c.tilt.toFixed(1)}deg) scale(1.07)`;
 	}
+	/** What letting go in Saved would do. */
+	private sayCarry(text: string | null) {
+		const el = this.carried?.el;
+		if (!el) return;
+		const says = el.querySelector("b.says") ?? el.appendChild(Object.assign(document.createElement("b"), { className: "says" }));
+		says.textContent = text ?? "";
+	}
 	private hideCarry() {
 		this.carried?.el.remove();
 		this.carried = null;
@@ -2617,6 +2847,21 @@ export class BoardEngine {
 function spring(value: number, speed: number, target: number, stiffness: number, damping: number, dt: number): [number, number] {
 	const v = speed + ((target - value) * stiffness - speed * damping) * dt;
 	return [value + v * dt, v];
+}
+
+/** Covers from Saved, as what a spot on the board holds. */
+const loaded = (load: Load): Partial<BoardNode> => ({ ...holding(load.cards.map((c) => c.entryId)), name: load.cards.length > 1 ? load.name : undefined });
+
+/** Makes a cover the first of a pile: what follows peeks out behind it, and a number says how many are left. */
+export function pileUp(cover: HTMLElement, behind: EntryCard[], left: number) {
+	cover.classList.add("bd-pile");
+	const under = behind.map((c, i) => {
+		const el = div("bd-behind b" + (i + 1));
+		el.append(coverFace(c));
+		return el;
+	});
+	cover.prepend(...under.reverse());
+	if (left) cover.append(div("bd-count", String(left)));
 }
 
 /** A work's cover, or its title on its placeholder's colour when it has none. */

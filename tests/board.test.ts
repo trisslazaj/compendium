@@ -249,7 +249,7 @@ describe("an Up next from before the board", () => {
 				return id;
 			});
 		const ids = [add("Dark Age", "backlog", 1), add("Light Bringer", "backlog", 2), add("Dune", "backlog", null), add("Iron Gold", "in_progress", null)];
-		expect(migrate(db).applied).toEqual(["010_board", "011_queue_to_board", "012_board_sides"]);
+		expect(migrate(db).applied).toEqual(["010_board", "011_queue_to_board", "012_board_sides", "013_stacks"]);
 		expect(readBoard(db).nodes.map((n) => n.entryId)).toEqual([ids[0]!, ids[1]!]);
 		expect(readBoard(db).lines).toHaveLength(1);
 		expect(db.query("SELECT COUNT(*) AS n FROM entries").get()).toEqual({ n: 4 });

@@ -8,6 +8,10 @@ import type { Status } from "./rpc";
 export interface BoardNode {
 	id: string;
 	entryId: string | null;
+	/** In a stack, what comes after the first title, in order. */
+	rest?: string[];
+	/** What a stack is called. */
+	name?: string;
 	idea: string;
 	/** An idea you've ticked off. A work's own status says whether it's finished. */
 	done: boolean;
@@ -74,6 +78,11 @@ export interface PlanPlace {
 	area: string | null;
 }
 
+/** The works at a spot, in order: none, one, or a stack of them. */
+export const titlesOf = (n: Pick<BoardNode, "entryId" | "rest">): string[] => (n.entryId ? [n.entryId, ...(n.rest ?? [])] : []);
+/** What a spot holds, as fields to set on it. */
+export const holding = (titles: string[]): { entryId: string | null; rest?: string[] } => ({ entryId: titles[0] ?? null, rest: titles.length > 1 ? titles.slice(1) : undefined });
+
 /** How big words are drawn, in board units. */
 export const textSize = (b: { kind: BoardBit["kind"]; size: number | null }) => b.size ?? (b.kind === "area" ? 24 : 17);
 
@@ -83,6 +92,12 @@ export const lineKey = (l: { a: string; b: string }) => `${l.a}>${l.b}`;
 const PASSED: ReadonlySet<Status> = new Set<Status>(["completed", "caught_up", "hiatus", "dropped"]);
 export type Stage = "plan" | "now" | "done";
 export const stageOf = (status: Status): Stage => (PASSED.has(status) ? "done" : status === "in_progress" ? "now" : "plan");
+
+/** Where a stack stands: finished when all of it is, and under way while any of it is. Null for no titles at all. */
+export function stageOfAll(statuses: Status[]): Stage | null {
+	const all = statuses.map(stageOf);
+	return !all.length ? null : all.every((s) => s === "done") ? "done" : all.includes("now") ? "now" : "plan";
+}
 
 /** Where a kind's works sit when nothing else names their place: "Reading", "Playing". */
 export function defaultPath(kind: string) {
@@ -187,6 +202,83 @@ export class Plan {
 			if (!from.length) for (const s of sides) for (const k of to) this.link(s, k, "", true);
 			if (!from.length && !to.length && sides.length === 2) this.link(sides[0]!, sides[1]!, "", true);
 		}
+	}
+
+	/** Takes one title off the board. The rest of its stack stays where it is. */
+	drop(entryId: string) {
+		for (const n of [...this.nodes.values()]) {
+			const titles = titlesOf(n);
+			if (!titles.includes(entryId)) continue;
+			const left = titles.filter((t) => t !== entryId);
+			if (!left.length) this.remove([n.id]);
+			else Object.assign(n, holding(left), left.length === 1 ? { name: undefined } : null);
+		}
+	}
+
+	/** A set of spots from the first to do to the last, and from left to right. */
+	inOrder(ids: string[]): BoardNode[] {
+		const later = new Map(ids.map((id) => [id, this.reach(id)]));
+		const depth = (id: string) => ids.filter((other) => later.get(other)!.has(id)).length;
+		return ids.map((id) => this.nodes.get(id)!).sort((a, b) => depth(a.id) - depth(b.id) || a.x - b.x || a.y - b.y);
+	}
+
+	/**
+	 * Several spots become one, at `keep`. What led into any of them leads into it, and what followed any
+	 * follows it, except where that would run in a circle.
+	 */
+	stack(ids: string[], keep: string, titles: string[], name: string) {
+		const gone = new Set(ids.filter((id) => id !== keep));
+		const lines = [...this.lines.values()].filter((l) => gone.has(l.a) || gone.has(l.b));
+		for (const l of lines) this.cut(lineKey(l));
+		for (const id of gone) this.nodes.delete(id);
+		Object.assign(this.nodes.get(keep)!, holding(titles), { name, idea: "", done: false });
+		const at = (id: string) => (gone.has(id) ? keep : id);
+		for (const l of lines) this.link(at(l.a), at(l.b), l.words, l.side);
+	}
+
+	/** A stack's titles one after another, each in a spot of its own. Answers the new ones. */
+	unstack(id: string, newId: () => string): BoardNode[] {
+		const n = this.nodes.get(id)!;
+		const [, ...rest] = titlesOf(n);
+		const after = this.kids(id).map((k) => this.between(id, k)!);
+		for (const l of after) this.cut(lineKey(l));
+		Object.assign(n, { rest: undefined, name: undefined });
+		let last = id;
+		const made = rest.map((entryId) => {
+			const next: BoardNode = { id: newId(), entryId, idea: "", done: false, area: n.area, x: n.x, y: n.y };
+			this.nodes.set(next.id, next);
+			this.link(last, next.id);
+			last = next.id;
+			return next;
+		});
+		for (const l of after) this.link(last, l.b, l.words);
+		return made;
+	}
+
+	/** Parts a stack after its first `at` titles, with an empty spot in between. Answers the spot and the second part. */
+	split(id: string, at: number, newId: () => string): [BoardNode, BoardNode] {
+		const n = this.nodes.get(id)!;
+		const titles = titlesOf(n);
+		const after = this.kids(id).map((k) => this.between(id, k)!);
+		for (const l of after) this.cut(lineKey(l));
+		Object.assign(n, holding(titles.slice(0, at)));
+		const place = { idea: "", done: false, area: n.area, x: n.x, y: n.y };
+		const slot: BoardNode = { id: newId(), entryId: null, ...place };
+		const second: BoardNode = { id: newId(), ...holding(titles.slice(at)), name: n.name, ...place };
+		this.nodes.set(slot.id, slot).set(second.id, second);
+		this.link(id, slot.id);
+		this.link(slot.id, second.id);
+		for (const l of after) this.link(second.id, l.b, l.words);
+		return [slot, second];
+	}
+
+	/** The two halves of a stack an empty spot is keeping apart. */
+	halves(id: string): [BoardNode, BoardNode] | null {
+		const n = this.nodes.get(id);
+		const [from, to] = [this.parents(id), this.kids(id)];
+		if (!n || n.entryId || n.idea || from.length !== 1 || to.length !== 1) return null;
+		const [a, b] = [this.nodes.get(from[0]!)!, this.nodes.get(to[0]!)!];
+		return a.entryId && b.entryId && a.name && a.name === b.name ? [a, b] : null;
 	}
 
 	/** The ones in a set that nothing else in it comes after: what a join brings together. */

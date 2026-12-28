@@ -73,7 +73,7 @@ const WAYS: { title: string; text: string; scene: ReactNode }[] = [
 	},
 	{
 		title: "Bring several together",
-		text: "Drag a box around them, then click the spot that appears.",
+		text: "Drag a box around them, then click the spot that appears. Or stack them into one.",
 		scene: (
 			<>
 				<Card x={55} y={14} />
@@ -168,8 +168,8 @@ export function HowItWorks({ onClose }: { onClose: () => void }) {
 				))}
 			</div>
 			<p className="bd-more">
-				The bar at the bottom adds titles, words, drawings and named areas anywhere on the board. Click anything for what else you can do with it. Move an area by its edge. Scroll to
-				move around, pinch to zoom, and undo with ⌘Z.
+				Drop one cover on another to stack them, and click a stack to open it. The bar at the bottom adds titles, words, drawings and named areas anywhere on the board. Click anything
+				for what else you can do with it. Move an area by its edge. Scroll to move around, pinch to zoom, and undo with ⌘Z.
 			</p>
 		</Dialog>
 	);

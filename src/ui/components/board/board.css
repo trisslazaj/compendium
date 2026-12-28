@@ -170,6 +170,64 @@
 	box-shadow: 0 0 0 3px var(--color-win), 0 0 0 5.5px var(--color-accent), 0 22px 40px -14px var(--color-shadow);
 }
 
+/* A stack: what's next on top, what follows peeking out behind it, and how many are left. */
+.bd-pile {
+	isolation: isolate;
+}
+.bd-behind {
+	position: absolute;
+	bottom: 0;
+	z-index: -1;
+	border-radius: inherit;
+	box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+	pointer-events: none;
+}
+.bd-behind::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	border-radius: inherit;
+	box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.16);
+}
+.bd-behind > * {
+	display: block;
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+	border-radius: inherit;
+}
+.bd-behind.b1 {
+	left: 19%;
+	width: 93%;
+	height: 93%;
+	filter: brightness(0.78);
+}
+.bd-behind.b2 {
+	left: 38%;
+	width: 86%;
+	height: 86%;
+	z-index: -2;
+	filter: brightness(0.58);
+}
+.bd-count {
+	position: absolute;
+	right: 6%;
+	bottom: 4%;
+	min-width: 18px;
+	padding: 1.5px 5px;
+	border-radius: 9px;
+	background: rgb(18 19 20 / 0.82);
+	box-shadow: 0 0 0 0.5px rgb(255 255 255 / 0.22);
+	font: 600 10.5px/15px var(--font-sans);
+	text-align: center;
+	color: #fff;
+	pointer-events: none;
+}
+.bd-layer .bd-count {
+	transform-origin: 100% 100%;
+	transform: scale(min(var(--inv, 1), 2.1));
+}
+
 .bd-words {
 	position: absolute;
 	transform: translateX(-50%);
@@ -801,6 +859,128 @@ html.light .bd-pop {
 
 /* --- Saved, as a shelf you pull things up from ---------------------------------------------------- */
 
+/* A stack, opened. */
+.bd-name {
+	min-width: 60px;
+	border-bottom: 1px dashed transparent;
+	outline: none;
+	font: 500 18px/1.25 var(--font-serif);
+	letter-spacing: -0.01em;
+	text-overflow: ellipsis;
+	user-select: text;
+	-webkit-user-select: text;
+}
+.bd-name:is(:hover, :focus) {
+	border-color: var(--color-text-3);
+}
+.bd-stack {
+	width: 316px;
+	padding: 11px 5px 5px;
+}
+.bd-stack .bd-name {
+	width: calc(100% - 20px);
+	margin: 0 10px;
+}
+.bd-stack > p {
+	margin: 2px 10px 7px;
+	font-size: 12px;
+	color: var(--color-text-2);
+}
+.bd-stack ol {
+	max-height: 268px;
+	overflow: auto;
+	scrollbar-width: thin;
+}
+.bd-stack li {
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	min-height: 36px;
+	padding: 2px 8px;
+	border-radius: 6px;
+}
+.bd-stack li > small {
+	flex: none;
+	width: 16px;
+	font-size: 11px;
+	text-align: right;
+	color: var(--color-text-3);
+}
+.bd-stack .t {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	text-align: left;
+}
+.bd-stack .t:hover {
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+.bd-stack .done {
+	color: var(--color-text-3);
+}
+.bd-stack .done .cover {
+	opacity: 0.45;
+}
+.bd-stack .tick {
+	flex: none;
+	display: grid;
+	place-items: center;
+	width: 18px;
+	height: 18px;
+	border: 1.25px solid var(--color-text-3);
+	border-radius: 50%;
+	font-size: 11px;
+	line-height: 1;
+	color: transparent;
+}
+.bd-stack .tick:hover {
+	border-color: var(--color-accent);
+	color: var(--color-accent);
+}
+.bd-stack .done .tick {
+	border-color: var(--color-accent);
+	background: var(--color-accent);
+	color: #fff;
+}
+.bd-stack .cut {
+	min-height: 22px;
+	padding: 0;
+}
+.bd-stack .cut button {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	height: 22px;
+	padding: 0 10px;
+	border-radius: 6px;
+	font-size: 11.5px;
+	color: var(--color-accent);
+}
+.bd-stack .cut button::before,
+.bd-stack .cut button::after {
+	content: "";
+	flex: 1;
+	border-top: 1.25px dashed color-mix(in srgb, var(--color-accent) 60%, transparent);
+}
+.bd-stack .cut button:hover {
+	background: color-mix(in srgb, var(--color-accent) 16%, transparent);
+}
+.bd-stack footer {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-top: 6px;
+	padding: 8px 6px 4px;
+	border-top: 1px solid var(--color-line);
+}
+.bd-pick > .btn {
+	margin: 2px 6px 4px;
+}
+
 .bd-shelf {
 	position: relative;
 	z-index: 1;
@@ -854,8 +1034,9 @@ html.light .bd-pop {
 	display: none;
 }
 .bd-book {
+	position: relative;
 	flex: none;
-	width: 52px;
+	width: var(--w, 52px);
 	border-radius: 3px;
 	outline: none;
 	cursor: grab;
@@ -877,6 +1058,120 @@ html.light .bd-pop {
 	overflow: hidden;
 	opacity: 0;
 	visibility: hidden;
+}
+.bd-book .bd-cover {
+	position: relative;
+	width: 52px;
+	cursor: inherit;
+}
+.bd-book.pile {
+	animation: bd-seen 0.25s;
+}
+.bd-book.catch .cover,
+.bd-book.catch .bd-cover {
+	box-shadow: 0 0 0 3px var(--color-win), 0 0 0 5.5px var(--color-accent);
+}
+/* A stack opened where it stands. */
+.bd-tray {
+	flex: none;
+	display: flex;
+	align-items: flex-end;
+	gap: 6px;
+	margin: -8px -2px;
+	padding: 8px;
+	border-radius: 9px;
+	background: color-mix(in srgb, var(--color-accent) 12%, var(--color-win));
+	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 34%, transparent);
+	animation: bd-seen 0.25s;
+}
+.bd-tray .next-set {
+	margin-left: 9px;
+}
+.bd-tray .had {
+	opacity: 0.38;
+}
+.bd-tray .bd-count {
+	right: auto;
+	left: 4px;
+	bottom: 4px;
+	min-width: 15px;
+	padding: 0 4px;
+	font-size: 9.5px;
+}
+.bd-shelf .bd-name {
+	flex: 0 1 auto;
+	max-width: 320px;
+	font-size: 19px;
+	field-sizing: content;
+}
+.bd-shelf .push {
+	margin-left: auto;
+}
+.bd-all {
+	flex: none;
+	height: 24px;
+	margin-left: -3px;
+	padding: 0 7px;
+	border-radius: 6px;
+	font-size: 12px;
+	white-space: nowrap;
+	color: var(--color-text-2);
+}
+.bd-all:hover {
+	background: var(--color-fill);
+	color: var(--color-text);
+}
+.bd-switch {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	margin-left: auto;
+	font-size: 12.5px;
+	white-space: nowrap;
+}
+.bd-switch + .pop {
+	margin-left: 0;
+}
+.bd-switch i {
+	position: relative;
+	width: 28px;
+	height: 17px;
+	border-radius: 9px;
+	background: var(--color-fill-2);
+	transition: background-color 0.2s;
+}
+.bd-switch i::after {
+	content: "";
+	position: absolute;
+	top: 2px;
+	left: 2px;
+	width: 13px;
+	height: 13px;
+	border-radius: 50%;
+	background: #fff;
+	transition: translate 0.22s var(--ease-mac);
+}
+.bd-switch[aria-checked="true"] i {
+	background: var(--color-accent);
+}
+.bd-switch[aria-checked="true"] i::after {
+	translate: 11px 0;
+}
+.bd-carry .says {
+	position: absolute;
+	top: 62px;
+	left: 0;
+	translate: -50% 0;
+	padding: 3px 9px;
+	border-radius: 6px;
+	background: var(--color-accent);
+	font-size: 12px;
+	font-weight: 500;
+	white-space: nowrap;
+	color: #fff;
+}
+.bd-carry .says:empty {
+	display: none;
 }
 .bd-none {
 	display: flex;

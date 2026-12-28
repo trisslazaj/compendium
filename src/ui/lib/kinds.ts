@@ -29,6 +29,14 @@ export const kindLabel = (kind: Kind): string => current.info(kind).label;
 /** Albums (and custom kinds set to square) get 1:1 covers; everything else is 2:3. */
 export const isSquare = (kind: Kind): boolean => current.info(kind).coverShape === "square";
 
+/** "16 books", or "3 titles" when they're not all one kind. */
+export function countTitles(kinds: Kind[]): string {
+	const info = new Set(kinds).size === 1 ? kindInfo(kinds[0]!) : null;
+	const one = info?.noun ?? "title";
+	const many = info?.nounPlural ?? "titles";
+	return `${kinds.length} ${kinds.length === 1 ? one : many}`;
+}
+
 /** For components that list kinds (the pickers): re-renders when the kinds change. */
 export function useKinds(): KindRegistry {
 	const meta = useQuery(libraryMetaQuery);

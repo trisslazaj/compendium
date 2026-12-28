@@ -74,6 +74,23 @@ export interface SourceDetails extends CatalogHit {
 	related: { relation: "adaptation_of" | "sequel_of"; source: SourceId; sourceId: string; kind: BuiltinKind; title: string | null }[];
 }
 
+/** Everything in a series, in the order it comes. */
+export interface SourceSeries {
+	id: string;
+	name: string;
+	titles: SeriesTitle[];
+}
+
+export interface SeriesTitle {
+	hit: CatalogHit;
+	/** The smaller series it belongs to within this one: "The Farseer Trilogy". */
+	set?: string;
+	/** Only listed if you have it: not out yet, or hardly known. */
+	extra?: boolean;
+	/** Another edition of this title (a remaster, a port), which only one of them stands for. */
+	editionOf?: string;
+}
+
 export interface SourceBrowseQuery {
 	kinds: BuiltinKind[];
 	sort: BrowseSort;
@@ -99,6 +116,8 @@ export interface SourceAdapter {
 	coverAlternatives?(sourceId: string): AsyncIterable<string>;
 	contents?(sourceId: string, season: number): Promise<import("../../shared/contents").Part[]>;
 	details(sourceId: string, kind: BuiltinKind, o?: CallOpts): Promise<SourceDetails>;
+	/** The series each of these titles is in, with everything in it. Titles in none are left out. */
+	series?(sourceIds: string[], o?: CallOpts): Promise<Map<string, SourceSeries>>;
 	browse?(q: SourceBrowseQuery, o?: CallOpts): Promise<{ hits: CatalogHit[]; hasMore: boolean }>;
 	browseSorts?: BrowseSort[];
 	genres?(kinds: BuiltinKind[]): Promise<string[]>;

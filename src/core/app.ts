@@ -29,6 +29,7 @@ import { listRoughlyWhen, setRoughDate } from "./roughlyWhen";
 import { createCommands } from "./command";
 import { changeBoard, readBoard } from "./board";
 import { changeIntent } from "./intent";
+import { createStacks } from "./series";
 import { createClipService, linkInClip } from "./clips";
 
 /** OS actions the core asks the shell for, so the core stays independent of Electrobun. */
@@ -114,14 +115,29 @@ export function createCore(deps: CoreDeps): CoreApi {
 		}, 60_000);
 		retry.unref?.();
 	};
-	const sources = createSourceService({ db, dataDir: deps.app.dataDir, secrets, clock: deps.clock, fetch: deps.fetch, onQueue: deps.onQueue, onCoverMiss });
+	const sources = createSourceService({ db, dataDir: deps.app.dataDir, secrets, clock: deps.clock, fetch: deps.fetch, onQueue: deps.onQueue, onCoverMiss, onAdding: () => deps.onInvalidate?.(["library"]) });
 	const backups = deps.backups ?? createBackupService({ db, dataDir: deps.app.dataDir, appVersion: deps.app.version, clock: deps.clock });
 	// The spec backs up after every import commit, so a bad import can always be undone.
 	const imports = createImportService({ db, sources, clock: deps.clock, afterCommit: async () => void (await backups.backupNow({})) });
+	// Which series your titles are in, asked in the background: everything once, then each one you add.
+	let asking: Promise<void> | null = null;
+	const askSeries = () => {
+		if (!deps.refillCoversAtStart) return;
+		asking = (asking ?? Promise.resolve())
+			.then(() => sources.fillSeries())
+			.then((found) => void (found && deps.onInvalidate?.(["library", "work"])))
+			.catch(() => {}); // the database closed on quitting
+	};
+	askSeries();
+	const addFromHit: CoreApi["addFromHit"] = async (p) => {
+		const r = await sources.addFromHit(p);
+		if (r.ok) askSeries();
+		return r;
+	};
+	// Commands in the ⌘K bar add from the sources through the palette's own add path.
+	const commands = createCommands({ db, clock: deps.clock, dataDir: deps.app.dataDir, addFromHit });
 	// Covers a JSON restore couldn't bring download in the background, through the source service's
 	// image cache and rate limiters; each batch that lands refreshes the views that show covers.
-	// Commands in the ⌘K bar add from the sources through the palette's own add path.
-	const commands = createCommands({ db, clock: deps.clock, dataDir: deps.app.dataDir, addFromHit: (p) => sources.addFromHit(p) });
 	const coverRefill = createCoverRefill({
 		db,
 		dataDir: deps.app.dataDir,
@@ -129,6 +145,7 @@ export function createCore(deps: CoreDeps): CoreApi {
 		onChange: () => deps.onInvalidate?.(["library", "tiers", "work", "palette", "roughlyWhen"]),
 	});
 	if (deps.refillCoversAtStart) coverRefill.start();
+	const changeStack = createStacks(db);
 	// The Commonplace (src/core/clips.ts): notes and their pictures, which live in clips/ in the data folder.
 	const clips = createClipService({ db, dataDir: deps.app.dataDir, clock: deps.clock });
 	// The pickers start in the backup folder when it exists (a chosen folder on an unplugged drive may not).
@@ -380,7 +397,10 @@ export function createCore(deps: CoreDeps): CoreApi {
 		cancel: (p) => sources.cancel(p),
 		cacheImage: (p) => sources.cacheImage(p),
 		previewHit: (p) => sources.previewHit(p),
-		addFromHit: (p) => sources.addFromHit(p),
+		addFromHit,
+		seriesCounts: (p) => sources.seriesCounts(p),
+		openSeries: (p) => sources.openSeries(p),
+		addFromSeries: (p) => sources.addFromSeries(p),
 		rematchWork: (p) => sources.rematchWork(p),
 		browseOptions: (p) => sources.browseOptions(p),
 		browse: (p) => sources.browse(p),
@@ -399,6 +419,7 @@ export function createCore(deps: CoreDeps): CoreApi {
 		unlinkWorks: async (p) => relations.unlinkWorks(db, p),
 		listSeries: async () => relations.listSeries(db),
 		addToSeries: async (p) => relations.addToSeries(db, p),
+		changeStack: async (p) => changeStack(p),
 		removeFromSeries: async (p) => relations.removeFromSeries(db, p),
 		addWorkToLibrary: (p) => sources.addWorkToLibrary(p),
 

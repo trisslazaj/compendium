@@ -23,7 +23,7 @@ export interface BarMessage {
  * The app's notices, when this palette sits inside the UiProvider. The system-wide bar's window may
  * not have one, so the palette works without it.
  */
-function useNoticeBoard(): { notice: Notice | null; notify: (text: string, opts?: NotifyOptions) => void } | null {
+export function useNoticeBoard(): { notice: Notice | null; notify: (text: string, opts?: NotifyOptions) => void } | null {
 	try {
 		const { notice } = useUiValues();
 		return { notice, notify: useUiActions().notify };

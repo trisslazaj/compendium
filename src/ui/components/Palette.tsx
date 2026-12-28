@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type Reac
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { noteMention, pasteIsNote, readNote, readPick, splitActionWord, titleWords } from "../../shared/command";
-import type { CommandAction } from "../../shared/rpc";
+import type { CommandAction, HitRef } from "../../shared/rpc";
 import { clipImageInput } from "../lib/clips";
 import { rememberHit } from "../lib/hits";
 import { libraryMetaQuery } from "../lib/kinds";
@@ -15,10 +15,11 @@ import { ALL_ACTIONS, matchActions } from "./palette/actions";
 import { EffectLine, type Line } from "./palette/EffectLine";
 import { Field, type FieldElement } from "./palette/Field";
 import { ActionRowView, Cap, GroupHeading, Quiet, rowKind, rowStanding, rowTitle, SuggestionRowView, TitleRowView, type Row, type TitleRow } from "./palette/rows";
+import { rowRef, SeriesButton, SeriesPick, useAddSeries, useSeriesCounts } from "./palette/SeriesPick";
 import { amountHeading, amountHint, amountSuggestions, type Suggestion } from "./palette/suggest";
 import { useCommand, type ActionChip, type TitleChip } from "./palette/useCommand";
 import { pictureIn, pictureProblem, rowWork, useNote, type Attachment, type CardRow, type NoteWork } from "./palette/useNote";
-import { useRunner, type BarMessage } from "./palette/useRunner";
+import { useNoticeBoard, useRunner, type BarMessage } from "./palette/useRunner";
 import { parsePaletteQuery, useSearch } from "./palette/useSearch";
 
 // The ⌘K bar (SPEC "Command palette"). Empty, it's only the field. Typing either starts a command
@@ -85,6 +86,8 @@ export function Palette({ onClose }: { onClose: () => void }) {
 	// An @ Esc put away (where it starts), so it stays plain text.
 	const [dismissedAt, setDismissedAt] = useState<number | null>(null);
 	const [dropping, setDropping] = useState(false);
+	// The title whose series is open in place of the list.
+	const [seriesOf, setSeriesOf] = useState<HitRef | null>(null);
 	// The main window shows a confirmation as the pill (components/Notices.tsx); the floating bar's
 	// window has no pill, so the bar says it itself.
 	const [ownLine] = useState(() => typeof document !== "undefined" && !document.querySelector(".notices"));
@@ -145,6 +148,15 @@ export function Palette({ onClose }: { onClose: () => void }) {
 	const search = useSearch(input, prefixes, mode === "search" && !pick);
 	const cmd = useCommand({ action: isNote ? null : action, title, input, amount: amountPick, prefixes, runner });
 	const note = useNote({ on: isNote, word: action?.word ?? "note", body: input, attachments, caret, dismissedAt, runner });
+
+	// Titles that can be added show how many are in their series, and open it.
+	const offersSeries = mode === "search" || (mode === "title" && ["add", "save", "queue"].includes(action!.action));
+	const titleRows = !offersSeries ? [] : mode === "search" ? search.rows : cmd.rows.filter((r): r is TitleRow => r.type !== "manual");
+	const seriesCount = useSeriesCounts(titleRows);
+	const notices = useNoticeBoard();
+	const addSeries = useAddSeries((text, opts) => (ownLine || !notices ? setMsg({ text, tone: opts?.tone === "error" ? "error" : "done" }) : notices.notify(text, opts)));
+	const seriesButton = (row: Row) =>
+		offersSeries && row.type !== "manual" ? <SeriesButton count={seriesCount(row)} title={rowTitle(row)} onOpen={() => setSeriesOf(rowRef(row))} /> : null;
 
 	const kind = title ? rowKind(title.row) : null;
 	const suggestions: Suggestion[] =
@@ -298,6 +310,13 @@ export function Palette({ onClose }: { onClose: () => void }) {
 				setAmountPick(next < 0 ? null : (suggestions[Math.min(suggestions.length - 1, next)]?.text ?? null));
 			}
 		},
+		/** → past the last letter opens the picked row's series. Answers whether there was one. */
+		series() {
+			const row = mode === "search" ? search.rows[sel] : cmd.selected;
+			if (!offersSeries || !row || row.type === "manual" || seriesCount(row) < 2) return false;
+			setSeriesOf(rowRef(row));
+			return true;
+		},
 		enter() {
 			if (pick) {
 				close();
@@ -392,13 +411,13 @@ export function Palette({ onClose }: { onClose: () => void }) {
 			focusInput();
 		},
 	};
-	const live = useRef({ mode, manual, keys, runner, note });
-	live.current = { mode, manual, keys, runner, note };
+	const live = useRef({ mode, manual, seriesOf, keys, runner, note });
+	live.current = { mode, manual, seriesOf, keys, runner, note };
 
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
 			const s = live.current;
-			if (s.manual !== null) return; // the Add Manually form handles its own keys
+			if (s.manual !== null || s.seriesOf) return; // the Add Manually form and an open series handle their own keys
 			if (e.isComposing) return;
 			// ⌘Z right after a command (the bar is empty again) undoes it, while its pill is up.
 			if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && !e.shiftKey && s.mode === "empty" && s.runner.undoLive) {
@@ -432,6 +451,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
 				return s.keys.enter();
 			}
 			const field = inputRef.current;
+			if (k === "ArrowRight" && !e.shiftKey && !e.altKey && field && field.selectionStart === field.value.length && s.keys.series()) return e.preventDefault();
 			if (k === "Backspace" && field?.selectionStart === 0 && field.selectionEnd === 0 && s.keys.backTakesChip()) {
 				e.preventDefault();
 				return s.keys.back();
@@ -442,7 +462,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
 		};
 		// Pastes anywhere in the window while the bar is open are the bar's (a picture, or a note).
 		const onPaste = (e: ClipboardEvent) => {
-			if (live.current.manual === null) live.current.keys.paste(e);
+			if (live.current.manual === null && !live.current.seriesOf) live.current.keys.paste(e);
 		};
 		window.addEventListener("keydown", onKey, true);
 		window.addEventListener("paste", onPaste, true);
@@ -505,7 +525,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
 	// A chip settling or going back keeps the caret in the field.
 	useLayoutEffect(() => {
 		inputRef.current?.focus();
-	}, [action, title]);
+	}, [action, title, seriesOf]);
 	// The caret lands where it belongs once the field shows the new value.
 	useLayoutEffect(() => {
 		const at = pendingCaret.current;
@@ -600,7 +620,12 @@ export function Palette({ onClose }: { onClose: () => void }) {
 					key={row.type === "card" ? `c-${row.card.entryId}` : `h-${row.hit.source}:${row.hit.sourceId}`}
 					row={row}
 					on={on}
-					right={on ? <span className="text-text-2">↩ Open</span> : rowStanding(row)}
+					right={
+						<>
+							{on ? <span className="text-text-2">↩ Open</span> : rowStanding(row)}
+							{seriesButton(row)}
+						</>
+					}
 					onHover={() => i !== sel && setSel(i)}
 					onClick={() => openRow(row)}
 				/>,
@@ -635,6 +660,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
 						<>
 							{standing}
 							{on && <Cap>Tab</Cap>}
+							{seriesButton(row)}
 						</>
 					}
 					onClick={() => settleTitle(row)}
@@ -705,49 +731,67 @@ export function Palette({ onClose }: { onClose: () => void }) {
 					dropping ? "outline outline-2 -outline-offset-2 outline-accent/70" : ""
 				}`}
 			>
-				<Field
-					input={inputRef}
-					value={input}
-					action={action}
-					title={title}
-					note={isNote ? { attachments, onRemove: removeAttachment } : null}
-					placeholder={placeholder}
-					ghost={ghost}
-					mode={modeChip}
-					onChange={mode === "note" ? typeNote : onChange}
-					onCaret={(atEnd, at) => {
-						setCaretAtEnd(atEnd);
-						setCaret(at);
-					}}
-				/>
-				{line && (
-					<EffectLine
-						line={line}
-						subject={mode === "note" ? note.subject : cmd.subject}
-						busy={runner.busy}
-						onRun={() =>
-							mode === "note" ? (note.selected ? attachRow(note.selected) : void note.run()) : cmd.selected?.type === "manual" ? setManual(titleOfTyped()) : void cmd.run()
-						}
+				{seriesOf ? (
+					<SeriesPick
+						key={`${seriesOf.source}:${seriesOf.sourceId}`}
+						of={seriesOf}
+						onBack={() => setSeriesOf(null)}
+						onClose={close}
+						onAdd={(name, ids) => {
+							void addSeries(seriesOf, name, ids);
+							setSeriesOf(null);
+							clear();
+							// The main window says the rest in its pill; the floating bar stays to say it itself.
+							if (!ownLine) close();
+						}}
 					/>
-				)}
-				{mode === "empty" && !msg && (
-					<div className="search-links">
-						<button onClick={() => { close(); void navigate({ to: "/browse" }); }}>Browse ↗</button>
-						<button onClick={() => { close(); void navigate({ to: "/import" }); }}>Import…</button>
-					</div>
-				)}
-				{(body.length > 0 || keyScope) && (
-					<div ref={list} className="max-h-[min(420px,56vh)] overflow-y-auto border-t border-line p-1.5 empty:hidden">
-						{body}
-						<KeyHint
-							scope={keyScope}
-							className="px-2.5 pb-1 pt-2 text-[11px] text-text-3"
-							onOpenSettings={() => {
-								close();
-								void navigate({ to: "/settings" });
+				) : (
+					<>
+						<Field
+							input={inputRef}
+							value={input}
+							action={action}
+							title={title}
+							note={isNote ? { attachments, onRemove: removeAttachment } : null}
+							placeholder={placeholder}
+							ghost={ghost}
+							mode={modeChip}
+							onChange={mode === "note" ? typeNote : onChange}
+							onCaret={(atEnd, at) => {
+								setCaretAtEnd(atEnd);
+								setCaret(at);
 							}}
 						/>
-					</div>
+						{line && (
+							<EffectLine
+								line={line}
+								subject={mode === "note" ? note.subject : cmd.subject}
+								busy={runner.busy}
+								onRun={() =>
+									mode === "note" ? (note.selected ? attachRow(note.selected) : void note.run()) : cmd.selected?.type === "manual" ? setManual(titleOfTyped()) : void cmd.run()
+								}
+							/>
+						)}
+						{mode === "empty" && !msg && (
+							<div className="search-links">
+								<button onClick={() => { close(); void navigate({ to: "/browse" }); }}>Browse ↗</button>
+								<button onClick={() => { close(); void navigate({ to: "/import" }); }}>Import…</button>
+							</div>
+						)}
+						{(body.length > 0 || keyScope) && (
+							<div ref={list} className="max-h-[min(420px,56vh)] overflow-y-auto border-t border-line p-1.5 empty:hidden">
+								{body}
+								<KeyHint
+									scope={keyScope}
+									className="px-2.5 pb-1 pt-2 text-[11px] text-text-3"
+									onOpenSettings={() => {
+										close();
+										void navigate({ to: "/settings" });
+									}}
+								/>
+							</div>
+						)}
+					</>
 				)}
 			</div>
 		</div>

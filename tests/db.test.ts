@@ -93,9 +93,9 @@ describe("migrations", () => {
 		expect(r).toEqual({
 			from: 0,
 			to: LATEST_SCHEMA_VERSION,
-			applied: ["001_init", "002_defaults", "003_work_details", "004_open_kinds", "005_tier_rank", "006_commonplace", "007_clip_relations", "008_intent", "009_paths", "010_board", "011_queue_to_board", "012_board_sides"],
+			applied: ["001_init", "002_defaults", "003_work_details", "004_open_kinds", "005_tier_rank", "006_commonplace", "007_clip_relations", "008_intent", "009_paths", "010_board", "011_queue_to_board", "012_board_sides", "013_stacks"],
 		});
-		expect(LATEST_SCHEMA_VERSION).toBe(12);
+		expect(LATEST_SCHEMA_VERSION).toBe(13);
 		expect((db.query("PRAGMA table_info(entries)").all() as { name: string; type: string }[]).find((c) => c.name === "tier_rank")).toMatchObject({ type: "REAL" });
 		const tables = (db.query("SELECT name FROM sqlite_master WHERE type IN ('table') ORDER BY name").all() as { name: string }[])
 			.map((t) => t.name)
@@ -105,6 +105,7 @@ describe("migrations", () => {
 			"board_bits",
 			"board_lines",
 			"board_nodes",
+			"board_stacks",
 			"clip_relations",
 			"clip_works",
 			"clips",
@@ -172,6 +173,7 @@ describe("migrations", () => {
 			migrate(db);
 			insertWork(db);
 			// Pretend 007 is new: undo it and forget it, so the next migrate() has something to apply.
+			db.exec("DROP TABLE board_stacks; ALTER TABLE series DROP COLUMN stacked; ALTER TABLE series_members DROP COLUMN by_hand; ALTER TABLE series_members DROP COLUMN set_name; ALTER TABLE works DROP COLUMN series_at;");
 			db.exec("DROP TABLE board_lines; DROP TABLE board_nodes; DROP TABLE board_bits; DROP INDEX one_reason_per_work; ALTER TABLE clip_works DROP COLUMN is_reason;");
 			db.exec("DROP TRIGGER clip_relations_clip_ad; DROP TRIGGER clip_relations_entry_ad; DROP TABLE clip_relations;");
 			db.exec("DELETE FROM schema_version WHERE version >= 7");
