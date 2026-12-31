@@ -29,7 +29,7 @@ export function PartName({ workId, position, season }: { workId: string; positio
 }
 
 /** A saved position is the last completed chapter/episode. Never reveal the next title by default. */
-export function Bookmark({ workId, kind, position, season = 1 }: { workId: string; kind: Kind; position?: number | null; season?: number | null }) {
+export function Bookmark({ workId, kind, position, season = 1, className = "bookmark" }: { workId: string; kind: Kind; position?: number | null; season?: number | null; className?: string }) {
 	const [open, setOpen] = useState(false);
 	const supported = kind === "book" || kind === "show";
 	const parts = useContents(workId, season ?? 1, supported && !!position);
@@ -39,7 +39,7 @@ export function Bookmark({ workId, kind, position, season = 1 }: { workId: strin
 		<>
 			<button
 				type="button"
-				className="bookmark"
+				className={className}
 				aria-label={kind === "book" ? "Chapters" : "Episodes"}
 				title={kind === "book" ? "Log a chapter" : "Log an episode"}
 				aria-haspopup="dialog"
@@ -51,7 +51,7 @@ export function Bookmark({ workId, kind, position, season = 1 }: { workId: strin
 				<svg width="13" height="15" viewBox="0 0 13 15" fill="none" stroke="currentColor" strokeWidth="1.25" aria-hidden="true">
 					<path d="M2 1.5h9v12L6.5 10 2 13.5z" strokeLinejoin="round" />
 				</svg>
-				{title || (kind === "book" ? "Chapters" : "Episodes")}
+				{className === "bookmark" && (title || (kind === "book" ? "Chapters" : "Episodes"))}
 			</button>
 			{open && createPortal(<Contents workId={workId} book={kind === "book"} close={() => setOpen(false)} />, document.body)}
 		</>

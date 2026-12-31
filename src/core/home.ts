@@ -1,10 +1,10 @@
 // The Home view: what you're in the middle of, what you did lately, what's next.
-// Shelves reuse the library's cards; the diary reads the events table (only changes made in the
+// Its covers are the library's cards; the diary reads the events table (only changes made in the
 // app: an import's hundreds of "added" rows aren't something you did that day). Home's "Lately" is
-// the diary's last 7 days as a shelf of cards; the Diary page pages through all of it (getDiary).
+// the last few works in the diary; the Diary page pages through all of it (getDiary).
 import { z } from "zod";
 import { UNIT_PLURAL, type KindRegistry } from "../shared/kinds";
-import type { DiaryDay, DiaryLine, DiaryPage, EntryCard, HomeBanner, HomeView, Kind, KindInfo, LatelyDay, Progress, Status, Unit } from "../shared/rpc";
+import type { DiaryDay, DiaryLine, DiaryPage, EntryCard, HomeBanner, HomeView, Kind, KindInfo, LatelyCard, Progress, Status, Unit } from "../shared/rpc";
 import { getKinds } from "./customKinds";
 import type { Db } from "./db/database";
 import { systemClock, todayLocal, type Clock } from "./db/time";
@@ -12,36 +12,48 @@ import { formatProgress } from "./entries";
 import { CARD_SELECT, cardContext, mediumGroups, toCard, type CardContext, type CardRow } from "./library";
 import { coverUrls } from "./works";
 
-const SHELF = 24;
-const UP_NEXT = 5;
-/** Lately covers this many local calendar days, today included. */
-const LATELY_DAYS = 7;
+/** What Home has room for: the banner and a row of seven, then three and three. */
+const CONTINUE = 8;
+const LATELY = 3;
+const UP_NEXT = 3;
+/** Lately looks back this many local calendar days, today included. */
+const LATELY_DAYS = 30;
 /** A Diary page is whole days, at least this many lines (fewer only at the very start of your history). */
 const DIARY_PAGE_LINES = 40;
 
 export function getHome(db: Db, clock: Clock = systemClock): HomeView {
-	// Home's shelves have their own order (last touched; oldest added), kept apart from the Library's sorts.
 	const ctx = cardContext(db);
-	const cards = (status: Status, order: "e.updated_at DESC" | "e.created_at DESC") =>
-		(db.query(`${CARD_SELECT} WHERE e.status = $status ORDER BY ${order}`).all({ status } as never) as CardRow[]).map((r) => toCard(r, ctx));
-	const week = lately(db, clock);
-	const cont = cards("in_progress", "e.updated_at DESC").slice(0, SHELF);
+	const recent = lately(db, clock, ctx);
+	// Last touched first, whatever the Library is sorted by.
+	const cont = (db.query(`${CARD_SELECT} WHERE e.status = 'in_progress' ORDER BY e.updated_at DESC LIMIT ${CONTINUE}`).all() as CardRow[]).map((r) => toCard(r, ctx));
 	return {
 		empty: !db.query("SELECT 1 FROM entries LIMIT 1").get(),
 		continue: cont,
+		inProgress: (db.query("SELECT COUNT(*) AS n FROM entries WHERE status = 'in_progress'").get() as { n: number }).n,
 		banner: cont[0] ? banner(db, cont[0].entryId) : null,
-		lately: week,
-		// Whether the Diary shows anything: a week with lines proves it; otherwise look for its newest
+		lately: recent,
+		// Whether the Diary shows anything: a card in Lately proves it; otherwise look for its newest
 		// day with the same walk the Diary page does.
-		hasDiary: week.length > 0 || !diaryDays(db, null, null, clock).next().done,
+		hasDiary: recent.length > 0 || !diaryDays(db, null, null, clock).next().done,
 		upNext: upNext(db, ctx),
+		finished: finished(db),
 	};
 }
 
-/** From the board: works you could start now, then the ones right after something you're in the middle of. */
+/**
+ * The rating of everything you've finished, from the first to the latest: what the hills behind Home
+ * are drawn from. Something with no finish date is taken to be old.
+ */
+const finished = (db: Db): (number | null)[] =>
+	(db.query("SELECT rating FROM entries WHERE status = 'completed' ORDER BY finished_on, updated_at, id").all() as { rating: number | null }[]).map((r) => r.rating);
+
+/**
+ * From the board: works you could start now, then the ones right after something you're in the middle
+ * of, then whatever is the fewest steps away.
+ */
 function upNext(db: Db, ctx: CardContext): EntryCard[] {
 	const card = db.query(`${CARD_SELECT} WHERE e.id = ? AND e.status = 'backlog'`);
-	const places = [...ctx.places].filter(([, p]) => p.ready || p.soon).sort(([, a], [, b]) => Number(b.ready) - Number(a.ready));
+	const places = [...ctx.places].sort(([, a], [, b]) => Number(b.ready) - Number(a.ready) || Number(b.soon) - Number(a.soon) || a.steps - b.steps);
 	const next: EntryCard[] = [];
 	for (const [id] of places) {
 		const row = card.get(id) as CardRow | null;
@@ -362,37 +374,26 @@ function* diaryDays(db: Db, before: string | null, group: string | null, clock: 
 }
 
 /**
- * Home's "Lately": the diary's last 7 days (today included), newest first, as cards: one per work
- * per day, each the entry as it is now (cover, progress chip) plus what happened that day. At most
- * a shelf's worth; a busy week loses its oldest cards.
+ * Home's "Lately": the last few works you did something with, newest first, each as it is now plus what
+ * happened that day. Not the ones in progress, which are right above it, or in the backlog: a title you
+ * only saved isn't something you did.
  */
-function lately(db: Db, clock: Clock): LatelyDay[] {
+function lately(db: Db, clock: Clock, ctx: CardContext): LatelyCard[] {
 	const today = todayLocal(clock);
-	const days: DiaryDay[] = [];
-	let left = SHELF;
+	const card = db.query(`${CARD_SELECT} WHERE e.id = ? AND e.status NOT IN ('in_progress', 'backlog')`);
+	const seen = new Set<string>();
+	const cards: LatelyCard[] = [];
 	// Walking back from tomorrow starts with today, so an event stamped in the future (the Mac's
-	// clock was moved) can't add a second "Today".
+	// clock was moved) doesn't come first.
 	for (const day of diaryDays(db, shiftDay(today, 1), null, clock, shiftDay(today, 1 - LATELY_DAYS))) {
-		days.push({ ...day, lines: day.lines.slice(0, left) });
-		left -= day.lines.length;
-		if (left <= 0) break;
+		for (const line of day.lines) {
+			if (seen.has(line.entryId)) continue;
+			seen.add(line.entryId);
+			const row = card.get(line.entryId) as CardRow | null;
+			if (row && cards.push({ ...toCard(row, ctx), short: line.short, text: line.text }) === LATELY) return cards;
+		}
 	}
-
-	// The cards, in one query for every entry the week mentions.
-	const ids = [...new Set(days.flatMap((d) => d.lines.map((l) => l.entryId)))];
-	if (!ids.length) return [];
-	const params = Object.fromEntries(ids.map((id, i) => [`e${i}`, id]));
-	const rows = db.query(`${CARD_SELECT} WHERE e.id IN (${ids.map((_, i) => `$e${i}`).join(", ")})`).all(params) as CardRow[];
-	const ctx = cardContext(db);
-	const cards = new Map(rows.map((r) => [r.id, toCard(r, ctx)]));
-	return days.map((d) => ({
-		day: d.day,
-		label: d.label,
-		cards: d.lines.flatMap((l) => {
-			const card = cards.get(l.entryId);
-			return card ? [{ ...card, short: l.short, text: l.text }] : [];
-		}),
-	}));
+	return cards;
 }
 
 const DiaryQueryZ = z.object({

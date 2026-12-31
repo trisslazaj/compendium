@@ -81,8 +81,8 @@ const remembered: {
 	wallWidth: number;
 } = { status: "all", group: null, kind: null, sort: "title", reverse: false, view: "list", size: "medium", scroll: 0, wallWidth: 0 };
 
-/** Everything you want to get to, whatever it is and wherever it stands: "See all" on the Backlog opens the Library on it. */
-export const lookAtBacklog = () => void Object.assign(remembered, { status: "backlog", group: null, kind: null, scroll: 0 });
+/** The next visit opens on this tab, every medium: "See all" on the Backlog, and Continue on Now. */
+export const lookAt = (status: LibraryTab) => void Object.assign(remembered, { status, group: null, kind: null, scroll: 0 });
 
 const qlShowing = () => quickLook.get() !== null;
 

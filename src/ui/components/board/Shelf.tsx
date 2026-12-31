@@ -8,7 +8,7 @@ import { countTitles } from "../../lib/kinds";
 import { useRefreshLibrary } from "../../lib/mutations";
 import { useOpenWork } from "../../lib/selection";
 import { api } from "../../rpc";
-import { lookAtBacklog } from "../../routes/Library";
+import { lookAt } from "../../routes/Library";
 import { useUiActions } from "../../state";
 import { Cover } from "../Cover";
 import { Dice } from "../Dice";
@@ -273,7 +273,7 @@ export function Shelf({ cards, placed, groups, engine }: Props) {
 						className="bd-all"
 						title="Your whole backlog, in the Library"
 						onClick={() => {
-							lookAtBacklog();
+							lookAt("backlog");
 							void navigate({ to: "/library" });
 						}}
 					>

@@ -33,7 +33,7 @@ export function sniffImage(b: Uint8Array): { ext: string } | null {
 	return null;
 }
 
-async function sips(args: string[]): Promise<string> {
+export async function sips(args: string[]): Promise<string> {
 	const proc = Bun.spawn([SIPS, ...args], { stdout: "pipe", stderr: "pipe" });
 	const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
 	if (code !== 0) throw new CoverError(`Couldn't process that image (${err.trim() || `sips exit ${code}`}).`);

@@ -180,9 +180,21 @@ describe("what's up next", () => {
 		entries.updateEntry({ db }, iron.entryId, { status: "completed" });
 		expect(next()).toEqual([["Arcane", null], ["Shutter Island", null], ["Drive", "Rainy weekend"]]);
 		entries.updateEntry({ db }, arcane.entryId, { status: "dropped" }); // giving up on something doesn't hold up the rest
-		expect(planPlaces(db).get(dark.entryId)).toEqual({ ready: false, soon: false, after: "Shutter Island", area: null });
+		expect(planPlaces(db).get(dark.entryId)).toEqual({ ready: false, soon: false, after: "Shutter Island", steps: 1, area: null });
 		entries.updateEntry({ db }, shutter.entryId, { status: "completed" });
 		expect(next()[0]).toEqual(["Dark Age", null]);
+	});
+
+	test("with little you could start, it goes on to whatever is fewest steps away", () => {
+		const { db, add, put } = setup();
+		const [first, left, deep, right] = ["First", "Left", "Deep", "Right"].map((t) => add(t));
+		// First splits in two; Deep is further down the left side, so it's left of Right but later.
+		put({
+			nodes: [node("a", { entryId: first!.entryId }), node("b", { entryId: left!.entryId, x: -100, y: 200 }), node("c", { entryId: deep!.entryId, x: -100, y: 400 }), node("d", { entryId: right!.entryId, x: 100, y: 200 })],
+			lines: [line("a", "b"), line("b", "c"), line("a", "d")],
+		});
+		expect(getHome(db).upNext.map((c) => [c.title, c.plan!.ready, c.plan!.after])).toEqual([["First", true, null], ["Left", false, "First"], ["Right", false, "First"]]);
+		expect([first, left, right, deep].map((e) => planPlaces(db).get(e!.entryId)!.steps)).toEqual([0, 1, 1, 2]);
 	});
 
 	test("what goes with something never waits for it", () => {
@@ -253,6 +265,6 @@ describe("an Up next from before the board", () => {
 		expect(readBoard(db).nodes.map((n) => n.entryId)).toEqual([ids[0]!, ids[1]!]);
 		expect(readBoard(db).lines).toHaveLength(1);
 		expect(db.query("SELECT COUNT(*) AS n FROM entries").get()).toEqual({ n: 4 });
-		expect(getHome(db).upNext.map((c) => c.title)).toEqual(["Dark Age"]);
+		expect(getHome(db).upNext.map((c) => [c.title, c.plan!.after])).toEqual([["Dark Age", null], ["Light Bringer", "Dark Age"]]);
 	});
 });

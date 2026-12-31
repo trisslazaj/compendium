@@ -100,7 +100,7 @@ describe("saved works and your plan", () => {
 describe("home", () => {
 	test("a new library is empty everywhere", () => {
 		const { db, clock } = setup();
-		expect(getHome(db, clock)).toEqual({ empty: true, continue: [], banner: null, lately: [], hasDiary: false, upNext: [] });
+		expect(getHome(db, clock)).toEqual({ empty: true, continue: [], inProgress: 0, banner: null, lately: [], hasDiary: false, upNext: [], finished: [] });
 	});
 
 	test("shelves: continue by last update, up next only what you put on the board", () => {
@@ -154,7 +154,7 @@ describe("home", () => {
 		expect(getHome(db, clock)).toMatchObject({ continue: [], banner: null });
 	});
 
-	test("a quiet week keeps Lately's way to the Diary; no diary at all hides it", () => {
+	test("a quiet month keeps Lately's way to the Diary; no diary at all hides it", () => {
 		const { db, clock, add, update } = setup(); // Thu Nov 5
 		// An imported list only: entries, but nothing you did in the app, so no diary.
 		const imported = insertManualWork(db, { title: "Imported", kind: "movie" }, clock);
@@ -167,13 +167,13 @@ describe("home", () => {
 		add("Dune", "book", "completed");
 		expect(getHome(db, clock)).toMatchObject({ hasDiary: true });
 		expect(getHome(db, clock).lately).toHaveLength(1);
-		// A week and a day later Lately is empty, but the Diary still has that day.
-		clock.advance(8 * DAY);
+		// A month later Lately is empty, but the Diary still has that day.
+		clock.advance(31 * DAY);
 		expect(getHome(db, clock)).toMatchObject({ lately: [], hasDiary: true });
 		expect(getDiary(db, { before: null, group: null }, clock).days.map((d) => d.day)).toEqual(["2026-11-05"]);
 	});
 
-	test("lately: one card per work per day, events merged in order, verbs by kind", () => {
+	test("the diary: one line per work per day, events merged in order, verbs by kind", () => {
 		const { db, clock, add, update, bump } = setup();
 		const blame = add("BLAME!", "manga", "in_progress", { progress: { value: 40 } });
 		const matrix = add("The Matrix", "movie", "backlog");
@@ -184,23 +184,22 @@ describe("home", () => {
 		update(blame.entryId, { rating: 9 }); // unfinished, so provisional
 		update(matrix.entryId, { status: "completed" });
 
-		const home = getHome(db, clock);
-		expect(home.lately.map((d) => d.label)).toEqual(["Today", "Yesterday"]);
-		const [today, yesterday] = home.lately;
-		expect(today!.cards.map((c) => [c.title, c.text])).toEqual([
+		const { days } = getDiary(db, { before: null, group: null }, clock);
+		expect(days.map((d) => d.label)).toEqual(["Today", "Yesterday"]);
+		const [today, yesterday] = days;
+		expect(today!.lines.map((c) => [c.title, c.text])).toEqual([
 			["The Matrix", "Watched"],
 			["BLAME!", "Read 2 chapters, up to Ch. 42 · Loved · Rated ~★★★★½"],
 		]);
-		expect(yesterday!.cards.map((c) => [c.title, c.text])).toEqual([
+		expect(yesterday!.lines.map((c) => [c.title, c.text])).toEqual([
 			["The Matrix", "Added to Backlog"],
 			["BLAME!", "Started"],
 		]);
-		// Each card is the entry as it is now, so its cover has the usual pills.
-		expect(today!.cards[1]).toMatchObject({ workId: blame.workId, status: "in_progress", progressLabel: "Ch. 42", loved: true, rating: 9 });
-		expect(yesterday!.cards[1]).toMatchObject({ workId: blame.workId, progressLabel: "Ch. 42" });
+		// Lately has the film you finished; the manga you're reading is in Continue.
+		expect(getHome(db, clock).lately.map((c) => [c.title, c.status, c.text])).toEqual([["The Matrix", "completed", "Watched"]]);
 	});
 
-	test("lately: rereads, finishing and imported rows", () => {
+	test("the diary: rereads, finishing and imported rows", () => {
 		const { db, clock, add, update } = setup();
 		const dune = add("Dune", "book", "completed", { rating: 10 });
 		const show = add("Severance", "show", "completed");
@@ -210,58 +209,70 @@ describe("home", () => {
 		entries.startReread({ db, clock, origin: "app" }, show.entryId);
 		update(dune.entryId, { why: "It changed how I read." });
 
-		const lines = getHome(db, clock).lately.flatMap((d) => d.cards.map((c) => `${c.title}: ${c.text}`));
+		const lines = getDiary(db, { before: null, group: null }, clock).days.flatMap((d) => d.lines.map((c) => `${c.title}: ${c.text}`));
 		expect(lines).toEqual(["Dune: Wrote what it changed", "Severance: Started a rewatch", "Severance: Finished", "Dune: Finished"]);
 	});
 
-	test("lately stops at a shelf's worth of cards, newest first", () => {
-		const { db, clock, add } = setup();
-		for (let i = 0; i < 30; i++) add(`Work ${i}`, "manga", "backlog");
-		const cards = getHome(db, clock).lately.flatMap((d) => d.cards);
-		expect(cards).toHaveLength(24);
-		expect(cards[0]!.title).toBe("Work 29");
+	test("lately: the last three works you did something with, once each, newest first", () => {
+		const { db, clock, add, update } = setup();
+		const [dune, heat, , roma] = ["Dune", "Heat", "Drive", "Roma"].map((t) => add(t, "movie", "completed", { rating: 8 }));
+		add("Saved", "movie", "backlog"); // only saved: not something you did
+		add("Reading", "manga", "in_progress"); // already in Continue
+		const titles = () => getHome(db, clock).lately.map((c) => c.title);
+		expect(titles()).toEqual(["Roma", "Drive", "Heat"]);
+		clock.advance(DAY);
+		update(dune!.entryId, { loved: true });
+		update(heat!.entryId, { rating: 10 });
+		update(heat!.entryId, { note: "Again" });
+		// Each is the entry as it is now, with the words of the last day you touched it.
+		expect(getHome(db, clock).lately.map((c) => [c.title, c.rating, c.text])).toEqual([
+			["Heat", 10, "Rated ★★★★★ · Added a note"],
+			["Dune", 8, "Loved"],
+			["Roma", 8, "Watched"],
+		]);
+		update(roma!.entryId, { status: "dropped" });
+		expect(titles()).toEqual(["Roma", "Heat", "Dune"]);
+		entries.startReread({ db, clock, origin: "app" }, heat!.entryId);
+		expect(titles()).toEqual(["Roma", "Dune", "Drive"]);
 	});
 
-	test("lately is the last 7 local days, today included, split at local midnight", () => {
+	test("lately goes back 30 local days, today included, and never leads with tomorrow", () => {
 		const { db, clock, ctx } = setup();
-		const addAt = (title: string, when: Date) => {
+		const finish = (title: string, when: Date) => {
 			clock.set(when);
-			transaction(db, () => entries.insertEntry(ctx, insertManualWork(db, { title, kind: "book" }, clock), { status: "backlog" }));
+			transaction(db, () => entries.insertEntry(ctx, insertManualWork(db, { title, kind: "book" }, clock), { status: "completed" }));
 		};
-		addAt("Last Thursday, late", new Date(2026, 10, 5, 23, 59)); // Thu Nov 5: seven days back, one too many
-		addAt("Last Friday, early", new Date(2026, 10, 6, 0, 1)); // Fri Nov 6: six days back
-		addAt("Yesterday", new Date(2026, 10, 11, 12, 0)); // Wed Nov 11
-		addAt("Midnight", new Date(2026, 10, 12, 0, 0)); // Thu Nov 12: midnight starts the day
-		addAt("Tomorrow", new Date(2026, 10, 13, 9, 0)); // stamped ahead (the Mac's clock was moved): not shown as today
-		clock.set(new Date(2026, 10, 12, 9, 0));
-		addAt("Today", new Date(2026, 10, 12, 9, 0));
-
-		const shelf = () => getHome(db, clock).lately.map((d) => [d.day, d.label, d.cards.map((c) => c.title)]);
-		expect(shelf()).toEqual([
-			["2026-11-12", "Today", ["Today", "Midnight"]],
-			["2026-11-11", "Yesterday", ["Yesterday"]],
-			["2026-11-06", "Friday", ["Last Friday, early"]],
-		]);
-		// Still the same week at 23:59; a minute past midnight Friday drops out and the labels move on.
-		clock.set(new Date(2026, 10, 12, 23, 59));
-		expect(shelf().map((d) => d[0])).toEqual(["2026-11-12", "2026-11-11", "2026-11-06"]);
-		clock.set(new Date(2026, 10, 13, 0, 1));
-		expect(shelf()).toEqual([
-			["2026-11-13", "Today", ["Tomorrow"]],
-			["2026-11-12", "Yesterday", ["Today", "Midnight"]],
-			["2026-11-11", "Wednesday", ["Yesterday"]],
-		]);
-		// The Diary keeps all of it.
-		expect(getDiary(db, { before: null, group: null }, clock, Infinity).days.map((d) => d.day)).toEqual([
-			"2026-11-13",
-			"2026-11-12",
-			"2026-11-11",
-			"2026-11-06",
-			"2026-11-05",
-		]);
+		finish("A day too old", new Date(2026, 10, 5, 23, 59));
+		finish("Thirty days", new Date(2026, 10, 6, 0, 1));
+		finish("Stamped ahead", new Date(2026, 11, 6, 9, 0)); // the Mac's clock was moved
+		clock.set(new Date(2026, 11, 5, 9, 0));
+		expect(getHome(db, clock).lately.map((c) => c.title)).toEqual(["Thirty days"]);
+		clock.set(new Date(2026, 11, 6, 0, 1));
+		expect(getHome(db, clock).lately.map((c) => c.title)).toEqual(["Stamped ahead"]);
 	});
 
-	test("lately: a work is on every day you did something with it, and on its shelf too", () => {
+	test("Continue has the banner's work and seven more, and says how many there are", () => {
+		const { db, clock, add } = setup();
+		for (let i = 1; i <= 10; i++) add(`Work ${i}`, "manga", "in_progress");
+		const home = getHome(db, clock);
+		expect(home.continue.map((c) => c.title)).toEqual([10, 9, 8, 7, 6, 5, 4, 3].map((i) => `Work ${i}`));
+		expect(home.inProgress).toBe(10);
+		expect(home.banner!.entryId).toBe(home.continue[0]!.entryId);
+	});
+
+	test("the hills: every finished rating in the order you finished, undated ones first", () => {
+		const { db, clock, add } = setup();
+		add("Last year", "movie", "completed", { finishedOn: "2025-06-01", rating: 6 });
+		add("Long ago", "movie", "completed", { finishedOn: "2011", rating: 10 });
+		add("No idea when", "movie", "completed", { finishedOn: null, rating: 4 });
+		add("That spring", "movie", "completed", { finishedOn: "2011-04" });
+		add("Not finished", "movie", "dropped", { finishedOn: "2020", rating: 2 });
+		const { finished } = getHome(db, clock);
+		// Finished in the app with no date given is finished today.
+		expect(finished).toEqual([10, null, 6, 4]);
+	});
+
+	test("the diary: a work is on every day you did something with it", () => {
 		const { db, clock, add, update, bump } = setup(); // Thu Nov 5
 		const show = add("Severance", "show", "in_progress", { progress: { season: 2, value: 1 } });
 		clock.set(new Date(2026, 10, 9, 20, 0)); // Monday
@@ -270,16 +281,11 @@ describe("home", () => {
 		clock.set(new Date(2026, 10, 11, 21, 0)); // Wednesday, today
 		bump(show.entryId);
 		update(show.entryId, { loved: true });
-
-		const home = getHome(db, clock);
-		expect(home.lately.map((d) => [d.label, d.cards.map((c) => [c.title, c.short])])).toEqual([
+		expect(getDiary(db, { before: null, group: null }, clock).days.map((d) => [d.label, d.lines.map((c) => [c.title, c.short])])).toEqual([
 			["Today", [["Severance", "Watched S2 E4"]]],
 			["Monday", [["Severance", "Watched 2 episodes"]]],
 			["Thursday", [["Severance", "Started"]]],
 		]);
-		// Every copy is the entry as it is now; it's on Continue as well.
-		expect(home.lately.flatMap((d) => d.cards.map((c) => c.progressLabel))).toEqual(["S2 E4", "S2 E4", "S2 E4"]);
-		expect(home.continue.map((c) => c.workId)).toEqual([show.workId]);
 	});
 
 	test("progress adds up per day, or says where it got to", () => {
@@ -327,9 +333,6 @@ describe("home", () => {
 			"From nothing": ["Read Ch. 3", "Read Ch. 3"],
 			Back: ["Read Ch. 38", "Read Ch. 38"],
 		});
-		// Lately's cards say the same day the same way.
-		const today = getHome(db, clock).lately[0]!;
-		expect(today.cards.map((c) => [c.title, c.short, c.text])).toEqual(diary.lines.map((l) => [l.title, l.short, l.text]));
 	});
 
 	test("a card's line is what mattered most that day; a rating rides along as stars", () => {
@@ -363,7 +366,7 @@ describe("home", () => {
 		const started = add("Added, then started", "game", "backlog");
 		update(started.entryId, { status: "in_progress" });
 
-		const cards = Object.fromEntries(getHome(db, clock).lately[0]!.cards.map((c) => [c.title, [c.short, c.text]]));
+		const cards = Object.fromEntries(getDiary(db, { before: null, group: null }, clock).days[0]!.lines.map((c) => [c.title, [c.short, c.text]]));
 		expect(cards).toEqual({
 			Finished: ["Finished · ★★★★½", "Finished · Rated ★★★★½"],
 			Movie: ["Watched · ★★★★", "Watched · Rated ★★★★"],
@@ -416,15 +419,6 @@ describe("home", () => {
 			expect(p.next).toBe(p.days.at(-1)!.day);
 		}
 		expect(lineCount(pages.flatMap((p) => p.days))).toBe(lineCount(all.days));
-
-		// Home's Lately is the diary's last 7 days (today included), said the same way, as cards.
-		const now = clock();
-		const weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
-		const week = all.days.filter((d) => new Date(`${d.day}T00:00`) >= weekStart);
-		expect(week.length).toBe(5); // two of the seven were quiet or wordless
-		expect(getHome(db, clock).lately.map((d) => [d.day, d.label, d.cards.map((c) => [c.entryId, c.short, c.text])])).toEqual(
-			week.map((d) => [d.day, d.label, d.lines.map((l) => [l.entryId, l.short, l.text])]),
-		);
 
 		// One medium group: the same days and lines, only that group's, still paged by whole days.
 		const books = all.days.map((d) => ({ ...d, lines: d.lines.filter((l) => l.kind === "book") })).filter((d) => d.lines.length);

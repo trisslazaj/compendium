@@ -70,7 +70,7 @@ function PresetChooser({ presets, inUse, saved, onPick }: { presets: Preset[]; i
 	const label = (rating: number) => shown?.values.tiers.find((t) => t.rating === rating)?.label;
 
 	return (
-		<div className="flex max-w-[460px] flex-col items-start gap-2">
+		<div className="welcome-presets flex max-w-[492px] flex-col items-start gap-2">
 			<span className="text-[12px] font-semibold text-text-2">Pick a starting point</span>
 			<div className="seg" onMouseLeave={() => setHover(null)}>
 				{presets.map((p) => (

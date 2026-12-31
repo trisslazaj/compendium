@@ -74,6 +74,8 @@ export interface PlanPlace {
 	soon: boolean;
 	/** The first unfinished thing before it. */
 	after: string | null;
+	/** How many unfinished things stand before it, the longest way round. None when it's ready. */
+	steps: number;
 	/** The name of the area it's in. */
 	area: string | null;
 }

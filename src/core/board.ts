@@ -164,20 +164,36 @@ export function planPlaces(db: Db): Map<string, PlanPlace> {
 	const plan = new Plan(readBoard(db));
 	const stage = (n: BoardNode) => stageOfAll(titlesOf(n).map((t) => work.get(t)!.status)) ?? (n.done ? "done" : "plan");
 	const turn = (n: BoardNode) => (plan.parents(n.id).length ? (plan.parents(n.id).every((p) => stage(plan.nodes.get(p)!) === "done") ? 0 : 2) : 1);
+	const waitsFor = (n: BoardNode) => plan.parents(n.id).map((p) => plan.nodes.get(p)!).filter((p) => stage(p) !== "done");
+	/** A pile counts once for each title in it you haven't finished. The lines never go in a circle, so this ends. */
+	const known = new Map<string, number>();
+	const stepsTo = (n: BoardNode): number => {
+		let steps = known.get(n.id);
+		if (steps === undefined) {
+			steps = Math.max(0, ...waitsFor(n).map((p) => stepsTo(p) + Math.max(1, titlesOf(p).filter((t) => stageOf(work.get(t)!.status) !== "done").length)));
+			known.set(n.id, steps);
+		}
+		return steps;
+	};
 	for (const n of [...plan.nodes.values()].sort((a, b) => turn(a) - turn(b) || a.x - b.x || a.y - b.y)) {
-		const waiting = plan.parents(n.id).map((p) => plan.nodes.get(p)!).filter((p) => stage(p) !== "done");
+		const waiting = waitsFor(n);
 		const first = waiting[0];
 		const spot: PlanPlace = {
 			ready: !first,
 			soon: waiting.length > 0 && waiting.every((p) => stage(p) === "now"),
 			after: first ? (first.rest && first.name) || (first.entryId ? work.get(first.entryId)!.title : first.idea || null) : null,
+			steps: stepsTo(n),
 			area: (n.area && plan.bits.get(n.area)?.text) || null,
 		};
+		let held = 0;
 		let before: { title: string; status: Status } | null = null;
 		for (const t of titlesOf(n)) {
 			const w = work.get(t)!;
-			places.set(t, before ? { ...spot, ready: false, soon: spot.ready && before.status === "in_progress", after: before.title } : spot);
-			if (stageOf(w.status) !== "done") before = w;
+			places.set(t, before ? { ...spot, ready: false, soon: spot.ready && before.status === "in_progress", after: before.title, steps: spot.steps + held } : spot);
+			if (stageOf(w.status) !== "done") {
+				before = w;
+				held++;
+			}
 		}
 	}
 	return places;

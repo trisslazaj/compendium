@@ -7,9 +7,9 @@ import { useEntryActions } from "./mutations";
 
 /**
  * + on the selected card (= is the same key), for useGridSelection's onKey: the next chapter or
- * episode. Also returns bump(), for the round + on in-progress covers, and setStatus(), for a
- * button (Home's banner: "Mark Finished"). Both bring their follow-ups: keep or change the rating
- * after a finish, Mark Completed at the last unit.
+ * episode. Also returns bump(), for the round + on in-progress covers, setStatus(), for a button
+ * (Home's banner: "Mark Finished"), and start(), for Home's Up Next. They bring their follow-ups: keep
+ * or change the rating after a finish, Mark Completed at the last unit, Undo for a start.
  */
 export function useEntryKeys() {
 	const { notify } = useUiActions();
@@ -53,6 +53,18 @@ export function useEntryKeys() {
 		[notify],
 	);
 
+	/** Backlog → In Progress. It's one click on a small button, so it can be taken back. */
+	const start = useCallback(
+		(card: EntryCard) => {
+			last.current = card;
+			live.current.update(card.entryId, { status: "in_progress" });
+			notify(`Started ${card.title}`, {
+				action: { label: "Undo", run: () => live.current.update(card.entryId, { status: card.status, startedOn: null }) },
+			});
+		},
+		[notify],
+	);
+
 	const onKey = useCallback(
 		(e: KeyboardEvent, card: EntryCard): boolean => {
 			if (e.key !== "=" && e.key !== "+" && e.code !== "Equal") return false;
@@ -62,5 +74,5 @@ export function useEntryKeys() {
 		[bump],
 	);
 
-	return useMemo(() => ({ onKey, bump, setStatus }), [onKey, bump, setStatus]);
+	return useMemo(() => ({ onKey, bump, setStatus, start }), [onKey, bump, setStatus, start]);
 }

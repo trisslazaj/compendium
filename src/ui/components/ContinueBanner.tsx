@@ -1,19 +1,22 @@
 import { Bookmark, PartName } from "./Bookmark";
-import { Horizon } from "./Horizon";
 import { useEffect, useRef, type KeyboardEvent, type Ref } from "react";
 import type { EntryCard, HomeBanner } from "../../shared/rpc";
-import { kindYear } from "../lib/format";
+import { kindYear, titleSize } from "../lib/format";
 import { roll } from "../lib/motion";
 import { nextStep, progressShort } from "../routes/work/progress";
-import { Cover, coverSrc, placeholderColor } from "./Cover";
+import { Cover, coverSrc } from "./Cover";
 
-const COVER = 132;
+const COVER = 164;
+/** What the words can't use: the page's margins, the cover and the gaps around it. */
+const BESIDE = 28 + COVER + 30 + 20;
 
 interface Props {
 	/** The first Continue card: the most recently touched work in progress. */
 	card: EntryCard;
-	/** What only the banner shows: exact progress, the unit it counts in, the synopsis. */
+	/** What only the banner shows: exact progress and the unit it counts in. */
 	more: HomeBanner;
+	/** Where the words have to stop, from the left of the page: short of the sun. */
+	until: number;
 	/** The cover's wrapper. Home names the cover inside it for the morph into the work page. */
 	coverRef: Ref<HTMLDivElement>;
 	onOpen: () => void;
@@ -23,12 +26,12 @@ interface Props {
 	onFinish: () => void;
 }
 
-export function ContinueBanner({ card, more, coverRef, onOpen, onLog, onFinish }: Props) {
+export function ContinueBanner({ card, more, until, coverRef, onOpen, onLog, onFinish }: Props) {
 	const work = { kind: card.kind, unit: more.unit, totalUnits: card.totalUnits, seasonEpisodes: more.seasonEpisodes };
 	const step = nextStep(more.progress, work);
 	const where = more.progress.text || progressShort(more.progress, more.unit);
 	const position = !more.progress.text && (more.progress.unit ?? more.unit) === (card.kind === "book" ? "chapter" : "episode") ? more.progress.value : null;
-	const tint = card.coverColor ?? placeholderColor(card.title, card.kind);
+	const room = Math.max(220, until - BESIDE);
 
 	// The progress rolls into place when it changes, like the chip on a card.
 	const whereEl = useRef<HTMLSpanElement>(null);
@@ -45,8 +48,7 @@ export function ContinueBanner({ card, more, coverRef, onOpen, onLog, onFinish }
 	};
 
 	return (
-		<section className="banner frontispiece" style={{ ["--c" as string]: tint }} onKeyDown={ownKeys}>
-			<Horizon seed={card.title} />
+		<section className="banner now-hero" onKeyDown={ownKeys}>
 			<div ref={coverRef} className="banner-cover" onClick={onOpen}>
 				<Cover
 					title={card.title}
@@ -58,9 +60,9 @@ export function ContinueBanner({ card, more, coverRef, onOpen, onLog, onFinish }
 					vt={`cv-${card.workId}`}
 				/>
 			</div>
-			<div className="banner-text">
+			<div className="banner-text" style={{ width: room }}>
 				<div className="eyebrow">{kindYear(card.kind, card.year)}</div>
-				<h2 className="banner-title">
+				<h2 className="banner-title" style={{ fontSize: titleSize(card.title, room) }}>
 					<button onClick={onOpen}>{card.title}</button>
 				</h2>
 				{(card.creator || where) && (

@@ -122,3 +122,9 @@ export function longToday(now = new Date()): string {
 export function plural(n: number, one: string, many = `${one}s`): string {
 	return `${n} ${n === 1 ? one : many}`;
 }
+
+/** Now's title: the biggest type that keeps a title to two lines, or three at the smallest. */
+export function titleSize(title: string, room: number): number {
+	const longest = Math.max(...title.split(/\s+/).map((w) => w.length));
+	return [52, 44, 37].find((px) => title.length * px * 0.46 <= room * 1.7 && longest * px * 0.52 <= room) ?? 30;
+}

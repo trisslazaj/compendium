@@ -36,18 +36,105 @@
 	background: var(--color-text);
 }
 
-/* Now. Draw the landscape straight onto the window, leaving the text side quiet. */
-.frontispiece,
-.quiet-now,
-.empty.welcome-now {
+/* Now. One still picture behind the whole page (components/Backdrop.tsx), and everything over it. */
+.backdrop-hold {
+	position: sticky;
+	top: 0;
+	z-index: 0;
+	height: 0;
+}
+/* It fills the window even when the page is short: without a scope bar the content would sit in that
+   bar's row, only as tall as itself. */
+.main-col > .content:has(> .backdrop-hold) {
+	grid-row: 3;
+}
+.backdrop {
 	position: relative;
-	isolation: isolate;
-	min-height: 286px;
-	align-items: center;
-	padding: 36px 32px;
-	margin-bottom: 12px;
-	border-bottom: 1px solid var(--color-line);
 	overflow: hidden;
+	contain: strict;
+	pointer-events: none;
+	user-select: none;
+	/* Not oklch: a grey has no hue of its own, and WebKit and Chrome don't agree on what to make of that. */
+	color: color-mix(in oklab, var(--color-accent) 54%, var(--color-text-2));
+}
+.backdrop > svg,
+.backdrop > img {
+	display: block;
+	width: 100%;
+	height: 100%;
+}
+.backdrop path {
+	fill: var(--color-win);
+}
+.backdrop polyline,
+.backdrop .ring {
+	fill: none;
+	stroke: currentColor;
+}
+.backdrop .ring {
+	stroke-opacity: 0.26;
+}
+.backdrop > img {
+	object-fit: cover;
+	object-position: 50% 20%;
+	opacity: 0;
+	transition: opacity 0.25s var(--ease-mac);
+}
+.backdrop > img.in {
+	opacity: 1;
+}
+/* Toward the window colour behind the rows; over a picture, behind the banner's words too. */
+.backdrop::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	background: linear-gradient(transparent 30%, color-mix(in srgb, var(--color-win) 40%, transparent) 62%);
+}
+.backdrop.picture::after {
+	background:
+		linear-gradient(90deg, color-mix(in srgb, var(--color-win) 92%, transparent) 26%, transparent 82%),
+		linear-gradient(color-mix(in srgb, var(--color-win) 16%, transparent), color-mix(in srgb, var(--color-win) 88%, transparent) 54%, var(--color-win));
+}
+.now-hero,
+.now-page {
+	position: relative;
+	z-index: 1;
+}
+.now-hero {
+	align-items: center;
+	gap: 30px;
+	min-height: 318px;
+	padding: 24px 28px;
+	overflow: visible;
+}
+.now-hero .banner-text {
+	max-width: none;
+}
+.now-hero .banner-title {
+	margin: 7px 0 8px;
+	font-weight: 500;
+	line-height: 1.04;
+	letter-spacing: -0.024em;
+	text-wrap: balance;
+	-webkit-line-clamp: 3;
+}
+.now-hero .banner-title button {
+	text-align: left;
+}
+.now-hero .banner-meta {
+	flex-wrap: wrap;
+	font-size: 14px;
+	white-space: normal;
+}
+.now-hero .part-name {
+	font-family: var(--font-serif);
+	font-style: italic;
+}
+.now-hero .banner-actions {
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 16px;
+	margin-top: 20px;
 }
 .quiet-now,
 .empty.welcome-now {
@@ -56,70 +143,28 @@
 	justify-content: center;
 	align-items: flex-start;
 	gap: 18px;
-	margin: -22px -28px 28px;
+	min-height: 296px;
+	margin: 0;
+	padding: 0;
 	text-align: left;
 }
 .quiet-now h2,
 .empty.welcome-now > b {
-	font: 500 38px/1.12 var(--font-serif);
+	font: 500 44px/1.08 var(--font-serif);
+	letter-spacing: -0.02em;
 	color: var(--color-text);
 	max-width: 54%;
 }
 .empty.welcome-now .actions {
 	margin: 0;
 }
-.frontispiece .banner-text {
-	width: 47%;
-}
-.frontispiece .banner-title {
-	margin: 8px 0;
-	font-size: 40px;
-	font-weight: 500;
-	letter-spacing: -0.024em;
-	text-wrap: balance;
-	-webkit-line-clamp: 3;
-}
-.frontispiece .banner-title button {
-	text-align: left;
-}
-.frontispiece .banner-actions {
-	align-items: center;
-	flex-wrap: wrap;
-	gap: 12px;
-	margin-top: 22px;
-}
-.frontispiece .where {
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-.horizon,
-.empty .horizon {
-	position: absolute;
-	pointer-events: none;
-	z-index: -1;
-	inset: 0 0 0 auto;
-	height: 100%;
-	width: 60%;
-	color: color-mix(in oklch, var(--color-accent) 54%, var(--color-text-2));
-	mask-image: linear-gradient(to right, transparent, rgb(0 0 0 / 0.15) 29%, black 63%);
-}
-@media (prefers-reduced-motion: no-preference) {
-	.daylight {
-		animation: daybreak 1.2s var(--ease-mac) both;
-	}
-	.horizon {
-		animation: arrive 0.75s var(--ease-mac) both;
-	}
-	@keyframes daybreak {
-		from {
-			transform: translateY(36px);
-		}
-	}
-	@keyframes arrive {
-		from {
-			opacity: 0;
-		}
-	}
+/* Small words, right where the lines are closest. */
+.welcome-presets {
+	width: fit-content;
+	margin-left: -16px;
+	padding: 14px 16px 10px;
+	border-radius: 12px;
+	background: color-mix(in srgb, var(--color-win) 86%, transparent);
 }
 .bookmark {
 	display: inline-flex;
@@ -192,134 +237,122 @@
 	margin-left: auto;
 	color: var(--color-accent);
 }
-.continue-index {
+.now-hero + .now-page {
+	padding-top: 0;
+}
+.now-page {
+	padding-bottom: 14px;
+}
+/* --cover is the covers' width; the columns are Home.tsx's rowsFor. */
+.now-rows {
+	--columns: 7;
 	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
-	gap: 0 32px;
+	grid-template-columns: repeat(7, minmax(0, 1fr));
+	gap: 16px 18px;
 }
-.now-item,
-.now-work,
-.now-journal button {
-	display: flex;
+.now-rows[data-columns="4"] {
+	--columns: 4;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.now-rows > section {
+	grid-column: 1 / -1;
+	min-width: 0;
+}
+.now-rows[data-columns="7"] > .third {
+	--columns: 3;
+	grid-column: span 3;
+}
+.now-rows[data-columns="7"] > .third + .next {
+	grid-column: 5 / -1;
+}
+.now-row {
+	display: grid;
+	grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+	gap: 14px 18px;
+}
+.now-head {
+	margin: 0 0 9px;
+	font: 500 14px/1.4 var(--font-sans);
+}
+.now-head a {
+	display: inline-flex;
 	align-items: center;
-	gap: 12px;
-	min-width: 0;
-	text-align: left;
+	gap: 7px;
+	border-radius: 4px;
 }
-.now-item {
-	padding: 12px 0;
-	border-top: 1px solid var(--color-line);
-}
-.now-work {
-	flex: 1;
-}
-.now-work > span {
-	min-width: 0;
-}
-.now-item .bookmark {
-	max-width: 100px;
-}
-.now-plus {
-	font-size: 18px;
-	width: 28px;
-	height: 28px;
+.now-head :is(small, svg) {
 	color: var(--color-text-2);
-	border-radius: 50%;
-	background: var(--color-fill);
 }
-.now-plus:hover {
-	color: var(--color-text);
-	background: var(--color-fill-2);
+.now-head small {
+	font-size: 12px;
 }
-.now-page button[data-sel-key]:is(:hover, [aria-selected="true"]) b {
+.now-head svg {
+	transition: transform 0.15s var(--ease-mac);
+}
+.now-head a:hover svg {
+	transform: translateX(3px);
 	color: var(--color-accent);
 }
-.now-page button[data-sel-key] b,
-.next-index em {
-	display: block;
-	overflow: hidden;
-	white-space: nowrap;
-	text-overflow: ellipsis;
-	font-weight: 500;
-}
-.now-page button[data-sel-key] small {
-	display: block;
-	margin-top: 4px;
-	font-size: 12px;
-	color: var(--color-text-2);
-}
-.now-columns {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 0 48px;
-	align-items: flex-start;
-}
-.now-columns > section {
-	min-width: 0;
-	flex: 1.65 1 342px;
-}
-.now-columns > section + section {
-	flex: 1 1 224px;
-}
-.now-journal > div + div {
-	margin-top: 20px;
-}
-.now-journal .dday {
-	font-size: 12px;
-	color: var(--color-text-2);
-	margin-bottom: 6px;
-}
-.now-journal button {
-	width: 100%;
-	padding: 10px 0;
-	border-top: 1px solid var(--color-line);
-	justify-content: space-between;
-}
-.now-journal button > span {
-	font-size: 12px;
-	text-align: right;
-	color: var(--color-text-2);
-	flex: none;
-	max-width: 55%;
-}
-.next-index button {
+.now-card {
 	position: relative;
+	min-width: 0;
+}
+.now-card > .card {
 	display: block;
 	width: 100%;
-	padding: 0 0 14px 18px;
 	text-align: left;
 }
-.next-index button::before {
-	content: "";
+.now-card .card-art {
+	height: calc(var(--cover) * 1.5);
+}
+.now-card .card-t {
+	margin-top: 7px;
+	font-size: 12.5px;
+	line-height: 1.35;
+}
+.now-card .card-s,
+.now-start {
+	margin-top: 1px;
+	font-size: 12px;
+	line-height: 1.4;
+}
+.now-start {
+	color: var(--color-accent);
+	font-weight: 500;
+}
+.now-start:hover {
+	color: var(--color-text);
+}
+.now-log {
 	position: absolute;
-	border: 1px solid var(--color-accent);
+	z-index: 4;
+	left: calc(var(--cover) - 34px);
+	top: calc(var(--cover) * 1.5 - 34px);
+	display: grid;
+	place-items: center;
+	width: 28px;
+	height: 28px;
 	border-radius: 50%;
-	width: 7px;
-	height: 7px;
-	left: 0;
-	top: 5px;
+	font-size: 17px;
+	line-height: 1;
+	color: #fff;
+	background: rgb(20 21 22 / 0.82);
+	opacity: 0;
+	transition:
+		opacity 0.15s,
+		transform 0.28s var(--ease-mac),
+		background-color 0.15s;
 }
-.next-index button b {
-	font: 500 19px/1.4 var(--font-serif);
+/* The cover lifts when its card is picked, and the button goes with it. */
+.now-card:has(> .card[aria-selected="true"]) .now-log {
+	transform: translateY(-4px);
 }
-.next-index em {
-	color: var(--color-text-2);
-	font: italic 15px/1.4 var(--font-serif);
+.now-card:hover .now-log,
+.now-log:focus-visible {
+	opacity: 1;
 }
-@media (max-width: 1020px) {
-	.frontispiece .banner-title {
-		font-size: 32px;
-	}
-	.frontispiece {
-		gap: 20px;
-		padding: 26px 24px;
-	}
-	.horizon,
-	.empty .horizon {
-		width: 55%;
-		transform: translateX(42px);
-		mask-image: linear-gradient(to right, transparent, black 66%);
-	}
+.now-log:hover {
+	background: var(--color-accent);
 }
 
 /* The catalogue shares its alphabet with the core title sort. */
@@ -452,20 +485,6 @@
 .commonplace .clip-rel-row small {
 	color: var(--color-text);
 	font: 500 12px var(--font-sans);
-}
-.frontispiece .horizon {
-	color: color-mix(in oklch, var(--color-accent) 53%, color-mix(in oklch, var(--c) 36%, var(--color-text-2)));
-}
-.frontispiece .part-name {
-	color: var(--color-text);
-	font-style: italic;
-}
-.frontispiece .banner-meta {
-	flex-wrap: wrap;
-	white-space: normal;
-}
-.frontispiece .where {
-	white-space: nowrap;
 }
 .commonplace .clip {
 	grid-template-columns: minmax(0, var(--note-measure)) 110px;

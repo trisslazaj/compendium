@@ -381,17 +381,10 @@ export interface DiaryDay {
 
 /** A card on Home's Lately shelf: the entry as it is now (cover, pills), and what you did with it that day. */
 export interface LatelyCard extends EntryCard {
-	/** The card's second line: "Watched 3 episodes", "Finished · ★★★★½" */
+	/** The day in a few words: "Finished · ★★★★½" */
 	short: string;
 	/** The whole day, as the Diary says it (the card's tooltip). */
 	text: string;
-}
-
-/** One day of Lately: one card per work you did something with. */
-export interface LatelyDay {
-	day: string; // YYYY-MM-DD local
-	label: string; // "Today", "Yesterday", "Monday"
-	cards: LatelyCard[];
 }
 
 /**
@@ -411,13 +404,28 @@ export interface HomeBanner {
 export interface HomeView {
 	/** No entries at all: Home shows the welcome instead. */
 	empty: boolean;
-	continue: EntryCard[]; // in progress, most recently updated first
+	continue: EntryCard[]; // in progress, most recently updated first: the banner's, then at most seven
+	/** How many are in progress in all. */
+	inProgress: number;
 	/** The first Continue card's details, for the banner; null when nothing is in progress. */
 	banner: HomeBanner | null;
-	lately: LatelyDay[]; // the last 7 days (today included), newest first; at most 24 cards
-	/** The Diary has any days at all, so a quiet week still shows Lately's heading and its link. */
+	lately: LatelyCard[]; // the last three works you did something with, neither in progress nor in the backlog
+	/** The Diary has any days at all, so a quiet month still shows Lately's heading, which links to it. */
 	hasDiary: boolean;
-	upNext: EntryCard[]; // from the board: what you could start, then what follows something you're in the middle of
+	upNext: EntryCard[]; // three from the board: what you could start, then what's closest behind
+	/** The rating of everything finished (null: not rated), first to latest: the hills behind the page are drawn from it. */
+	finished: (number | null)[];
+}
+
+// --- the picture behind Home (src/core/backdrop.ts) ---
+
+/** The horizon, the cover of what you're on, or a picture of your own. */
+export type BackdropChoice = "horizon" | "cover" | "picture";
+
+export interface Backdrop {
+	show: BackdropChoice;
+	/** Your picture's appdata:// URL (pass it through previewSrc like a cover), kept while something else is showing. Null until you choose one. */
+	picture: string | null;
 }
 
 // --- the full diary (src/core/home.ts, getDiary) ---
@@ -1063,6 +1071,10 @@ export interface CoreApi {
 	// home (M1+)
 	getContents(p: { workId: string; season: number }): Promise<import("./contents").Part[]>;
 	getHome(p: Record<string, never>): Promise<HomeView>;
+	getBackdrop(p: Record<string, never>): Promise<Backdrop>;
+	setBackdrop(p: { show: BackdropChoice }): Promise<Result>;
+	/** Opens the system file picker, keeps a copy of the picture and shows it. Closing the picker changes nothing. */
+	pickBackdrop(p: Record<string, never>): Promise<Result>;
 
 	// sources, search and browse (M2, M6)
 	/** Which sources a search for this scope fans out to. */

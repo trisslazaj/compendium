@@ -95,8 +95,8 @@ describe("a stack on the stored board", () => {
 		expect(readBoard(db).nodes[0]).toMatchObject({ entryId: one, rest: [two, three], name: "Trilogy" });
 		const places = planPlaces(db);
 		expect(places.get(one)).toMatchObject({ ready: true, after: null });
-		expect(places.get(two)).toMatchObject({ ready: false, soon: true, after: "One" });
-		expect(places.get(three)).toMatchObject({ ready: false, soon: false, after: "Two" });
+		expect(places.get(two)).toMatchObject({ ready: false, soon: true, after: "One", steps: 1 });
+		expect(places.get(three)).toMatchObject({ ready: false, soon: false, after: "Two", steps: 2 });
 		expect(places.get(after)).toMatchObject({ ready: false, after: "Trilogy" });
 	});
 
