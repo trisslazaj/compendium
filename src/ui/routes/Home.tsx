@@ -117,20 +117,16 @@ export function HomePage() {
 	const empty = d?.empty;
 	const banner = shelves.banner;
 
-	const show = backdrop.data?.show ?? "horizon";
-	const behind = show === "picture" ? (backdrop.data?.picture ?? null) : show === "cover" && banner ? (banner.card.full ?? banner.card.thumb) : null;
-	const changeBackdrop = async (to: BackdropChoice | "another") => {
-		const pick = to === "another" || (to === "picture" && !backdrop.data?.picture);
-		const r = pick ? await api.pickBackdrop({}) : await api.setBackdrop({ show: to as BackdropChoice });
+	const show = backdrop.data ?? "horizon";
+	const behind = show === "cover" && banner ? (banner.card.full ?? banner.card.thumb) : null;
+	const changeBackdrop = async (to: BackdropChoice) => {
+		const r = await api.setBackdrop({ show: to });
 		if (!r.ok) notify(r.error);
 		await qc.invalidateQueries({ queryKey: ["backdrop"] });
 	};
-	const own = backdrop.data?.picture != null;
-	const choices: PopOption<BackdropChoice | "another">[] = [
+	const choices: PopOption<BackdropChoice>[] = [
 		{ value: "horizon", label: "Horizon", on: show === "horizon" },
 		{ value: "cover", label: "Cover Art", on: show === "cover" },
-		{ value: "picture", label: own ? "Your Picture" : "Your Own Picture…", on: show === "picture" },
-		...(own ? (["-", { value: "another", label: "Choose Another…" }] as const) : []),
 	];
 	const sun = sunAt(size.width, size.height);
 

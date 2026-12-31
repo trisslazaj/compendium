@@ -11,7 +11,7 @@ import { Status, UnknownKindError } from "./kinds";
 import { listLibrary, mediumGroups, moveInTier, tiers } from "./library";
 import type { FetchFn } from "./net/http";
 import { InvalidSecretError, isSecretAccount, type SecretStore } from "./secrets";
-import { getAliases, getSetting, readGlobalBar, resetFindPlaces, saveAliases, saveFindPlaces, saveGlobalBar, saveMediumGroups, savePalettePrefixes, saveTierHeader, saveTiers, setSetting } from "./settings";
+import { getAliases, getBackdrop, getSetting, readGlobalBar, resetFindPlaces, saveAliases, saveFindPlaces, saveGlobalBar, saveMediumGroups, savePalettePrefixes, saveTierHeader, saveTiers, setBackdrop, setSetting } from "./settings";
 import { DEFAULT_FIND_PLACES, findUrl } from "../shared/find";
 import { pick } from "./pick";
 import { applyPreset, offerPreset, PRESETS } from "./presets";
@@ -19,7 +19,6 @@ import { keyNeeds } from "./keyNeeds";
 import { SOURCES } from "./sources/catalog";
 import { getWorkRow, insertManualWork, toWorkView, updateWorkFields } from "./works";
 import { backupFolder, createBackupService, type BackupService } from "./backup";
-import { getBackdrop, keepBackdrop, setBackdrop } from "./backdrop";
 import { getDiary, getHome } from "./home";
 import { createImportService } from "./import/service";
 import { createSourceService, type SourceServiceDeps } from "./sources/service";
@@ -391,17 +390,8 @@ export function createCore(deps: CoreDeps): CoreApi {
 
 		getContents: (p) => sources.getContents(p),
 		getHome: async () => getHome(db, deps.clock),
-		getBackdrop: async () => getBackdrop(coverCtx),
-		setBackdrop: async (p) => setBackdrop(coverCtx, p),
-		async pickBackdrop() {
-			const path = await shell.pickImageFile();
-			try {
-				if (path) await keepBackdrop(coverCtx, path);
-				return { ok: true };
-			} catch (e) {
-				return { ok: false, error: userError(e) };
-			}
-		},
+		getBackdrop: async () => getBackdrop(db),
+		setBackdrop: async (p) => setBackdrop(db, p.show),
 
 		searchPlan: (p) => sources.searchPlan(p),
 		searchLibrary: (p) => sources.searchLibrary(p),

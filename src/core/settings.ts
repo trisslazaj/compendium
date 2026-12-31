@@ -36,8 +36,8 @@ export const SETTINGS = {
 	aliases: z.record(z.string(), z.string()),
 	palette_prefixes: z.record(z.string(), KindId),
 	theme: z.enum(["dark", "light"]),
-	/** What's behind Home (src/core/backdrop.ts): `picture` is a file name in backdrop/. */
-	backdrop: z.object({ show: z.enum(["horizon", "cover", "picture"]), picture: z.string().regex(/^[0-9A-HJKMNP-TV-Z]{26}\.jpg$/).nullable() }),
+	/** What's behind Home: the horizon, or the cover of what you're on. */
+	backdrop: z.enum(["horizon", "cover"]),
 	backup_dir: z.string().min(1).nullable(),
 	/** Kinds you added yourself (podcasts, board games…). See src/core/customKinds.ts. */
 	custom_kinds: CustomKindsZ,
@@ -54,7 +54,7 @@ export type SettingValue<K extends SettingKey> = z.infer<(typeof SETTINGS)[K]>;
 
 const DEFAULTS: { [K in SettingKey]?: SettingValue<K> } = {
 	tier_header: DEFAULT_TIER_HEADER,
-	backdrop: { show: "horizon", picture: null },
+	backdrop: "horizon",
 	backup_dir: null,
 	custom_kinds: [],
 	preset: null,
@@ -105,6 +105,19 @@ function attempt(save: () => void): Result {
 		if (e instanceof z.ZodError) return fail(firstIssue(e));
 		throw e;
 	}
+}
+
+/** One this version can't read is the horizon, never an error: it's only decoration. */
+export function getBackdrop(db: Db): SettingValue<"backdrop"> {
+	try {
+		return getSetting(db, "backdrop");
+	} catch {
+		return "horizon";
+	}
+}
+
+export function setBackdrop(db: Db, show: SettingValue<"backdrop">): Result {
+	return attempt(() => setSetting(db, "backdrop", show));
 }
 
 export function saveTierHeader(db: Db, header: TierHeaderSettings): Result {

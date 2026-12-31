@@ -12,7 +12,7 @@ Everything still open lives in [GitHub issues](https://github.com/trisslazaj/com
 - **Stats** — one page of short lists in columns, the years as bars and a few odd facts. It needs no dates; the year parts fill in as finishes get them.
 - **Pick** — say what you're after (your plan, Saved, the whole Backlog, something paused, an old favourite, something new; genre, length, decade) and get one work back with the reason. ⌘6, or `pick from saved` in the bar.
 - **Where to Find** — a menu of search links by kind on every work, editable in Settings.
-- **Now** — the first view: the title you touched last, then covers for the rest in progress, what you finished lately and what's up next, over a horizon whose hills are drawn from everything you've finished (or a picture of your own).
+- **Now** — the first view: the title you touched last, then covers for the rest in progress, what you finished lately and what's up next, over a horizon whose hills are drawn from everything you've finished.
 - **Backlog as a board** — one big whiteboard for what's next: covers joined by lines you pull, split and join by hand, with ideas, words, drawings and named areas. Saved is a shelf under it. `save drive because of the soundtrack` keeps the reason, which is an ordinary Commonplace note.
 - **Threads** — "This led me to…" and Reply link one note to the next, and a reader follows the thread from any of them.
 - **Chapters and episodes** — a bookmark on books and shows that logs a named part. A book's contents can be read from a local EPUB or pasted in.

@@ -83,14 +83,14 @@
 .backdrop > img.in {
 	opacity: 1;
 }
-/* Toward the window colour behind the rows; over a picture, behind the banner's words too. */
+/* Toward the window colour behind the rows; over a cover, behind the banner's words too. */
 .backdrop::after {
 	content: "";
 	position: absolute;
 	inset: 0;
 	background: linear-gradient(transparent 30%, color-mix(in srgb, var(--color-win) 40%, transparent) 62%);
 }
-.backdrop.picture::after {
+.backdrop.art::after {
 	background:
 		linear-gradient(90deg, color-mix(in srgb, var(--color-win) 92%, transparent) 26%, transparent 82%),
 		linear-gradient(color-mix(in srgb, var(--color-win) 16%, transparent), color-mix(in srgb, var(--color-win) 88%, transparent) 54%, var(--color-win));

@@ -10,7 +10,7 @@ Migration 008 keeps the queue on entries and the reason for saving on an attache
 
 Revision 18 splits Up next into parallel paths by medium. Migration 009 adds an optional custom path to each queued entry. Names last while at least one title uses them. Returning a work to Saved or starting it releases its place. Home takes one work from each path per round, up to five. Pick draws from each path's first matching unseen work and keeps other matches visible. Its chart draws from a specific path on click. Browse fits whole rows to the window. Each Commonplace note has its own Edit, Reply and link actions.
 
-Revision 23 redraws [Now](#now) around one still picture that fills the page: the horizon, whose hills are drawn from what you've finished, the cover of what you're on, or a picture of your own. Continue, Lately and Up Next are rows of covers instead of lines of text, and each heading opens the rest of its row. It adds one setting (`backdrop`) and one folder, and no migration.
+Revision 23 redraws [Now](#now) around one still picture that fills the page: the horizon, whose hills are drawn from what you've finished, or the cover of what you're on. Continue, Lately and Up Next are rows of covers instead of lines of text, and each heading opens the rest of its row. It adds one setting (`backdrop`) and no migration.
 
 Revision 22 shows a series as one pile in the [Backlog](#stacks). Every title keeps its own entry and still counts; only how it's drawn changes. Search or Add can open a title's whole series to pick from, TMDB, IGDB and Hardcover say what's in one, and a small link beside Saved opens the Library on your backlog. Migration 013 adds it.
 
@@ -91,7 +91,6 @@ The UI talks only to `src/core`, through those typed calls. Electron is out beca
 - `backups/`: JSON backups, until you choose a backup folder in Settings
 - `snapshots/`: automatic DB copies taken before migrations
 - `clips/`: the pictures in your notes (see [Commonplace](#commonplace)), named by the app
-- `backdrop/`: the picture you chose for behind [Now](#now), if you did
 - `compendium.db.bak-<timestamp>`: a copy of the database kept by each restore (never pruned)
 - `tmp/`: scratch space, for example a restore unpacking a ZIP
 
@@ -374,7 +373,7 @@ Migration `002_defaults.sql` seeds these settings with `INSERT OR IGNORE`: `tier
 | `custom_kinds` | Kinds you added (see [Kinds are data](#kinds-are-data)). Defaults to none |
 | `preset` | The preset applied last, or null until you pick one |
 | `global_bar` | The command bar from any app: `{enabled, shortcut: {modifiers, key}}`. Defaults to off, ⌃⌥K |
-| `backdrop` | What's behind Now: `{show: "horizon" \| "cover" \| "picture", picture}`, where `picture` is a file name in `backdrop/` or null. Defaults to the horizon. One that can't be read is the horizon too |
+| `backdrop` | What's behind Now: `"horizon"` or `"cover"`. Defaults to the horizon. One that can't be read is the horizon too |
 
 `medium_groups` and `palette_prefixes` may only name kinds that exist, built-in or custom.
 
@@ -972,11 +971,10 @@ While Tiers or Roughly when? is open the sidebar keeps Stats highlighted, Settin
 
 `/` (⌘1). It was Home until revision 17, and the code still says so: `src/ui/routes/Home.tsx`, `getHome`, `src/core/home.ts`. The toolbar says Now and today's date.
 
-- **The background** (`src/ui/components/Backdrop.tsx`) fills the page and stays put while it scrolls. It's only ever a background: nothing in it is labelled, pointed at or clicked, and screen readers skip it. "Background" in the toolbar chooses it (`src/core/backdrop.ts`):
+- **The background** (`src/ui/components/Backdrop.tsx`) fills the page and stays put while it scrolls. It's only ever a background: nothing in it is labelled, pointed at or clicked, and screen readers skip it. "Background" in the toolbar chooses it (the `backdrop` setting):
   - **Horizon,** unless you say otherwise: a sun over five lines of hills (`src/ui/lib/horizon.ts`). The hills are everything you've finished, one rise each, higher the better you rated it; the far line has the first things you finished and the near one the latest. Something unrated is a middling rise, and something with no finish date counts as old. Past 34 on a line, neighbours share a rise. An empty library gets plain, gentle hills. The same library always draws the same picture.
   - **Cover Art:** the cover of whatever is in the banner. With nothing in progress, the horizon.
-  - **Your Own Picture…:** any picture on your Mac. The app keeps a JPEG copy of its own, at most 2,880 px on the longest side, so the original can move or go. It stays when you switch to something else, "Choose Another…" replaces it, and it travels with backups.
-  - Over a picture, the page fades toward the window colour behind the words, so they stay readable whatever the picture is.
+  - Over a cover, the page fades toward the window colour behind the words, so they stay readable whatever the cover is.
 - **Banner:** the most recently updated work in progress: the cover, kind and year, title, creator and where you are. For a book or a show, the name of the chapter or episode you finished last follows the number when it's known. The title takes the biggest size that fits between the cover and the sun. One primary button does the next thing and says what it records: "Log Ch. 30", "Log S4 E2" (the same +1 as the round + on a card, season rollover and the "last one" follow-up included), or "Mark Finished" (In Progress → Completed, with the usual rating follow-up) when the work doesn't count units, its progress is a note, or it's at the known end. Beside it, on a book or a show, is the bookmark (see [Chapters and episodes](#chapters-and-episodes)). The cover or the title opens the work page. The banner isn't part of the arrow-key selection. With nothing in progress it gives way to "What's next?", with links to the Backlog and to Search or Add.
 - **Three rows of covers** under it, each with its title and one line. The covers are sized so that all of it fits an ordinary window. Each row's heading is the way to the rest.
   - **Continue** → the Library on its In Progress tab, every medium. The rest of what's in progress, most recently updated first, seven at most; when there are more, the number of works in progress stands beside the heading. The line is where you are, or the kind. Pointing at a cover shows one button on it: the bookmark on a book or a show, + (the next chapter, episode or volume) on anything else that counts, and ✓ (Mark finished) on what doesn't. Hidden when the banner is all there is.
@@ -1568,14 +1566,12 @@ The database file stays where it is. What leaves the app is a COMPENDIUM-format 
   - **Retention:** the newest backup of each of the last 30 days is kept.
   - **Manual covers:** covers of manual works are copied next to the backups in `covers-manual/`, since they can't be downloaded again.
   - **Pictures in notes:** copied next to the backups in `clips/`, for the same reason.
-  - **Your picture behind Now:** copied next to the backups in `backdrop/`, likewise.
   - **Format:** `format_version` is still 1. Migrations 006, 007 and 010 only added tables: an older app refuses a backup from a newer schema anyway, a backup from before notes existed restores with none, and one from before the board has its queue carried over.
   - **On quit:** a `before-quit` handler holds the quit, writes the backup, then lets the app close. In the spike this worked for Cmd+Q and for SIGTERM.
 - **Export Everything.** Settings → Data → Export Everything… writes one ZIP for moving the library:
   - `compendium-backup.json`: the full JSON backup, the same as a daily one.
   - `covers/full/<work id>.<ext>` and `covers/thumb/<work id>.jpg`: every cover the library uses, so a restore works offline straight away.
   - `clips/<name>`: every picture in a note.
-  - `backdrop/<name>`: your picture behind Now, if you chose one.
   - Never secrets, the API cache or the search image cache.
   - **Where it goes:** Electrobun 2.0 has no save dialog, so it asks for a folder (opening in the backup folder) and names the file `compendium-export-YYYY-MM-DD.zip` itself (`…-2`, `…-3` when the name is taken). A native save dialog **[Not built yet]**.
   - It's written under a temporary name and renamed when complete, and covers are streamed one at a time, so memory stays flat. No ZIP64, so an export tops out at 4 GB and 65,535 files. Covers and pictures missing on disk are left out and counted in the message.
@@ -1587,7 +1583,7 @@ The database file stays where it is. What leaves the app is a COMPENDIUM-format 
   3. **Replace every row in one transaction,** so either all of it lands or none of it does. This Mac's backup folder choice is kept, never taken from the file. Imports waiting for review go with the library being replaced (the copy keeps them). A kind the works use but the backup's settings don't define comes back as a plain custom kind.
   4. **Covers:**
      - From a ZIP, the covers the backup's works use and the pictures its notes use (checked to be PNG, JPEG, WebP or GIF) are unpacked into `tmp/` and moved into place: offline, straight away.
-     - From a JSON backup, the pictures its notes use are copied back from `clips/` beside it, and your picture behind Now from `backdrop/`.
+     - From a JSON backup, the pictures its notes use are copied back from `clips/` beside it.
      - From a JSON backup, manual covers are copied back from `covers-manual/` beside it, and every other missing cover re-downloads in the background from `cover_url` (three at a time, through the allowlist, image cache and rate limiters). The message says how many are on their way. The same pass runs at every launch, so a download that failed offline is tried again.
   5. **Thumbnails** are made for any full-size cover that came without one.
 
@@ -1910,7 +1906,7 @@ saveTiers({ tiers }) · saveMediumGroups({ groups }) · getAliases() · saveAlia
 // Library
 getLibraryMeta(): { groups (with "Other"); tiers; kinds: KindInfo[]; prefixes }
 listLibrary({ status, group?, kind?, q?, sort }) · getWork({ workId }) · getHome()   // Now
-getBackdrop() · setBackdrop({ show }) · pickBackdrop()   // the picture behind Now (src/core/backdrop.ts)
+getBackdrop() · setBackdrop({ show })   // the picture behind Now
 addManual({ work, status, cover? }) · updateWork({ workId, patch, cover? }) · pickImageFile()
 updateEntry({ entryId, patch })                         // writes events in the same transaction
 bumpProgress({ entryId, delta: 1 | 0.5 }) · startReread({ entryId }) · deleteEntry({ entryId })

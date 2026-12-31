@@ -7,7 +7,6 @@ import { strFromU8, strToU8 } from "fflate";
 import { isDate } from "../shared/dates";
 import type { BackupInfo, CoreApi } from "../shared/rpc";
 import { carryQueue, type QueuedEntry } from "./board";
-import { BACKDROP_DIR, backdropFile } from "./backdrop";
 import { CLIPS_DIR, isClipFileName, MAX_CLIP_IMAGE_BYTES } from "./clips";
 import { isCoverFileName, makeMissingThumbnails, sniffImage } from "./covers";
 import { adoptLibraryKinds } from "./customKinds";
@@ -168,21 +167,6 @@ function copyClipImages(db: Db, dataDir: string, dir: string) {
 	}
 }
 
-/** The picture you chose for behind Home, as named in these settings rows. */
-const chosenBackdrop = (settings: Row[]) => backdropFile(settings.find((s) => s.key === "backdrop")?.value);
-
-/** Copies it between backdrop/ in the data folder and backdrop/ beside the backups. Best effort, like the rest. */
-function copyBackdrop(name: string | null, fromDir: string, toDir: string) {
-	if (!name) return;
-	const from = join(fromDir, BACKDROP_DIR, name);
-	const to = join(toDir, BACKDROP_DIR, name);
-	try {
-		if (!existsSync(from) || existsSync(to)) return;
-		mkdirSync(join(toDir, BACKDROP_DIR), { recursive: true });
-		copyFileSync(from, to);
-	} catch {}
-}
-
 /** Writes compendium-<prefix>-YYYY-MM-DD-HHmm.json into the backup folder and returns its path. */
 export function writeBackup(deps: BackupServiceDeps, prefix: "backup" | "before-restore" = "backup"): string {
 	const dir = backupFolder(deps.db, deps.dataDir);
@@ -191,7 +175,6 @@ export function writeBackup(deps: BackupServiceDeps, prefix: "backup" | "before-
 	writeAtomic(path, JSON.stringify(snapshot(deps.db, deps.appVersion, deps.clock), null, 1));
 	copyManualCovers(deps.db, deps.dataDir, dir);
 	copyClipImages(deps.db, deps.dataDir, dir);
-	copyBackdrop(chosenBackdrop(deps.db.query("SELECT key, value FROM settings").all() as Row[]), deps.dataDir, dir);
 	return path;
 }
 
@@ -393,7 +376,6 @@ function readJsonBackup(path: string, schemaVersion: number): BackupFile {
 //   covers/full/<work id>.<ext>   every cover the library uses, as downloaded
 //   covers/thumb/<work id>.jpg    and its thumbnail, so a restore works offline straight away
 //   clips/<name>                  every picture in a note (schema 6 and later)
-//   backdrop/<name>               the picture you chose for behind Home, if you did
 // Never secrets (snapshot leaves them out), the API cache or the search image cache.
 
 export const BACKUP_IN_ZIP = "compendium-backup.json";
@@ -442,12 +424,6 @@ export async function writeExport(deps: BackupServiceDeps, folder: string): Prom
 			}
 			zip.add(`${CLIPS_DIR}/${name}`, await Bun.file(file).bytes(), false);
 			images++;
-		}
-		const backdrop = chosenBackdrop(deps.db.query("SELECT key, value FROM settings").all() as Row[]);
-		if (backdrop) {
-			const file = join(deps.dataDir, BACKDROP_DIR, backdrop);
-			if (existsSync(file)) zip.add(`${BACKDROP_DIR}/${backdrop}`, await Bun.file(file).bytes(), false);
-			else missing++;
 		}
 		zip.end();
 		closeSync(fd);
@@ -506,15 +482,6 @@ async function readExport(path: string, dataDir: string, schemaVersion: number):
 			mkdirSync(join(staging, CLIPS_DIR), { recursive: true });
 			await Bun.write(join(staging, CLIPS_DIR, name), bytes);
 		}
-		const backdrop = chosenBackdrop(backup.settings);
-		const picture = backdrop && zip.entries.find((e) => e.name === `${BACKDROP_DIR}/${backdrop}`);
-		if (picture) {
-			const bytes = zip.read(picture, MAX_COVER_BYTES);
-			if (sniffImage(bytes)?.ext === "jpg") {
-				mkdirSync(join(staging, BACKDROP_DIR), { recursive: true });
-				await Bun.write(join(staging, BACKDROP_DIR, backdrop), bytes);
-			}
-		}
 		return { backup, staging };
 	} catch (e) {
 		rmSync(staging, { recursive: true, force: true });
@@ -524,13 +491,12 @@ async function readExport(path: string, dataDir: string, schemaVersion: number):
 	}
 }
 
-/** Moves unpacked covers into covers/ (replacing a work's earlier cover, whose extension may differ), and pictures into clips/ and backdrop/. */
+/** Moves unpacked covers into covers/ (replacing a work's earlier cover, whose extension may differ) and pictures into clips/. */
 function placeCovers(staging: string, dataDir: string) {
-	for (const dir of [CLIPS_DIR, BACKDROP_DIR]) {
-		const from = join(staging, dir);
-		if (!existsSync(from)) continue;
-		mkdirSync(join(dataDir, dir), { recursive: true });
-		for (const f of readdirSync(from)) renameSync(join(from, f), join(dataDir, dir, f));
+	const clipsFrom = join(staging, CLIPS_DIR);
+	if (existsSync(clipsFrom)) {
+		mkdirSync(join(dataDir, CLIPS_DIR), { recursive: true });
+		for (const f of readdirSync(clipsFrom)) renameSync(join(clipsFrom, f), join(dataDir, CLIPS_DIR, f));
 	}
 	for (const sub of ["full", "thumb"] as const) {
 		const from = join(staging, sub);
@@ -654,7 +620,6 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 					else {
 						restoreManualCovers(path, deps.dataDir);
 						restoreClipImages(path, deps.dataDir, backup);
-						copyBackdrop(chosenBackdrop(backup.settings), join(path, ".."), deps.dataDir);
 					}
 				} catch (e) {
 					console.error("[backup] restored, but couldn't put every cover in place:", e);

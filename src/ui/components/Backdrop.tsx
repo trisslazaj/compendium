@@ -37,7 +37,7 @@ function useSettled(size: Size): Size {
 }
 
 /**
- * What's behind Now: the horizon, or a picture (`src`). It stays put while the page scrolls over it,
+ * What's behind Now: the horizon, or a cover (`src`). It stays put while the page scrolls over it,
  * and it's only ever a background: nothing in it can be pointed at, clicked or read out. `finished` is
  * null until it's known what to draw.
  */
@@ -45,7 +45,7 @@ export const Backdrop = memo(function Backdrop({ finished, src, size }: { finish
 	return (
 		<div className="backdrop-hold" aria-hidden="true">
 			{finished && (
-				<div className={src ? "backdrop picture" : "backdrop"} style={{ height: Math.max(0, size.height - 1) }}>
+				<div className={src ? "backdrop art" : "backdrop"} style={{ height: Math.max(0, size.height - 1) }}>
 					{src ? (
 						<img key={src} src={previewSrc(src)} alt="" draggable={false} onLoad={(e) => e.currentTarget.classList.add("in")} />
 					) : (

@@ -417,16 +417,8 @@ export interface HomeView {
 	finished: (number | null)[];
 }
 
-// --- the picture behind Home (src/core/backdrop.ts) ---
-
-/** The horizon, the cover of what you're on, or a picture of your own. */
-export type BackdropChoice = "horizon" | "cover" | "picture";
-
-export interface Backdrop {
-	show: BackdropChoice;
-	/** Your picture's appdata:// URL (pass it through previewSrc like a cover), kept while something else is showing. Null until you choose one. */
-	picture: string | null;
-}
+/** The picture behind Home: the horizon, or the cover of what you're on. */
+export type BackdropChoice = "horizon" | "cover";
 
 // --- the full diary (src/core/home.ts, getDiary) ---
 
@@ -1071,10 +1063,8 @@ export interface CoreApi {
 	// home (M1+)
 	getContents(p: { workId: string; season: number }): Promise<import("./contents").Part[]>;
 	getHome(p: Record<string, never>): Promise<HomeView>;
-	getBackdrop(p: Record<string, never>): Promise<Backdrop>;
+	getBackdrop(p: Record<string, never>): Promise<BackdropChoice>;
 	setBackdrop(p: { show: BackdropChoice }): Promise<Result>;
-	/** Opens the system file picker, keeps a copy of the picture and shows it. Closing the picker changes nothing. */
-	pickBackdrop(p: Record<string, never>): Promise<Result>;
 
 	// sources, search and browse (M2, M6)
 	/** Which sources a search for this scope fans out to. */
